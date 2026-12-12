@@ -120,7 +120,6 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - [docs/architecture/](docs/architecture)：模块总览、API 端点、业务流程
 - [docs/database/](docs/database)：迁移与运维 runbook、数据完整性预检脚本
 - [docs/flowchart/](docs/flowchart)：认证、权限、菜单、部门等流程图
-- [docs/reports/](docs/reports)：历次代码审查报告（历史快照）
 - [CONTRIBUTING.md](CONTRIBUTING.md)：开发流程、提交规范与测试要求
 - [SECURITY.md](SECURITY.md)：安全策略与漏洞报告方式
 
