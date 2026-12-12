@@ -1,0 +1,82 @@
+/**
+ * @file 更新部门请求 DTO
+ *
+ * 定义更新部门接口的请求参数结构，所有字段可选
+ */
+
+import {
+  IsString,
+  IsOptional,
+  IsNotEmpty,
+  IsNumber,
+  IsInt,
+  Max,
+  IsEmail,
+  IsIn,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from "class-validator";
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { Type } from "class-transformer";
+
+/** 更新部门请求数据传输对象 */
+export class UpdateDeptDto {
+  @ApiPropertyOptional({ description: "部门名称" })
+  @IsOptional()
+  @Trim()
+  @IsNotEmpty({ message: "部门名称不能为空" })
+  @IsString()
+  @MaxLength(64, { message: "部门名称不能超过64个字符" })
+  deptName?: string;
+
+  @ApiPropertyOptional({ description: "父部门ID" })
+  // 显式传入 null 时返回 400，避免服务层 BigInt(null) 抛 500
+  @ValidateIf((o: UpdateDeptDto) => o.parentId !== undefined)
+  @IsBigIntId({
+    allowZero: true,
+    message: "父部门ID必须为非负整数字符串且不能超出 int8 范围",
+  })
+  parentId?: string;
+
+  @ApiPropertyOptional({ description: "显示顺序" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0, { message: "排序号不能为负数" })
+  @Max(2_147_483_647, { message: "排序号超出允许范围" })
+  orderNum?: number;
+
+  @ApiPropertyOptional({ description: "负责人", type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64, { message: "负责人不能超过64个字符" })
+  leader?: string | null;
+
+  @ApiPropertyOptional({
+    description: "联系电话",
+    type: String,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(18, { message: "联系电话不能超过18个字符" })
+  // 只限制长度：历史数据里的座机/分机号不应阻塞部门编辑，
+  // 与用户 DTO 的处理保持一致（格式由业务方自行约定）。
+  phone?: string | null;
+
+  @ApiPropertyOptional({ description: "邮箱", type: String, nullable: true })
+  @IsOptional()
+  @IsEmail({}, { message: "邮箱格式不正确" })
+  @MaxLength(128, { message: "邮箱不能超过128个字符" })
+  @IsString()
+  email?: string | null;
+
+  @ApiPropertyOptional({ description: "状态(1正常 0停用)" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(正常)" })
+  status?: number;
+}

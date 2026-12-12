@@ -1,0 +1,255 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model SysDept {
+  deptId     BigInt        @id @default(autoincrement()) @map("dept_id")
+  parentId   BigInt        @default(0) @map("parent_id") // 父部门ID（0=顶级）
+  // parentId=0 表示根节点，树结构由应用层维护
+  ancestors  String        @db.Text
+  deptName   String        @map("dept_name") @db.VarChar(64) // 部门名称
+  orderNum   Int           @default(0) @map("order_num") // 显示排序
+  users      SysUser[]     @relation("DeptUsers")
+  roleDepts  SysRoleDept[]
+  leaderName String?       @map("leader_name") @db.VarChar(64)
+  phone      String?       @db.VarChar(18)
+  email      String?       @db.VarChar(128)
+  status     Int           @default(0) @db.SmallInt // 状态（0=停用 1=正常）
+  creatorId  BigInt?       @map("creator_id")
+  createTime DateTime      @default(now()) @map("create_time") @db.Timestamptz(3)
+  updaterId  BigInt?       @map("updater_id")
+  updateTime DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
+  deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
+
+  @@index([parentId]) // 子部门查询
+  @@index([orderNum]) // 排序
+  @@index([status]) // 状态筛选
+  // L8: 同父部门下名称唯一（部分索引，通过 raw SQL migration 实现）
+  // UNIQUE (parent_id, dept_name) WHERE deleted_at IS NULL
+  @@map("sys_dept")
+}
+
+model SysLoginInfo {
+  infoId          BigInt   @id @default(autoincrement()) @map("info_id")
+  username        String   @default("") @db.VarChar(64)
+  ipAddress       String   @default("") @map("ip_address") @db.VarChar(128)
+  loginLocation   String   @default("") @map("login_location") @db.VarChar(255)
+  browser         String   @default("") @db.VarChar(200)
+  operationSystem String   @default("") @map("operation_system") @db.VarChar(200)
+  status          Int      @default(0) @db.SmallInt // 登录状态（0=失败 1=成功）
+  msg             String   @default("") @db.VarChar(255) // 提示消息
+  loginTime       DateTime @default(now()) @map("login_time") @db.Timestamptz(3) // 登录时间
+
+  @@index([loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_time_id_idx")
+  @@index([username(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_login_info_username_trgm_idx")
+  @@index([ipAddress(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_login_info_ip_address_trgm_idx")
+  @@index([status, loginTime(sort: Desc)], map: "sys_login_info_status_time_idx")
+  @@map("sys_login_info")
+}
+
+model SysLoginInfoArchive {
+  infoId          BigInt   @id @map("info_id")
+  username        String   @default("") @db.VarChar(64)
+  ipAddress       String   @default("") @map("ip_address") @db.VarChar(128)
+  loginLocation   String   @default("") @map("login_location") @db.VarChar(255)
+  browser         String   @default("") @db.VarChar(200)
+  operationSystem String   @default("") @map("operation_system") @db.VarChar(200)
+  status          Int      @default(0) @db.SmallInt
+  msg             String   @default("") @db.VarChar(255)
+  loginTime       DateTime @default(now()) @map("login_time") @db.Timestamptz(3)
+  /// 搬入归档表的时间（业务时间之外的迁移时间线）
+  archivedAt      DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
+
+  @@index([loginTime])
+  @@map("sys_login_info_archive")
+}
+
+model SysMenu {
+  menuId     BigInt        @id @default(autoincrement()) @map("menu_id")
+  menuName   String        @map("menu_name") @db.VarChar(64)
+  menuType   Int           @default(0) @map("menu_type") @db.SmallInt // 菜单类型（0=目录 1=菜单 2=按钮）
+  orderNum   Int           @default(0) @map("order_num") // 显示排序
+  routerName String        @default("") @map("router_name") @db.VarChar(255)
+  parentId   BigInt        @default(0) @map("parent_id") // 父菜单ID（0=顶级）
+  // parentId=0 表示根节点，树结构由应用层维护
+  path       String?       @db.VarChar(255) // 路由路径
+  permission String?       @db.VarChar(128) // 权限标识
+  metaInfo   String        @default("{}") @map("meta_info") @db.Text // 元信息（JSON）
+  status     Int           @default(0) @db.SmallInt // 状态（0=停用 1=正常）
+  remark     String?       @default("") @db.VarChar(256)
+  roleMenus  SysRoleMenu[]
+  creatorId  BigInt?       @map("creator_id")
+  createTime DateTime      @default(now()) @map("create_time") @db.Timestamptz(3)
+  updaterId  BigInt?       @map("updater_id")
+  updateTime DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
+  deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
+
+  @@index([parentId]) // 子菜单查询
+  @@index([orderNum]) // 排序
+  @@index([status, menuType]) // 菜单树查询条件
+  @@map("sys_menu")
+}
+
+model SysOperationLog {
+  operationId      BigInt   @id @default(autoincrement()) @map("operation_id")
+  businessType     Int      @default(0) @map("business_type") @db.SmallInt // 业务类型（1=新增 2=修改 3=删除 4=导出 10=登录）
+  requestMethod    Int      @default(0) @map("request_method") @db.SmallInt // 请求方法（0=GET 1=POST 2=PUT 3=DELETE 4=PATCH）
+  requestModule    String   @default("") @map("request_module") @db.VarChar(64)
+  requestUrl       String   @default("") @map("request_url") @db.VarChar(512)
+  calledMethod     String   @default("") @map("called_method") @db.VarChar(128)
+  operatorType     Int      @default(0) @map("operator_type") @db.SmallInt // 操作员类型（1=后台用户）
+  userId           BigInt?  @default(0) @map("user_id")
+  username         String   @default("") @db.VarChar(64)
+  operatorIp       String   @default("") @map("operator_ip") @db.VarChar(128)
+  operatorLocation String?  @default("") @map("operator_location") @db.VarChar(256)
+  deptId           BigInt?  @default(0) @map("dept_id")
+  deptName         String   @default("") @map("dept_name") @db.VarChar(64)
+  operationParam   String?  @default("") @map("operation_param") @db.Text // 请求参数（可能超长）
+  operationResult  String?  @default("") @map("operation_result") @db.Text // 响应结果（可能超长）
+  status           Int      @default(1) @db.SmallInt // 操作状态（0=失败 1=成功）
+  errorStack       String?  @default("") @map("error_stack") @db.Text // 错误堆栈
+  costTime         Int      @default(0) @map("cost_time") @db.Integer // 请求耗时（毫秒）
+  operationTime    DateTime @default(now()) @map("operation_time") @db.Timestamptz(3)
+
+  @@index([operationTime(sort: Desc), operationId(sort: Desc)], map: "sys_operation_log_time_id_idx")
+  @@index([requestModule(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_request_module_trgm_idx")
+  @@index([username(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_username_trgm_idx")
+  @@index([operatorIp(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_operator_ip_trgm_idx")
+  @@index([status, operationTime(sort: Desc)], map: "sys_operation_log_status_time_idx")
+  @@index([businessType, operationTime(sort: Desc)], map: "sys_operation_log_business_time_idx")
+  @@map("sys_operation_log")
+}
+
+model SysOperationLogArchive {
+  operationId      BigInt   @id @map("operation_id")
+  businessType     Int      @default(0) @map("business_type") @db.SmallInt
+  requestMethod    Int      @default(0) @map("request_method") @db.SmallInt
+  requestModule    String   @default("") @map("request_module") @db.VarChar(64)
+  requestUrl       String   @default("") @map("request_url") @db.VarChar(512)
+  calledMethod     String   @default("") @map("called_method") @db.VarChar(128)
+  operatorType     Int      @default(0) @map("operator_type") @db.SmallInt
+  userId           BigInt?  @default(0) @map("user_id")
+  username         String   @default("") @db.VarChar(64)
+  operatorIp       String   @default("") @map("operator_ip") @db.VarChar(128)
+  operatorLocation String?  @default("") @map("operator_location") @db.VarChar(256)
+  deptId           BigInt?  @default(0) @map("dept_id")
+  deptName         String   @default("") @map("dept_name") @db.VarChar(64)
+  operationParam   String?  @default("") @map("operation_param") @db.Text
+  operationResult  String?  @default("") @map("operation_result") @db.Text
+  status           Int      @default(1) @db.SmallInt
+  errorStack       String?  @default("") @map("error_stack") @db.Text
+  costTime         Int      @default(0) @map("cost_time") @db.Integer
+  operationTime    DateTime @default(now()) @map("operation_time") @db.Timestamptz(3)
+  /// 搬入归档表的时间（业务时间之外的迁移时间线）
+  archivedAt       DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
+
+  @@index([operationTime])
+  @@map("sys_operation_log_archive")
+}
+
+model SysRole {
+  roleId        BigInt        @id @default(autoincrement()) @map("role_id")
+  roleName      String        @map("role_name") @db.VarChar(32) // 角色名称
+  roleKey       String        @map("role_key") @db.Citext // 角色标识（大小写不敏感，唯一性由部分索引保障）
+  // 生成列（(role_key)::text）：citext 无法直接命中 gin_trgm_ops，
+  // 模糊搜索改查此列，见 20261112090000 迁移
+  roleKeySearch String        @default(dbgenerated()) @map("role_key_search") @db.Text
+  roleSort      Int           @map("role_sort") // 显示排序
+  dataScope     Int           @default(5) @map("data_scope") @db.SmallInt // 数据权限范围（1-5）
+  status        Int           @default(1) @db.SmallInt // 状态（0=停用 1=正常）
+  isSystem      Boolean       @default(false) @map("is_system") // 内置角色标记（禁止删除/改标识）
+  creatorId     BigInt?       @map("creator_id")
+  createTime    DateTime      @default(now()) @map("create_time") @db.Timestamptz(3)
+  updaterId     BigInt?       @map("updater_id")
+  updateTime    DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
+  remark        String?       @db.VarChar(512)
+  deletedAt     DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
+  roleMenus     SysRoleMenu[]
+  roleDepts     SysRoleDept[]
+  userRoles     SysUserRole[]
+
+  @@index([status]) // 状态筛选
+  @@index([roleSort]) // 排序
+  // 角色名模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261108120000 迁移
+  @@index([roleName(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_role_role_name_trgm_idx")
+  // 角色标识模糊搜索走生成列 role_key_search，见 20261112090000 迁移
+  @@index([roleKeySearch(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_role_role_key_trgm_idx")
+  @@map("sys_role")
+}
+
+model SysRoleMenu {
+  roleId BigInt  @map("role_id")
+  menuId BigInt  @map("menu_id")
+  role   SysRole @relation(fields: [roleId], references: [roleId])
+  menu   SysMenu @relation(fields: [menuId], references: [menuId])
+
+  @@id([roleId, menuId])
+  @@index([menuId]) // 反向查询
+  @@map("sys_role_menu")
+}
+
+model SysRoleDept {
+  roleId BigInt  @map("role_id")
+  deptId BigInt  @map("dept_id")
+  role   SysRole @relation(fields: [roleId], references: [roleId])
+  dept   SysDept @relation(fields: [deptId], references: [deptId])
+
+  @@id([roleId, deptId])
+  @@index([deptId]) // 反向查询
+  @@map("sys_role_dept")
+}
+
+model SysUserRole {
+  userId BigInt  @map("user_id")
+  roleId BigInt  @map("role_id")
+  user   SysUser @relation(fields: [userId], references: [userId])
+  role   SysRole @relation(fields: [roleId], references: [roleId])
+
+  @@id([userId, roleId])
+  @@index([roleId]) // 反向查询
+  @@map("sys_user_role")
+}
+
+model SysUser {
+  userId             BigInt        @id @default(autoincrement()) @map("user_id")
+  // roleId 已移除：统一使用 sys_user_role 关联表管理用户角色
+  deptId             BigInt?       @map("dept_id")
+  dept               SysDept?      @relation("DeptUsers", fields: [deptId], references: [deptId])
+  userRoles          SysUserRole[]
+  username           String        @db.Citext // 用户名（大小写不敏感，唯一性由部分索引保障）
+  // 生成列（(username)::text）：citext 无法直接命中 gin_trgm_ops，
+  // 模糊搜索改查此列，见 20261112090000 迁移
+  usernameSearch     String        @default(dbgenerated()) @map("username_search") @db.Text
+  nickname           String        @db.VarChar(32) // 昵称
+  email              String?       @default("") @db.VarChar(128)
+  phoneNumber        String?       @default("") @map("phone_number") @db.VarChar(18)
+  avatar             String?       @default("") @db.VarChar(512) // 头像地址
+  password           String        @default("") @db.VarChar(128) // 密码（bcrypt hash，预留 argon2 长度）
+  status             Int           @default(0) @db.SmallInt // 状态（0=停用 1=正常）
+  loginIp            String?       @default("") @map("login_ip") @db.VarChar(128)
+  loginDate          DateTime?     @map("login_date") @db.Timestamptz(3)
+  isAdmin            Boolean       @default(false) @map("is_admin")
+  refreshTokenHash   String?       @map("refresh_token_hash") @db.VarChar(255) // 单会话策略：仅保存最近一次登录的 Refresh Token 哈希，多设备互踢为预期行为
+  authVersion        Int           @default(0) @map("auth_version") @db.Integer // 认证版本：改密/停用时递增，使旧 Access Token 立即失效
+  mustChangePassword Boolean       @default(false) @map("must_change_password") // 首次登录/重置密码后强制修改
+  creatorId          BigInt?       @map("creator_id")
+  createTime         DateTime      @default(now()) @map("create_time") @db.Timestamptz(3)
+  updaterId          BigInt?       @map("updater_id")
+  updateTime         DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
+  remark             String?       @db.VarChar(512)
+  deletedAt          DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
+
+  @@index([deptId]) // 数据权限过滤
+  @@index([username, status]) // 登录查询
+  @@index([usernameSearch(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_username_trgm_idx")
+  @@index([status]) // 状态筛选
+  // 昵称模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261108120000 迁移
+  @@index([nickname(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_nickname_trgm_idx")
+  // 部分索引 sys_user_create_time_active_idx(create_time DESC, user_id DESC) WHERE deleted_at IS NULL 由迁移维护
+  @@map("sys_user")
+}

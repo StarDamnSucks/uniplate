@@ -1,0 +1,755 @@
+/**
+ * @file 日志保留策略服务
+ *
+ * 每天凌晨把超过保留期的操作日志/登录日志分批搬入归档表。
+ * 通过 LOG_RETENTION_DAYS 控制在线表保留天数（默认 180）；
+ * 显式设置为 0 时不执行。
+ */
+
+import { randomUUID } from "node:crypto";
+import { ConflictException, Injectable, Logger } from "@nestjs/common";
+import { Cron, CronExpression } from "@nestjs/schedule";
+import { Prisma } from "@prisma/client";
+import { PrismaService, RedisService } from "@uniplate/server-core";
+
+/** 日志归档结果 */
+export interface LogCleanupResult {
+  /** 移出在线表的操作日志条数 */
+  operationLogs: number;
+  /** 移出在线表的登录日志条数 */
+  loginLogs: number;
+  /** 是否达到最大批次上限（可能仍有积压） */
+  truncated: boolean;
+  /**
+   * 是否存在「主键相同但内容不同」而被跳过的行
+   *
+   * 这类行不会被删除（内容未归档），调用方必须把它当作「部分未完成」处理，
+   * 不能只看条数就报告全部成功。
+   */
+  conflicted: boolean;
+}
+
+const DEFAULT_BATCH_SIZE = 5000;
+const MAX_BATCH_SIZE = 50000;
+const DEFAULT_MAX_BATCHES = 100;
+const MAX_MAX_BATCHES = 1000;
+/**
+ * 未配置 LOG_RETENTION_DAYS 时的默认保留天数
+ *
+ * 默认 0（永不清理）会让在线日志表无限增长；login 日志对未认证请求也会落库，
+ * 长时间运行后是纯粹的空间负担。显式设置 LOG_RETENTION_DAYS=0 仍可关闭。
+ *
+ * 单条删除的保留期下限（sys-log.service）同样以它为准，避免「默认归档 180 天、
+ * 单删却只要 7 天」这种口径不一致。
+ */
+export const DEFAULT_LOG_RETENTION_DAYS = 180;
+
+/** 读取正整数环境变量，非法时回退默认值 */
+function readPositiveIntEnv(
+  name: string,
+  fallback: number,
+  max: number,
+): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 1 && value <= max
+    ? value
+    : fallback;
+}
+
+/** 可归档的日志域 */
+export type LogDomain = "operation" | "login";
+
+/** 单域归档结果 */
+interface DomainArchiveResult {
+  deleted: number;
+  inserted: number;
+  truncated: boolean;
+  /** 是否存在「主键相同但内容不同」而被跳过的行 */
+  conflicted: boolean;
+}
+
+@Injectable()
+export class LogRetentionService {
+  private readonly logger = new Logger(LogRetentionService.name);
+
+  /** 归档互斥锁（Redis，多副本共享；TTL 覆盖单轮最大批次耗时） */
+  private static readonly LOCK_KEY = "lock:log:retention";
+  private static readonly LOCK_TTL_SECONDS = 600;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async handleCron(): Promise<void> {
+    // 空字符串（compose 里的空默认值）视为未配置，使用默认保留天数
+    const raw = process.env.LOG_RETENTION_DAYS?.trim();
+    const days = raw ? Number(raw) : DEFAULT_LOG_RETENTION_DAYS;
+    if (!Number.isFinite(days) || days <= 0) return;
+
+    try {
+      await this.cleanup(days);
+    } catch (error) {
+      this.logger.error(
+        "定时归档过期日志失败",
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  async cleanup(retentionDays: number): Promise<LogCleanupResult> {
+    if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+      throw new Error("retentionDays 必须为大于 0 的数字");
+    }
+
+    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+    return this.archiveBefore(cutoff);
+  }
+
+  /**
+   * 把早于 cutoff 的在线日志搬入归档表
+   *
+   * 供定时任务与「批量清理」接口共用：手动清理也必须先归档，
+   * 不能绕过 LOG_RETENTION_DAYS 的保留策略直接物理删除。
+   *
+   * @param cutoff - 归档截止时间（早于该时间的日志被搬移）
+   * @param options.domains - 只处理指定域；默认两类都处理（定时任务）
+   * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
+   */
+  async archiveBefore(
+    cutoff: Date,
+    options?: { throwOnBusy?: boolean; domains?: LogDomain[] },
+  ): Promise<LogCleanupResult> {
+    const domains = new Set<LogDomain>(
+      options?.domains ?? ["operation", "login"],
+    );
+
+    const batchSize = readPositiveIntEnv(
+      "LOG_ARCHIVE_BATCH_SIZE",
+      DEFAULT_BATCH_SIZE,
+      MAX_BATCH_SIZE,
+    );
+    const maxBatches = readPositiveIntEnv(
+      "LOG_ARCHIVE_MAX_BATCHES",
+      DEFAULT_MAX_BATCHES,
+      MAX_MAX_BATCHES,
+    );
+
+    // 多副本/定时任务与手动清理可能并发：用 Redis 锁互斥，避免重复扫描
+    // 与归档表写入放大。Redis 故障时降级为不加锁（与缓存降级策略一致）。
+    // 锁 TTL 按单轮最大批量估算，避免极端配置下锁提前过期导致双实例并发。
+    const lockTtlSeconds = Math.min(
+      3600,
+      Math.max(
+        LogRetentionService.LOCK_TTL_SECONDS,
+        Math.ceil((batchSize * maxBatches) / 1000),
+      ),
+    );
+    const lock = await this.acquireLock(lockTtlSeconds);
+    if (!lock) {
+      if (options?.throwOnBusy) {
+        throw new ConflictException("日志归档任务正在运行，请稍后重试");
+      }
+      this.logger.warn("日志归档任务已在运行，跳过本次执行");
+      return {
+        operationLogs: 0,
+        loginLogs: 0,
+        truncated: false,
+        conflicted: false,
+      };
+    }
+
+    try {
+      let operations: DomainArchiveResult = {
+        deleted: 0,
+        inserted: 0,
+        truncated: false,
+        conflicted: false,
+      };
+      let logins: DomainArchiveResult = {
+        deleted: 0,
+        inserted: 0,
+        truncated: false,
+        conflicted: false,
+      };
+      let firstError: unknown;
+
+      if (domains.has("operation")) {
+        try {
+          operations = await this.archiveOperationLogs(
+            cutoff,
+            batchSize,
+            maxBatches,
+          );
+        } catch (error) {
+          firstError = error;
+          this.logger.error(
+            "归档操作日志失败，继续尝试登录日志",
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+
+      if (domains.has("login")) {
+        try {
+          logins = await this.archiveLoginLogs(cutoff, batchSize, maxBatches);
+        } catch (error) {
+          firstError ??= error;
+          this.logger.error(
+            "归档登录日志失败",
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+
+      if (firstError) {
+        throw firstError;
+      }
+
+      this.logger.log(
+        `已归档 ${operations.deleted} 条操作日志（写入 ${operations.inserted}）、` +
+          `${logins.deleted} 条登录日志（写入 ${logins.inserted}）` +
+          `（早于 ${cutoff.toISOString()}）`,
+      );
+
+      return {
+        operationLogs: operations.deleted,
+        loginLogs: logins.deleted,
+        truncated: operations.truncated || logins.truncated,
+        conflicted: operations.conflicted || logins.conflicted,
+      };
+    } finally {
+      await this.releaseLock(lock.owner);
+    }
+  }
+
+  /**
+   * 单条删除前把该行搬入归档表
+   *
+   * 与批量清理保持同一策略：先归档再删除，避免持有
+   * `monitor:operlog:remove` 的人物理删除历史证据后无法恢复。
+   * 单条版复用同一套「内容不同则跳过」判断。
+   *
+   * @param domain - 日志域
+   * @param id - 主键
+   * @returns `deleted` 已归档并删除；`conflict` 归档存在但内容不同（拒绝删除）；
+   *          `missing` 在线表已无该行（并发归档/重复删除，可视为幂等成功）
+   */
+  async archiveSingleLog(
+    domain: LogDomain,
+    id: bigint,
+  ): Promise<"deleted" | "conflict" | "missing"> {
+    const rows =
+      domain === "operation"
+        ? await this.prisma.$queryRaw<
+            Array<{ deleted: number; online: number; conflicted: number }>
+          >`
+            WITH candidate AS (
+              SELECT o.*
+              FROM sys_operation_log o
+              WHERE o.operation_id = ${id}
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM sys_operation_log_archive a
+                  WHERE a.operation_id = o.operation_id
+                    AND (
+                      a.operation_time, a.username, a.request_url, a.status,
+                      a.business_type, a.request_method, a.called_method,
+                      a.operator_type, a.user_id, a.operator_ip, a.cost_time
+                    ) IS DISTINCT FROM (
+                      o.operation_time, o.username, o.request_url, o.status,
+                      o.business_type, o.request_method, o.called_method,
+                      o.operator_type, o.user_id, o.operator_ip, o.cost_time
+                    )
+                )
+            ),
+            archived AS (
+              INSERT INTO sys_operation_log_archive (
+                operation_id, business_type, request_method, request_module,
+                request_url, called_method, operator_type, user_id, username,
+                operator_ip, operator_location, dept_id, dept_name,
+                operation_param, operation_result, status, error_stack,
+                cost_time, operation_time
+              )
+              SELECT
+                operation_id, business_type, request_method, request_module,
+                request_url, called_method, operator_type, user_id, username,
+                operator_ip, operator_location, dept_id, dept_name,
+                operation_param, operation_result, status, error_stack,
+                cost_time, operation_time
+              FROM candidate
+              ON CONFLICT (operation_id)
+              DO UPDATE SET operation_id = EXCLUDED.operation_id
+              RETURNING operation_id
+            ),
+            deleted AS (
+              DELETE FROM sys_operation_log o
+              WHERE o.operation_id IN (SELECT operation_id FROM archived)
+              RETURNING o.operation_id
+            )
+            SELECT
+              (SELECT count(*) FROM deleted)::int AS deleted,
+              (SELECT count(*) FROM sys_operation_log o
+                WHERE o.operation_id = ${id})::int AS online,
+              (SELECT count(*) FROM sys_operation_log o
+                JOIN sys_operation_log_archive a
+                  ON a.operation_id = o.operation_id
+                WHERE o.operation_id = ${id}
+                  AND (
+                    a.operation_time, a.username, a.request_url, a.status,
+                    a.business_type, a.request_method, a.called_method,
+                    a.operator_type, a.user_id, a.operator_ip, a.cost_time
+                  ) IS DISTINCT FROM (
+                    o.operation_time, o.username, o.request_url, o.status,
+                    o.business_type, o.request_method, o.called_method,
+                    o.operator_type, o.user_id, o.operator_ip, o.cost_time
+                  ))::int AS conflicted
+          `
+        : await this.prisma.$queryRaw<
+            Array<{ deleted: number; online: number; conflicted: number }>
+          >`
+            WITH candidate AS (
+              SELECT l.*
+              FROM sys_login_info l
+              WHERE l.info_id = ${id}
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM sys_login_info_archive a
+                  WHERE a.info_id = l.info_id
+                    AND (
+                      a.login_time, a.username, a.ip_address, a.login_location,
+                      a.browser, a.operation_system, a.status, a.msg
+                    ) IS DISTINCT FROM (
+                      l.login_time, l.username, l.ip_address, l.login_location,
+                      l.browser, l.operation_system, l.status, l.msg
+                    )
+                )
+            ),
+            archived AS (
+              INSERT INTO sys_login_info_archive (
+                info_id, username, ip_address, login_location, browser,
+                operation_system, status, msg, login_time
+              )
+              SELECT
+                info_id, username, ip_address, login_location, browser,
+                operation_system, status, msg, login_time
+              FROM candidate
+              ON CONFLICT (info_id)
+              DO UPDATE SET info_id = EXCLUDED.info_id
+              RETURNING info_id
+            ),
+            deleted AS (
+              DELETE FROM sys_login_info l
+              WHERE l.info_id IN (SELECT info_id FROM archived)
+              RETURNING l.info_id
+            )
+            SELECT
+              (SELECT count(*) FROM deleted)::int AS deleted,
+              (SELECT count(*) FROM sys_login_info l
+                WHERE l.info_id = ${id})::int AS online,
+              (SELECT count(*) FROM sys_login_info l
+                JOIN sys_login_info_archive a ON a.info_id = l.info_id
+                WHERE l.info_id = ${id}
+                  AND (
+                    a.login_time, a.username, a.ip_address, a.login_location,
+                    a.browser, a.operation_system, a.status, a.msg
+                  ) IS DISTINCT FROM (
+                    l.login_time, l.username, l.ip_address, l.login_location,
+                    l.browser, l.operation_system, l.status, l.msg
+                  ))::int AS conflicted
+          `;
+
+    const row = rows[0];
+    if (Number(row?.deleted ?? 0) > 0) return "deleted";
+    if (Number(row?.conflicted ?? 0) > 0) return "conflict";
+    // 在线行已不存在：定时归档/并发删除抢先执行，删除目标已达成
+    if (Number(row?.online ?? 0) === 0) return "missing";
+    // 兜底：既没删掉也没检测到冲突，保守拒绝删除
+    return "conflict";
+  }
+
+  /**
+   * 获取归档互斥锁
+   *
+   * @returns 成功时返回持有者标识；被其他实例持有时返回 null；
+   *          Redis 不可用时返回空 owner（降级为不加锁执行）。
+   */
+  private async acquireLock(
+    ttlSeconds: number = LogRetentionService.LOCK_TTL_SECONDS,
+  ): Promise<{ owner: string } | null> {
+    const owner = randomUUID();
+    try {
+      const result = await this.redis
+        .getClient()
+        .set(LogRetentionService.LOCK_KEY, owner, "EX", ttlSeconds, "NX");
+      return result === "OK" ? { owner } : null;
+    } catch (error) {
+      this.logger.warn(
+        `归档锁获取失败，降级为不加锁执行: ${(error as Error).message}`,
+      );
+      return { owner: "" };
+    }
+  }
+
+  /** 释放归档锁（仅当仍由本实例持有时删除，避免误删他人锁） */
+  private async releaseLock(owner: string): Promise<void> {
+    if (!owner) return;
+    try {
+      await this.redis.getClient().eval(
+        `if redis.call('GET', KEYS[1]) == ARGV[1] then
+           return redis.call('DEL', KEYS[1])
+         else
+           return 0
+         end`,
+        1,
+        LogRetentionService.LOCK_KEY,
+        owner,
+      );
+    } catch {
+      // 锁会在 TTL 后自动释放
+    }
+  }
+
+  /**
+   * 探测是否仍有未归档的操作日志
+   *
+   * `SKIP LOCKED` 会跳过其他事务持有的行，使本批不足 batchSize；
+   * 此时必须再确认是否真的有积压，避免把 truncated 误报为 false。
+   */
+  private async hasPendingOperationLogs(cutoff: Date): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<Array<{ pending: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM sys_operation_log o
+        WHERE o.operation_time < ${cutoff}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM sys_operation_log_archive a
+            WHERE a.operation_id = o.operation_id
+              AND (
+                a.operation_time, a.username, a.request_url, a.status,
+                a.business_type, a.request_method, a.called_method,
+                a.operator_type, a.user_id, a.operator_ip, a.cost_time
+              ) IS DISTINCT FROM (
+                o.operation_time, o.username, o.request_url, o.status,
+                o.business_type, o.request_method, o.called_method,
+                o.operator_type, o.user_id, o.operator_ip, o.cost_time
+              )
+          )
+        LIMIT 1
+      ) AS pending
+    `;
+    return Boolean(rows[0]?.pending);
+  }
+
+  /** 探测是否仍有未归档的登录日志 */
+  private async hasPendingLoginLogs(cutoff: Date): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<Array<{ pending: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM sys_login_info l
+        WHERE l.login_time < ${cutoff}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM sys_login_info_archive a
+            WHERE a.info_id = l.info_id
+              AND (
+                a.login_time, a.username, a.ip_address, a.login_location,
+                a.browser, a.operation_system, a.status, a.msg
+              ) IS DISTINCT FROM (
+                l.login_time, l.username, l.ip_address, l.login_location,
+                l.browser, l.operation_system, l.status, l.msg
+              )
+          )
+        LIMIT 1
+      ) AS pending
+    `;
+    return Boolean(rows[0]?.pending);
+  }
+
+  private async archiveOperationLogs(
+    cutoff: Date,
+    batchSize: number,
+    maxBatches: number,
+  ): Promise<DomainArchiveResult> {
+    let deletedTotal = 0;
+    let insertedTotal = 0;
+    let exhausted = false;
+    let conflicted = false;
+
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      // 主键冲突检查只在本轮第一批执行，避免每批都全表探测
+      const conflictCte =
+        batch === 0
+          ? Prisma.sql`,
+        conflicted AS (
+          -- 主键相同但内容不同：可能是序列回拨/恢复重放。
+          -- 不能删除（内容未归档），也不能反复选中（会永久卡住队列），
+          -- 这里只做探测并在本轮结束时告警。
+          SELECT 1
+          FROM sys_operation_log o
+          INNER JOIN sys_operation_log_archive a
+            ON a.operation_id = o.operation_id
+          WHERE o.operation_time < ${cutoff}
+            AND (
+              a.operation_time, a.username, a.request_url, a.status,
+              a.business_type, a.request_method, a.called_method,
+              a.operator_type, a.user_id, a.operator_ip, a.cost_time
+            ) IS DISTINCT FROM (
+              o.operation_time, o.username, o.request_url, o.status,
+              o.business_type, o.request_method, o.called_method,
+              o.operator_type, o.user_id, o.operator_ip, o.cost_time
+            )
+          LIMIT 1
+        )`
+          : Prisma.empty;
+      const conflictCount =
+        batch === 0
+          ? Prisma.sql`,
+          (SELECT count(*) FROM conflicted)::int AS conflicted`
+          : Prisma.sql`,
+          0::int AS conflicted`;
+
+      const rows = await this.prisma.$queryRaw<
+        Array<{ deleted: number; inserted: number; conflicted: number }>
+      >`
+        WITH candidates AS (
+          SELECT
+            o.operation_id, o.business_type, o.request_method, o.request_module,
+            o.request_url, o.called_method, o.operator_type, o.user_id, o.username,
+            o.operator_ip, o.operator_location, o.dept_id, o.dept_name,
+            o.operation_param, o.operation_result, o.status, o.error_stack,
+            o.cost_time, o.operation_time
+          FROM sys_operation_log o
+          WHERE o.operation_time < ${cutoff}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM sys_operation_log_archive a
+              WHERE a.operation_id = o.operation_id
+                AND (
+                  a.operation_time, a.username, a.request_url, a.status,
+                  a.business_type, a.request_method, a.called_method,
+                  a.operator_type, a.user_id, a.operator_ip, a.cost_time
+                ) IS DISTINCT FROM (
+                  o.operation_time, o.username, o.request_url, o.status,
+                  o.business_type, o.request_method, o.called_method,
+                  o.operator_type, o.user_id, o.operator_ip, o.cost_time
+                )
+            )
+          ORDER BY o.operation_time, o.operation_id
+          LIMIT ${batchSize}
+          FOR UPDATE SKIP LOCKED
+        ),
+        archived AS (
+          -- 只按主键归档本批候选。ON CONFLICT DO UPDATE 让“上次已归档
+          -- 但删除失败”的行也能返回并删除；内容不同的行已在 candidates
+          -- 中被排除，不会被误删。
+          INSERT INTO sys_operation_log_archive (
+            operation_id, business_type, request_method, request_module,
+            request_url, called_method, operator_type, user_id, username,
+            operator_ip, operator_location, dept_id, dept_name,
+            operation_param, operation_result, status, error_stack,
+            cost_time, operation_time
+          )
+          SELECT
+            operation_id, business_type, request_method, request_module,
+            request_url, called_method, operator_type, user_id, username,
+            operator_ip, operator_location, dept_id, dept_name,
+            operation_param, operation_result, status, error_stack,
+            cost_time, operation_time
+          FROM candidates
+          ON CONFLICT (operation_id)
+          DO UPDATE SET operation_id = EXCLUDED.operation_id
+          RETURNING operation_id
+        ),
+        deleted AS (
+          -- 只删除本批已确认写入归档（或此前已归档）的行，
+          -- 不再用非唯一内容指纹 UNION 删除。
+          DELETE FROM sys_operation_log o
+          WHERE o.operation_id IN (SELECT operation_id FROM archived)
+          RETURNING o.operation_id
+        )${conflictCte}
+        SELECT
+          (SELECT count(*) FROM deleted)::int AS deleted,
+          (SELECT count(*) FROM archived)::int AS inserted${conflictCount}
+      `;
+
+      const deleted = Number(rows[0]?.deleted ?? 0);
+      const inserted = Number(rows[0]?.inserted ?? 0);
+      if (Number(rows[0]?.conflicted ?? 0) > 0) {
+        conflicted = true;
+      }
+      deletedTotal += deleted;
+      insertedTotal += inserted;
+      if (deleted < batchSize) {
+        // 本批不足 batchSize 可能是「真的没有更多」或「其余行被并发事务锁住
+        // 被 SKIP LOCKED 跳过」；探测一次剩余候选，避免误报已耗尽。
+        const pending = await this.hasPendingOperationLogs(cutoff);
+        exhausted = !pending;
+        if (pending) {
+          this.logger.warn(
+            `操作日志第 ${batch + 1} 批仅归档 ${deleted} 条，仍有积压` +
+              "（可能被并发事务锁定），将在下次运行继续",
+          );
+        }
+        break;
+      }
+    }
+
+    if (conflicted) {
+      try {
+        await this.redis.getClient().incr("metrics:log:archive:conflict");
+      } catch {
+        // 指标写入失败不影响归档
+      }
+      this.logger.warn(
+        "操作日志存在主键与归档相同但内容不同的记录，已跳过且未删除；" +
+          "请检查序列回拨或恢复重放",
+      );
+    }
+
+    if (!exhausted) {
+      this.logger.warn(`操作日志归档达到最大批次 ${maxBatches}，可能仍有积压`);
+    }
+
+    return {
+      deleted: deletedTotal,
+      inserted: insertedTotal,
+      truncated: !exhausted,
+      conflicted,
+    };
+  }
+
+  private async archiveLoginLogs(
+    cutoff: Date,
+    batchSize: number,
+    maxBatches: number,
+  ): Promise<DomainArchiveResult> {
+    let deletedTotal = 0;
+    let insertedTotal = 0;
+    let exhausted = false;
+    let conflicted = false;
+
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      const conflictCte =
+        batch === 0
+          ? Prisma.sql`,
+        conflicted AS (
+          -- 与操作日志口径一致：不限时间窗口，否则超过 30 天的永久冲突
+          -- 永远探测不到，hasPendingLoginLogs 恒为 true → 每轮都误报
+          -- 「达到最大批次」。
+          SELECT 1
+          FROM sys_login_info l
+          INNER JOIN sys_login_info_archive a
+            ON a.info_id = l.info_id
+          WHERE l.login_time < ${cutoff}
+            AND (
+              a.login_time, a.username, a.ip_address, a.login_location,
+              a.browser, a.operation_system, a.status, a.msg
+            ) IS DISTINCT FROM (
+              l.login_time, l.username, l.ip_address, l.login_location,
+              l.browser, l.operation_system, l.status, l.msg
+            )
+          LIMIT 1
+        )`
+          : Prisma.empty;
+      const conflictCount =
+        batch === 0
+          ? Prisma.sql`,
+          (SELECT count(*) FROM conflicted)::int AS conflicted`
+          : Prisma.sql`,
+          0::int AS conflicted`;
+
+      const rows = await this.prisma.$queryRaw<
+        Array<{ deleted: number; inserted: number; conflicted: number }>
+      >`
+        WITH candidates AS (
+          SELECT
+            l.info_id, l.username, l.ip_address, l.login_location, l.browser,
+            l.operation_system, l.status, l.msg, l.login_time
+          FROM sys_login_info l
+          WHERE l.login_time < ${cutoff}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM sys_login_info_archive a
+              WHERE a.info_id = l.info_id
+                AND (
+                  a.login_time, a.username, a.ip_address, a.login_location,
+                  a.browser, a.operation_system, a.status, a.msg
+                ) IS DISTINCT FROM (
+                  l.login_time, l.username, l.ip_address, l.login_location,
+                  l.browser, l.operation_system, l.status, l.msg
+                )
+            )
+          ORDER BY l.login_time, l.info_id
+          LIMIT ${batchSize}
+          FOR UPDATE SKIP LOCKED
+        ),
+        archived AS (
+          INSERT INTO sys_login_info_archive (
+            info_id, username, ip_address, login_location, browser,
+            operation_system, status, msg, login_time
+          )
+          SELECT
+            info_id, username, ip_address, login_location, browser,
+            operation_system, status, msg, login_time
+          FROM candidates
+          ON CONFLICT (info_id)
+          DO UPDATE SET info_id = EXCLUDED.info_id
+          RETURNING info_id
+        ),
+        deleted AS (
+          DELETE FROM sys_login_info l
+          WHERE l.info_id IN (SELECT info_id FROM archived)
+          RETURNING l.info_id
+        )${conflictCte}
+        SELECT
+          (SELECT count(*) FROM deleted)::int AS deleted,
+          (SELECT count(*) FROM archived)::int AS inserted${conflictCount}
+      `;
+
+      const deleted = Number(rows[0]?.deleted ?? 0);
+      const inserted = Number(rows[0]?.inserted ?? 0);
+      if (Number(rows[0]?.conflicted ?? 0) > 0) {
+        conflicted = true;
+      }
+      deletedTotal += deleted;
+      insertedTotal += inserted;
+      if (deleted < batchSize) {
+        const pending = await this.hasPendingLoginLogs(cutoff);
+        exhausted = !pending;
+        if (pending) {
+          this.logger.warn(
+            `登录日志第 ${batch + 1} 批仅归档 ${deleted} 条，仍有积压` +
+              "（可能被并发事务锁定），将在下次运行继续",
+          );
+        }
+        break;
+      }
+    }
+
+    if (conflicted) {
+      try {
+        await this.redis.getClient().incr("metrics:log:archive:conflict");
+      } catch {
+        // 指标写入失败不影响归档
+      }
+      this.logger.warn(
+        "登录日志存在主键与归档相同但内容不同的记录，已跳过且未删除；" +
+          "请检查序列回拨或恢复重放",
+      );
+    }
+
+    if (!exhausted) {
+      this.logger.warn(`登录日志归档达到最大批次 ${maxBatches}，可能仍有积压`);
+    }
+
+    return {
+      deleted: deletedTotal,
+      inserted: insertedTotal,
+      truncated: !exhausted,
+      conflicted,
+    };
+  }
+}

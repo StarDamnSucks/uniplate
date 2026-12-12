@@ -1,0 +1,32 @@
+/**
+ * @file 分页查询 DTO
+ *
+ * 通用分页查询参数，用于列表接口的分页请求
+ */
+
+import { IsOptional, IsInt, Min, Max } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+
+import { MAX_PAGE_NUM } from '../utils/pagination';
+
+/** 分页查询数据传输对象 */
+export class PaginationDto {
+  @ApiPropertyOptional({ description: '页码', default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  // 与 getPaginationArgs 的钳制上限共用同一常量：越界直接 400，
+  // 而不是让服务端静默返回被钳制后的页码。
+  @Max(MAX_PAGE_NUM, { message: '页码超出允许范围' })
+  pageNum?: number = 1;
+
+  @ApiPropertyOptional({ description: '每页条数', default: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number = 10;
+}

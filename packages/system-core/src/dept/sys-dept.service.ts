@@ -1,0 +1,506 @@
+/**
+ * @file 部门管理服务
+ *
+ * 提供部门 CRUD 业务逻辑，支持树形结构构建。
+ * 部门以扁平列表存储，通过 parentId 字段关联父子关系。
+ */
+
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  Logger,
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { PrismaService } from "@uniplate/server-core";
+import { buildTree } from "@uniplate/server-core";
+import { mapDefined } from "@uniplate/server-core";
+import { handlePrismaError } from "@uniplate/server-core";
+import { findOrThrow } from "@uniplate/server-core";
+import { softRemove } from "@uniplate/server-core";
+import { CacheHelper } from "@uniplate/server-core";
+import { RbacCacheService } from "../rbac/rbac-cache.service";
+import { SysRoleService } from "../role/sys-role.service";
+import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
+import { CreateDeptDto } from "./dto/create-dept.dto";
+import { UpdateDeptDto } from "./dto/update-dept.dto";
+import {
+  updateChildAncestors,
+  calculateNewAncestors,
+  lockDeptTree,
+  normalizeAncestors,
+} from "./dept-utils";
+import {
+  isDeptInDataScope,
+  resolveVisibleDeptIds,
+} from "../rbac/data-scope-resolver";
+import type { CurrentUser } from "@uniplate/server-core";
+
+/** 部门树节点（缓存反序列化后 BigInt 会变为字符串） */
+type DeptTreeNode = {
+  deptId: bigint | string | number;
+  children?: DeptTreeNode[];
+  [key: string]: unknown;
+};
+
+@Injectable()
+export class SysDeptService {
+  private readonly logger = new Logger(SysDeptService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheHelper,
+    private readonly rbacCache: RbacCacheService,
+    private readonly roleService: SysRoleService,
+  ) {}
+
+  /**
+   * 仅保留可见部门及其祖先节点，保证前端树结构完整
+   *
+   * 祖先节点只用于维持层级，不下发负责人手机/邮箱等 PII：否则 scope=3/4/5
+   * 的用户可以通过部门管理页拿到从根到本部门的整条组织链联系方式。
+   */
+  private filterTreeByVisibleIds(
+    tree: DeptTreeNode[],
+    visibleIds: bigint[],
+  ): DeptTreeNode[] {
+    const allowed = new Set(visibleIds.map((id) => String(id)));
+    const filter = (nodes: DeptTreeNode[]): DeptTreeNode[] =>
+      nodes.flatMap((node) => {
+        const children = node.children ? filter(node.children) : [];
+        const visible = allowed.has(String(node.deptId));
+        if (!visible && children.length === 0) return [];
+        const copy: DeptTreeNode = { ...node, children };
+        if (!visible) {
+          delete copy.leaderName;
+          delete copy.phone;
+          delete copy.email;
+        }
+        return [copy];
+      });
+    return filter(tree);
+  }
+
+  /** 非超管操作部门前校验其是否位于自身数据权限范围内 */
+  private async assertDeptInScope(
+    deptId: bigint,
+    currentUser: CurrentUser,
+    action: "创建" | "更新" | "删除",
+  ): Promise<void> {
+    if (currentUser.isAdmin) return;
+    const allowed = await isDeptInDataScope(
+      deptId,
+      currentUser,
+      this.cache,
+      this.prisma,
+    );
+    if (!allowed) {
+      throw new ForbiddenException(`无权${action}数据权限范围外的部门`);
+    }
+  }
+
+  /**
+   * 获取表单选项用的轻量部门树
+   *
+   * 仅返回 ID、名称与父级，供用户/角色表单下拉使用；不复用完整列表缓存。
+   *
+   * @param currentUser - 当前登录用户（用于可见范围过滤，必填）
+   */
+  async listOptions(currentUser: CurrentUser) {
+    const depts = await this.prisma.sysDept.findMany({
+      // 停用部门不可再被选择，避免用户挂到不可用部门
+      where: { status: 1 },
+      select: { deptId: true, deptName: true, parentId: true },
+      orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
+    });
+
+    // L24: 必填参数，避免调用方漏传时静默退化为「全量部门」
+    if (!currentUser.isAdmin) {
+      const visibleIds = await resolveVisibleDeptIds(
+        currentUser,
+        this.cache,
+        this.prisma,
+      );
+      if (visibleIds) {
+        const byId = new Map(depts.map((dept) => [String(dept.deptId), dept]));
+        const included = new Set<string>();
+
+        // 仅返回可见部门及其祖先，保证树结构完整
+        for (const id of visibleIds) {
+          let current = byId.get(String(id));
+          while (current) {
+            const currentId = String(current.deptId);
+            if (included.has(currentId)) break;
+            included.add(currentId);
+            if (current.parentId === BigInt(0)) break;
+            current = byId.get(String(current.parentId));
+          }
+        }
+
+        return buildTree(
+          depts.filter((dept) => included.has(String(dept.deptId))),
+          "deptId",
+        );
+      }
+    }
+
+    return buildTree(depts, "deptId");
+  }
+
+  /**
+   * 获取部门树形列表
+   *
+   * 查询所有未删除的部门，按排序号升序排列，然后递归构建为树形结构。
+   * 非超管只能看到自身数据权限范围内的部门及其祖先，避免通过部门管理页
+   * 获取完整组织架构与负责人联系方式。
+   *
+   * @param currentUser - 当前登录用户（用于可见范围过滤，必填）
+   * @returns 嵌套的部门树数组
+   */
+  async list(currentUser: CurrentUser) {
+    const tree = await this.cache.getOrSetVersioned<DeptTreeNode[]>(
+      REDIS_KEYS.CACHE_DEPTS_TREE,
+      REDIS_KEYS.CACHE_DEPTS_VERSION,
+      async () => {
+        // 软删除中间件自动过滤已删除记录
+        const depts = await this.prisma.sysDept.findMany({
+          orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
+        });
+        return buildTree(depts, "deptId") as DeptTreeNode[];
+      },
+      CACHE_TTL.DEPTS_TREE,
+    );
+
+    if (currentUser.isAdmin) return tree;
+
+    const visibleIds = await resolveVisibleDeptIds(
+      currentUser,
+      this.cache,
+      this.prisma,
+    );
+    // null 表示不限制（如 scope=1）；空数组表示无可见部门
+    if (visibleIds === null) return tree;
+    return this.filterTreeByVisibleIds(tree, visibleIds);
+  }
+
+  /**
+   * 创建部门
+   *
+   * 非超管只能在自身数据权限范围内创建子部门，且不能新建顶级部门。
+   *
+   * @param data - 部门数据
+   * @param currentUser - 当前登录用户
+   * @returns 创建的部门对象
+   */
+  async create(data: CreateDeptDto, currentUser: CurrentUser) {
+    const parentId = data.parentId ? BigInt(data.parentId) : BigInt(0);
+    if (!currentUser.isAdmin) {
+      if (parentId === BigInt(0)) {
+        throw new ForbiddenException("仅超级管理员可创建顶级部门");
+      }
+      await this.assertDeptInScope(parentId, currentUser, "创建");
+    }
+
+    // H1: 先写库，成功后再删缓存，避免 TOCTOU 竞态
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        // 锁住整棵树，保证重复校验、父读取与 ancestors 计算使用同一快照
+        await lockDeptTree(tx);
+
+        // 校验同级部门名称唯一性
+        const existing = await tx.sysDept.findFirst({
+          where: {
+            parentId: BigInt(data.parentId || 0),
+            deptName: data.deptName,
+          },
+        });
+        if (existing) {
+          throw new BadRequestException("同级部门名称已存在");
+        }
+
+        // 构建 ancestors 祖级列表：查询父部门的 ancestors 并追加父部门ID
+        let ancestors = "0";
+        if (data.parentId && data.parentId !== "0") {
+          const parentDept = await tx.sysDept.findUnique({
+            where: { deptId: BigInt(data.parentId) },
+            select: { ancestors: true, status: true },
+          });
+          if (!parentDept) {
+            throw new BadRequestException("父部门不存在");
+          }
+          if (parentDept.status !== 1) {
+            throw new BadRequestException("父部门已停用");
+          }
+          ancestors = `${normalizeAncestors(parentDept.ancestors)},${String(BigInt(data.parentId))}`;
+        }
+
+        // L8: 数据库唯一索引兜底，并发创建同名部门时由 DB 拒绝
+        return tx.sysDept.create({
+          data: {
+            deptName: data.deptName, // 部门名称
+            parentId: BigInt(data.parentId || 0), // 父部门ID（0=顶级）
+            ancestors, // 祖级列表（用于快速查询上级部门）
+            orderNum: data.orderNum ?? 0, // 显示排序
+            leaderName: data.leader, // 负责人
+            phone: data.phone, // 联系电话
+            email: data.email, // 邮箱
+            status: data.status ?? 1, // 状态（1=正常）
+          },
+        });
+      });
+
+      await this.rbacCache.invalidateFor({
+        entity: "dept",
+        fields: ["tree"],
+      });
+      return result;
+    } catch (e: unknown) {
+      // 使用统一的 Prisma 错误处理工具替代手动 P2002 检查
+      handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" });
+    }
+  }
+
+  /**
+   * 更新部门信息
+   *
+   * 当 parentId 变更时，自动重新计算 ancestors 并递归更新所有子部门。
+   * 非超管只能更新自身数据权限范围内的部门，也不能把部门移出该范围。
+   *
+   * @param id - 部门ID
+   * @param data - 更新数据
+   * @param currentUser - 当前登录用户
+   */
+  async update(id: bigint, data: UpdateDeptDto, currentUser: CurrentUser) {
+    const existingDept = await findOrThrow(
+      (args) => this.prisma.sysDept.findUnique(args),
+      { deptId: id },
+      "部门",
+    );
+
+    await this.assertDeptInScope(id, currentUser, "更新");
+
+    if (data.parentId !== undefined) {
+      if (data.parentId === null) {
+        throw new BadRequestException("父部门ID不能为 null");
+      }
+      const newParentId = BigInt(data.parentId);
+      if (!currentUser.isAdmin) {
+        if (newParentId === BigInt(0)) {
+          throw new ForbiddenException("仅超级管理员可将部门移动到顶级");
+        }
+        await this.assertDeptInScope(newParentId, currentUser, "更新");
+      }
+    }
+
+    // 停用部门前必须在同一事务内复查子部门/用户，并持有部门行锁与树 advisory lock；
+    // 否则并发创建子部门或分配用户会在计数之后挂入，留下「停用部门下仍有活跃节点」。
+    const disabling = data.status === 0 && existingDept.status !== 0;
+
+    // 同级部门名称唯一性预检（仅未删除记录，数据库部分唯一索引兜底并发）
+    if (data.deptName !== undefined || data.parentId !== undefined) {
+      const effectiveParentId =
+        data.parentId !== undefined
+          ? BigInt(data.parentId)
+          : existingDept.parentId;
+      const effectiveName = data.deptName ?? existingDept.deptName;
+      const duplicate = await this.prisma.sysDept.findFirst({
+        where: { parentId: effectiveParentId, deptName: effectiveName },
+        select: { deptId: true },
+      });
+      if (duplicate && duplicate.deptId !== id) {
+        throw new ConflictException("同级部门名称已存在");
+      }
+    }
+
+    // 显式提取允许更新的字段，防止批量赋值攻击
+    const updateData = mapDefined(data, {
+      deptName: "deptName",
+      orderNum: "orderNum",
+      leader: "leaderName",
+      phone: "phone",
+      email: "email",
+      status: "status",
+    }) as Prisma.SysDeptUpdateInput;
+
+    // parentId 变更（需要重算 ancestors）或停用（需要复查计数）时，
+    // 锁、检查、自身更新与子部门更新必须原子完成，避免半更新状态。
+    if (data.parentId !== undefined || disabling) {
+      const parentIdStr = data.parentId;
+      const newParentId =
+        parentIdStr !== undefined ? BigInt(parentIdStr) : undefined;
+      if (newParentId !== undefined) {
+        updateData.parentId = newParentId;
+      }
+
+      const updated = await this.prisma
+        .$transaction(async (tx) => {
+          await lockDeptTree(tx);
+
+          // 行锁与树 advisory lock 一起使用：并发创建子部门/分配用户
+          // 会在触发器/外键检查处等待，计数不会在更新前过期。
+          await tx.$queryRaw`
+            SELECT dept_id FROM sys_dept WHERE dept_id = ${id} FOR UPDATE
+          `;
+
+          if (disabling) {
+            const childCount = await tx.sysDept.count({
+              where: { parentId: id },
+            });
+            if (childCount > 0) {
+              throw new ConflictException(
+                `有 ${childCount} 个子部门，不能停用该部门`,
+              );
+            }
+            const userCount = await tx.sysUser.count({
+              where: { deptId: id },
+            });
+            if (userCount > 0) {
+              throw new ConflictException(
+                `有 ${userCount} 个用户绑定此部门，不能停用该部门`,
+              );
+            }
+          }
+
+          let ancestors: string | undefined;
+          if (newParentId !== undefined && parentIdStr !== undefined) {
+            // 计算新的 ancestors（含循环引用检测）
+            ancestors = await calculateNewAncestors(
+              tx,
+              id,
+              newParentId,
+              parentIdStr,
+            );
+            updateData.ancestors = ancestors;
+          }
+
+          const result = await tx.sysDept.update({
+            where: { deptId: id },
+            data: updateData,
+          });
+          if (ancestors !== undefined) {
+            await updateChildAncestors(tx, id, ancestors);
+          }
+          return result;
+        })
+        .catch((e: unknown) =>
+          handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" }),
+        );
+
+      // H1: 先写库，成功后再清除缓存，避免 TOCTOU 竞态
+      await this.rbacCache.invalidateFor({
+        entity: "dept",
+        id,
+        fields: ["structure"],
+      });
+
+      return updated;
+    }
+
+    const result = await this.prisma.sysDept
+      .update({
+        where: { deptId: id },
+        data: updateData,
+      })
+      .catch((e: unknown) =>
+        handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" }),
+      );
+    // H1: 先写库，成功后再清除缓存，避免 TOCTOU 竞态
+    await this.rbacCache.invalidateFor({
+      entity: "dept",
+      id,
+      fields: ["name"],
+    });
+    // 纯字段变更（改名/排序/负责人/联系方式/启用）不改变任何人的数据范围，
+    // 不再递增全局权限/数据范围版本：否则改一次电话就会让全站用户的权限缓存
+    // 同时失效，用户量大时形成一次小范围惊群。结构变更与停用走上面的分支。
+
+    return result;
+  }
+
+  /** 删除部门（逻辑删除） */
+  async remove(id: bigint, currentUser: CurrentUser) {
+    await findOrThrow(
+      (args) => this.prisma.sysDept.findUnique(args),
+      { deptId: id },
+      "部门",
+    );
+    await this.assertDeptInScope(id, currentUser, "删除");
+
+    // 子部门/用户绑定/角色关联必须在同一事务内、拿到部门行锁之后复查：
+    // 事务外的 count 与软删之间的并发窗口会允许用户被挂到已删除部门上
+    // （软删除不触发 ON DELETE SET NULL）。
+    // 必须先取 advisory lock 再取行锁：create/update 都是 advisory → row，
+    // 这里若 row → advisory 会与并发的部门编辑形成死锁。
+    const { result, affectedRoleNames } = await this.prisma
+      .$transaction(async (tx) => {
+        await lockDeptTree(tx);
+
+        const locked = await tx.$queryRaw<Array<{ dept_id: bigint }>>`
+          SELECT dept_id
+          FROM sys_dept
+          WHERE dept_id = ${id} AND deleted_at IS NULL
+          FOR UPDATE
+        `;
+        if (locked.length === 0) {
+          throw new NotFoundException("部门不存在");
+        }
+
+        // 检查是否有子部门
+        const childDeptCount = await tx.sysDept.count({
+          where: { parentId: id },
+        });
+        if (childDeptCount > 0) {
+          throw new ConflictException(
+            `有 ${childDeptCount} 个子部门，请先删除子部门`,
+          );
+        }
+
+        // 检查是否有用户绑定此部门
+        const userCount = await tx.sysUser.count({
+          where: { deptId: id },
+        });
+        if (userCount > 0) {
+          throw new ConflictException(
+            `有 ${userCount} 个用户绑定此部门，无法删除`,
+          );
+        }
+
+        // L23: 删除部门会同步移除其他角色的自定义数据权限（缩小其数据范围），
+        // 先由 role 域统计受影响角色并在响应中返回，避免管理员在无感知的情况下改掉别人权限。
+        // sysRoleDept 的写入只允许发生在 role 域。
+        const names = await this.roleService.removeDeptGrants(tx, id);
+
+        const removed = await softRemove(
+          (args) => tx.sysDept.update(args),
+          { deptId: id },
+          "部门",
+        );
+
+        return { result: removed, affectedRoleNames: names };
+      })
+      .catch((e: unknown) =>
+        handlePrismaError(e, { notFoundMessage: "部门不存在" }),
+      );
+
+    // 缓存清除在 DB 写入成功之后执行
+    await this.rbacCache.invalidateFor({
+      entity: "dept",
+      id,
+      fields: ["structure"],
+    });
+
+    if (affectedRoleNames.length > 0) {
+      this.logger.warn(
+        `删除部门 ${id} 同时移除了 ${affectedRoleNames.length} 个角色的自定义数据权限: ${affectedRoleNames.join(", ")}`,
+      );
+    }
+
+    return {
+      ...result,
+      affectedRoleCount: affectedRoleNames.length,
+      affectedRoleNames,
+    };
+  }
+}

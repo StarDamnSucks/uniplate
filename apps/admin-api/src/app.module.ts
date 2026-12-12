@@ -1,0 +1,71 @@
+/**
+ * @file 应用根模块
+ *
+ * 聚合平台层模块与全部控制器。包含以下子模块：
+ * - ServerCoreModule: 平台层（Prisma/Redis/认证，全局守卫依赖）
+ * - ControllersModule: 全部 HTTP 控制器（内部导入 SystemModule）
+ * - ThrottlerModule: 全局限流保护（Redis 存储）
+ */
+
+import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
+import { APP_INTERCEPTOR } from "@nestjs/core";
+import { ScheduleModule } from "@nestjs/schedule";
+import { ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
+import { LoggerModule } from "nestjs-pino";
+import {
+  CORE_GLOBAL_PROVIDERS,
+  OperationLogInterceptor,
+  RedisService,
+  RequestIdMiddleware,
+  ServerCoreModule,
+} from "@uniplate/server-core";
+import { buildCoreGuardProviders } from "@uniplate/system-core";
+import { ControllersModule } from "@/controllers.module";
+import { MetricsMiddleware } from "@/metrics/metrics.middleware";
+import { createPinoHttpOptions } from "@/config/logger";
+
+@Module({
+  imports: [
+    ServerCoreModule, // 平台层：数据库/缓存/认证（全局守卫依赖）
+    ControllersModule, // 全部 HTTP 控制器；同时导出 MetricsModule 供 MetricsMiddleware 使用
+    ScheduleModule.forRoot(), // 定时任务（日志保留清理）
+    // 使用异步工厂在应用初始化阶段读取 env，避免 esbuild 提升 import
+    // 导致模块求值早于 main.ts 中的 dotenv.config()
+    LoggerModule.forRootAsync({
+      useFactory: () => ({
+        pinoHttp: createPinoHttpOptions(process.env.NODE_ENV ?? "development"),
+      }),
+    }),
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        throttlers: [
+          {
+            ttl: 60000, // 时间窗口：60秒
+            limit: 100, // 每个窗口最大请求数
+          },
+        ],
+        storage: new ThrottlerStorageRedisService(redis.getClient()),
+      }),
+    }),
+  ],
+  providers: [
+    // ── 全局管道 / 过滤器 / 拦截器（与测试构建器共用） ──
+    ...CORE_GLOBAL_PROVIDERS,
+    // 操作日志通过 OPERATION_LOG_WRITER（system-core 实现）落库，放在拦截器链末尾
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: OperationLogInterceptor,
+    },
+    // ── 全局守卫（顺序由 system-core 的 CORE_GUARDS 统一维护） ──
+    ...buildCoreGuardProviders(),
+  ],
+})
+export class AppModule implements NestModule {
+  /** 注册全局中间件 */
+  configure(consumer: MiddlewareConsumer) {
+    // 为所有路由注入 Request-Id，并在守卫之前开始统计 HTTP 指标
+    consumer.apply(RequestIdMiddleware, MetricsMiddleware).forRoutes("*");
+  }
+}

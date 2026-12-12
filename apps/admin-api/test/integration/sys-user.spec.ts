@@ -1,0 +1,382 @@
+/**
+ * @file 用户管理集成测试 (Testcontainers + Full NestJS App)
+ *
+ * Controller 无 GET /:id 端点；详情通过列表查询 + 直接 Prisma 验证。
+ * DTO: roleIds 为 string[], deptId 为 string。
+ *
+ * 覆盖：CRUD / 软删除 / 唯一约束 / 角色关联 / 密码加密 / 批量操作
+ */
+
+import { INestApplication } from "@nestjs/common";
+import { describe, beforeAll, afterAll, it, expect } from "vitest";
+import request from "supertest";
+import { PrismaService } from "@uniplate/server-core";
+import { ControllersModule } from "@/controllers.module";
+import { TEST_USER } from "../helpers/mock-jwt-guard";
+import {
+  createIntegrationApp,
+  getTestServices,
+} from "./helpers/integration-app";
+
+describe("用户管理集成测试", () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  const ts = () =>
+    `itest_usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const sfix = `_s_${Date.now()}`;
+
+  beforeAll(async () => {
+    app = await createIntegrationApp({ modules: [ControllersModule] });
+    ({ prisma } = getTestServices(app));
+  });
+  afterAll(async () => {
+    await prisma.sysUser.updateMany({
+      where: { username: { startsWith: "itest_usr_" } },
+      data: { deletedAt: new Date() },
+    });
+    // 清理关联的角色数据
+    await prisma.sysRole.updateMany({
+      where: { roleKey: { startsWith: "rk_usr_" } },
+      data: { deletedAt: new Date() },
+    });
+    await app?.close();
+  });
+
+  // ===================================================================
+  // Create
+  // ===================================================================
+
+  describe("POST /sys-users", () => {
+    it("创建用户应返回 userId", async () => {
+      const r = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({ username: ts(), nickname: "测", password: "Abc12345" });
+      expect(r.status).toBe(201);
+      expect(r.body.data.userId).toBeDefined();
+    });
+
+    it("含邮箱应成功", async () => {
+      const r = await request(app.getHttpServer()).post("/sys-users").send({
+        username: ts(),
+        nickname: "全",
+        password: "Abc12345",
+        email: "a@b.com",
+      });
+      expect(r.status).toBe(201);
+    });
+
+    it("含角色应成功（roleIds: string[]）", async () => {
+      const role = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${ts()}`,
+          roleSort: 1,
+          status: 1,
+        },
+      });
+      const r = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username: ts(),
+          nickname: "R",
+          password: "Abc12345",
+          roleIds: [String(role.roleId)],
+        });
+      expect(r.status).toBe(201);
+      // 验证 user-role 关联表有记录
+      const ur = await prisma.sysUserRole.findFirst({
+        where: { roleId: role.roleId },
+      });
+      expect(ur).toBeTruthy();
+    });
+
+    it("重复用户名→409", async () => {
+      const u = ts();
+      await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({ username: u, nickname: "A", password: "Abc12345" });
+      const r = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({ username: u, nickname: "B", password: "Abc12345" });
+      expect(r.status).toBe(409);
+    });
+
+    it("缺少字段→400", async () => {
+      const r = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({ username: "t" });
+      expect(r.status).toBe(400);
+    });
+
+    it("密码密文存储（非明文）", async () => {
+      const uname = ts();
+      await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({ username: uname, nickname: "P", password: "Secret123" });
+      const u = await prisma.sysUser.findFirst({
+        where: { username: uname },
+      });
+      expect(u!.password).not.toBe("Secret123");
+      expect(u!.password).toMatch(/^\$2[aby]\$/);
+    });
+
+    it("密码不含数字或字母→400", async () => {
+      const onlyLetters = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username: ts(),
+          nickname: "弱密码",
+          password: "abcdefgh",
+        });
+      expect(onlyLetters.status).toBe(400);
+
+      const onlyDigits = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username: ts(),
+          nickname: "弱密码",
+          password: "12345678",
+        });
+      expect(onlyDigits.status).toBe(400);
+
+      const commonPassword = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username: ts(),
+          nickname: "弱密码",
+          password: "password123",
+        });
+      expect(commonPassword.status).toBe(400);
+    });
+
+    it("超长用户名→400", async () => {
+      const r = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username: "x".repeat(100),
+          nickname: "超长",
+          password: "Abc12345",
+        });
+      expect(r.status).toBe(400);
+    });
+  });
+
+  // ===================================================================
+  // List
+  // ===================================================================
+
+  describe("GET /sys-users", () => {
+    beforeAll(async () => {
+      for (let i = 1; i <= 5; i++) {
+        await prisma.sysUser.create({
+          data: {
+            username: `itest_usr${sfix}_${i}`,
+            nickname: `L${i}`,
+            password: "h",
+            status: i <= 4 ? 1 : 0,
+          },
+        });
+      }
+    });
+
+    it("分页 rows+total", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ pageNum: 1, pageSize: 10 });
+      expect(r.status).toBe(200);
+      expect(r.body.data).toHaveProperty("rows");
+      expect(r.body.data).toHaveProperty("total");
+    });
+
+    it("按用户名搜索≥5", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ username: `itest_usr${sfix}`, pageNum: 1, pageSize: 10 });
+      expect(r.body.data.total).toBeGreaterThanOrEqual(5);
+    });
+
+    it("按状态筛选", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ status: 1, pageNum: 1, pageSize: 50 });
+      expect(r.status).toBe(200);
+      // 先断言非空：筛选条件失效返回空数组时循环会恒真
+      expect(r.body.data.rows.length).toBeGreaterThan(0);
+      for (const row of r.body.data.rows) {
+        expect(row.status).toBe(1);
+      }
+    });
+
+    it("按 email 搜索", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ email: "test", pageNum: 1, pageSize: 10 });
+      expect(r.status).toBe(200);
+      expect(r.body.data).toHaveProperty("rows");
+    });
+  });
+
+  // ===================================================================
+  // Update
+  // ===================================================================
+
+  describe("PATCH /sys-users/:id", () => {
+    it("更新昵称成功", async () => {
+      const u = await prisma.sysUser.create({
+        data: { username: ts(), nickname: "旧", password: "h", status: 1 },
+      });
+      const r = await request(app.getHttpServer())
+        .patch(`/sys-users/${u.userId}`)
+        .send({ nickname: "新" });
+      expect(r.status).toBe(200);
+    });
+
+    it("更新角色关联（替换 roleIds）", async () => {
+      const u = await prisma.sysUser.create({
+        data: {
+          username: ts(),
+          nickname: "角色更新",
+          password: "h",
+          status: 1,
+        },
+      });
+      const role1 = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${ts()}`,
+          roleSort: 1,
+          status: 1,
+        },
+      });
+      const role2 = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${ts()}`,
+          roleSort: 2,
+          status: 1,
+        },
+      });
+      // 分配两个角色
+      const r = await request(app.getHttpServer())
+        .patch(`/sys-users/${u.userId}`)
+        .send({ roleIds: [String(role1.roleId), String(role2.roleId)] });
+      expect(r.status).toBe(200);
+      const count = await prisma.sysUserRole.count({
+        where: { userId: u.userId },
+      });
+      expect(count).toBe(2);
+    });
+
+    it("不存在→404", async () => {
+      const r = await request(app.getHttpServer())
+        .patch("/sys-users/99999999")
+        .send({ nickname: "x" });
+      expect(r.status).toBe(404);
+    });
+  });
+
+  // ===================================================================
+  // Batch operations
+  // ===================================================================
+
+  describe("批量操作", () => {
+    async function createUsers(count: number) {
+      const ids: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const r = await request(app.getHttpServer())
+          .post("/sys-users")
+          .send({ username: ts(), nickname: `批量${i}`, password: "Abc12345" });
+        expect(r.status, `创建用户失败: ${JSON.stringify(r.body)}`).toBe(201);
+        ids.push(String(r.body.data.userId));
+      }
+      return ids;
+    }
+
+    it("批量停用/启用应更新状态并撤销 Refresh Token", async () => {
+      const ids = await createUsers(2);
+
+      const disabled = await request(app.getHttpServer())
+        .patch("/sys-users/batch/status")
+        .send({ ids: ids.map(String), status: 0 });
+      expect(disabled.status).toBe(200);
+      expect(disabled.body.data.count).toBe(2);
+
+      const rows = await prisma.sysUser.findMany({
+        where: { userId: { in: ids.map(BigInt) } },
+        select: { status: true, refreshTokenHash: true },
+      });
+      expect(rows.every((row) => row.status === 0)).toBe(true);
+      expect(rows.every((row) => row.refreshTokenHash === null)).toBe(true);
+
+      const enabled = await request(app.getHttpServer())
+        .patch("/sys-users/batch/status")
+        .send({ ids: ids.map(String), status: 1 });
+      expect(enabled.status).toBe(200);
+      const enabledRows = await prisma.sysUser.findMany({
+        where: { userId: { in: ids.map(BigInt) } },
+        select: { status: true },
+      });
+      expect(enabledRows.every((row) => row.status === 1)).toBe(true);
+    });
+
+    it("批量删除应逻辑删除用户", async () => {
+      const ids = await createUsers(2);
+
+      const r = await request(app.getHttpServer())
+        .delete("/sys-users/batch")
+        .send({ ids: ids.map(String) });
+      expect(r.status).toBe(200);
+      expect(r.body.data.count).toBe(2);
+
+      const rows = (await (prisma as any).$queryRawUnsafe(
+        `SELECT deleted_at FROM sys_user WHERE user_id = ANY($1::bigint[])`,
+        ids.map(BigInt),
+      )) as Array<{ deleted_at: Date | null }>;
+      expect(rows).toHaveLength(2);
+      expect(rows.every((row) => row.deleted_at)).toBe(true);
+    });
+
+    it("批量停用当前登录用户应返回 400", async () => {
+      const r = await request(app.getHttpServer())
+        .patch("/sys-users/batch/status")
+        .send({ ids: [TEST_USER.id], status: 0 });
+      expect(r.status).toBe(400);
+    });
+  });
+
+  // ===================================================================
+  // Delete (Soft Delete)
+  // ===================================================================
+
+  describe("DELETE /sys-users/:id", () => {
+    it("软删除后 deletedAt 非空", async () => {
+      const u = await prisma.sysUser.create({
+        data: { username: ts(), nickname: "删", password: "h", status: 1 },
+      });
+      await request(app.getHttpServer()).delete(`/sys-users/${u.userId}`);
+      const rows = (await (prisma as any).$queryRawUnsafe(
+        `SELECT deleted_at FROM sys_user WHERE user_id = $1`,
+        u.userId,
+      )) as Array<{ deleted_at: Date | null }>;
+      expect(rows[0]?.deleted_at).toBeTruthy();
+    });
+
+    it("软删除后列表查询不到", async () => {
+      const u = await prisma.sysUser.create({
+        data: { username: ts(), nickname: "软删", password: "h", status: 1 },
+      });
+      await request(app.getHttpServer()).delete(`/sys-users/${u.userId}`);
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ username: u.username, pageNum: 1, pageSize: 10 });
+      expect(r.body.data.total).toBe(0);
+    });
+
+    it("删除不存在用户→404", async () => {
+      const r = await request(app.getHttpServer()).delete(
+        "/sys-users/99999999",
+      );
+      expect(r.status).toBe(404);
+    });
+  });
+});

@@ -1,0 +1,63 @@
+name: 需求 / 改进
+description: 新功能、现有能力的增强或交互调整
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先写清楚「谁在什么场景下要做什么」，再写实现。没有验收标准的 issue
+        不要急着开工。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 现在的痛点是什么？谁受影响？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的做法
+      description: 接口形态、页面交互、数据结构，能写多具体写多具体。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 每条都要能被验证——单测断言、E2E 步骤或人工检查点。
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      description: 选主要落点，同时给 issue 打上对应的 area:* 标签
+      options:
+        - admin-api（apps/admin-api）
+        - admin-web（apps/admin-web）
+        - core（server-core / system-core）
+        - database（schema / 迁移 / seed）
+        - infra（compose / 部署 / 环境变量）
+        - ci（workflows / 门禁脚本）
+        - docs
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案与取舍
+      description: 还考虑过什么？为什么不用？
+    validations:
+      required: false
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: 不做什么
+      description: 明确划掉的范围，避免实现时范围蔓延。
+    validations:
+      required: false

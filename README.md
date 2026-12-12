@@ -1,0 +1,137 @@
+# Uniplate Admin
+
+[![CI](https://github.com/StarDamnSucks/uniplate/actions/workflows/ci.yml/badge.svg)](https://github.com/StarDamnSucks/uniplate/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+基于 NestJS + React 的后台管理系统模板：RBAC、数据权限、审计日志、软删除与可测试的工程结构，开箱即可二次开发。
+
+## 界面预览
+
+| 登录 | 工作台 |
+| --- | --- |
+| ![登录页](docs/images/login.png) | ![工作台](docs/images/dashboard.png) |
+
+## 特性
+
+- **RBAC 权限模型**：菜单 / 按钮级权限标识，角色可分配菜单与数据权限，接口按权限码鉴权。
+- **数据权限（Data Scope）**：全部 / 自定义部门 / 本部门 / 本部门及以下 / 仅本人，5 级过滤自动注入查询。
+- **双令牌认证**：15 分钟 access token + 7 天 refresh token（httpOnly Cookie）；单会话策略；refresh 走 CSRF double-submit。
+- **审计与日志**：操作日志、登录日志，按天归档，保留期可配置。
+- **软删除与审计字段**：Prisma 扩展自动填充 `deletedAt`、`creatorId` 等字段。
+- **菜单树 / 部门树完整性**：数据库自指 CHECK、环检测、advisory lock 事务内写入。
+- **缓存**：Redis + `CacheHelper`（分布式锁，Redis 故障自动降级数据库）。
+- **前端工程**：React 19 + Vite + Tailwind CSS v4 + TanStack Table + react-hook-form / zod + Zustand。
+- **测试体系**：Vitest 单元测试、Testcontainers 集成测试、Playwright E2E / 安全 / 性能 / 可访问性 / 视觉回归。
+- **可部署**：Docker Compose（PostgreSQL、Redis、API、Web），数据库按最小权限拆分迁移 / 应用角色。
+
+## 技术栈
+
+| 层 | 技术 |
+| --- | --- |
+| 后端 | NestJS 11 · Prisma 6 · PostgreSQL 16 · Redis 7 |
+| 前端 | React 19 · Vite 8 · Tailwind CSS v4 · TanStack Table · Zustand |
+| 工程 | pnpm 11 · Turborepo 2 · TypeScript |
+| 测试 | Vitest 4 · Testcontainers · Playwright |
+
+## 目录结构
+
+```text
+apps/
+  admin-api/        # HTTP 入口（NestJS，:8080）：controller、启动装配与测试
+  admin-web/        # 管理端前端（React，:8081）
+packages/
+  contracts/        # 无依赖共享契约（如 Redis key）
+  database/         # 数据库契约：Prisma schema / migrations / seed
+  server-core/      # 平台层：PrismaService、Redis、通用守卫/拦截器/工具
+  system-core/      # 业务层：Auth/RBAC + user/role/menu/dept/log 域
+tests/
+  e2e/              # 全栈 Playwright E2E
+  security/         # 安全测试
+  performance/      # 性能基准
+  accessibility/    # 可访问性测试
+  visual/           # 视觉回归（本地基线）
+```
+
+集成测试位于 `apps/admin-api/test/integration/`。
+
+## 快速开始
+
+环境要求：Node.js >= 22（见 `.nvmrc`）、pnpm 11、Docker。
+
+```bash
+pnpm install
+
+# 两个 env 文件均不入库，复制示例后按需修改
+cp apps/admin-api/.env.example apps/admin-api/.env
+cp packages/database/.env.example packages/database/.env
+
+docker compose up -d
+pnpm -F @uniplate/database migrate
+NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
+
+pnpm dev:api   # http://localhost:8080 ，Swagger：http://localhost:8080/swagger
+pnpm dev:web   # http://localhost:8081
+```
+
+默认管理员：`admin` / `admin123`（仅供本地开发，首次登录后请立即修改；生产环境必须通过 `SEED_ADMIN_PASSWORD` 设置强密码）。
+
+开发环境默认依赖：
+
+| 服务 | 地址 | 默认凭据 |
+| --- | --- | --- |
+| PostgreSQL 16 | `localhost:5432` | `user` / `password`，库 `uniplate` |
+| Redis 7 | `localhost:6379` | 无认证（生产必须设置密码） |
+| pgAdmin 4 | `localhost:5050` | `admin@uniplate.com` / `admin123` |
+
+## 测试与质量门禁
+
+| 目的 | 命令 |
+| --- | --- |
+| 平台层 / 业务层单测 | `pnpm -F @uniplate/server-core test` / `pnpm -F @uniplate/system-core test` |
+| 数据库 seed 单测 | `pnpm -F @uniplate/database test` |
+| API 单测（含 controller 契约测试） | `pnpm -F admin-api test` |
+| API 集成（Testcontainers，需 Docker） | `pnpm -F admin-api test:integration` |
+| 前端测试 | `pnpm -F admin-web test` |
+| 全栈 E2E / 冒烟 / 关键路径 | `pnpm test:e2e` / `pnpm test:e2e:smoke` / `pnpm test:e2e:critical` |
+| 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
+| 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
+| 覆盖率门禁 | `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage` |
+
+E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 部署
+
+```bash
+cp .env.prod.example .env.prod   # 修改数据库密码与 JWT_SECRET
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+# 首次初始化时手动执行 seed（seed 服务属于 seed profile，不随 up 启动）
+docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
+```
+
+- `SEED_ADMIN_PASSWORD` 在生产环境必填；`SEED_ALLOW_DESTRUCTIVE` 默认 `false`，确认要初始化生产数据时才显式设为 `true`。
+- API 容器启动前由 `migrate` 服务执行 `prisma migrate deploy`。
+- Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 API，仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。
+- `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
+- `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
+
+## 文档
+
+- [docs/architecture/](docs/architecture)：模块总览、API 端点、业务流程
+- [docs/database/](docs/database)：迁移与运维 runbook、数据完整性预检脚本
+- [docs/flowchart/](docs/flowchart)：认证、权限、菜单、部门等流程图
+- [docs/reports/](docs/reports)：历次代码审查报告（历史快照）
+- [CONTRIBUTING.md](CONTRIBUTING.md)：开发流程、提交规范与测试要求
+- [SECURITY.md](SECURITY.md)：安全策略与漏洞报告方式
+
+## 已知限制
+
+- 视觉回归基线是本地 macOS 截图，换机器 / 换系统会整片变红；先确认是环境差异再更新基线。
+- 前端覆盖率仍在逐步提高，门禁阈值见 `scripts/check-coverage.mjs`。
+- 默认管理员密码只用于本地开发，生产必须显式设置强密码。
+
+## 贡献与许可
+
+欢迎 issue 与 PR，流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+本项目基于 [MIT License](LICENSE) 开源。

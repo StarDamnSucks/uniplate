@@ -1,0 +1,70 @@
+/**
+ * @file 操作日志查询 DTO
+ *
+ * 定义操作日志列表接口的查询参数结构，继承分页参数
+ */
+
+import {
+  IsOptional,
+  IsString,
+  IsInt,
+  IsDateString,
+  Min,
+  Max,
+  MaxLength,
+} from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { PaginationDto, Trim } from '@uniplate/server-core';
+
+/** 操作日志查询数据传输对象 */
+export class ListOperationLogDto extends PaginationDto {
+  @ApiPropertyOptional({ description: '操作标题（模糊查询）' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(64)
+  title?: string;
+
+  @ApiPropertyOptional({ description: '操作人用户名（模糊查询）' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(64)
+  operName?: string;
+
+  @ApiPropertyOptional({
+    description: '操作人用户名（兼容旧参数名，模糊查询）',
+  })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(64)
+  username?: string;
+
+  @ApiPropertyOptional({ description: '操作状态(1成功 0失败)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1)
+  status?: number;
+
+  @ApiPropertyOptional({ description: '业务类型' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(32767)
+  businessType?: number;
+
+  @ApiPropertyOptional({ description: '开始时间' })
+  @IsOptional()
+  @IsDateString()
+  startTime?: string;
+
+  @ApiPropertyOptional({ description: '结束时间' })
+  @IsOptional()
+  @IsDateString()
+  endTime?: string;
+}

@@ -1,0 +1,679 @@
+/**
+ * @file 菜单管理服务单元测试
+ *
+ * 测试 SysMenuService 的菜单树构建逻辑：
+ * - 扁平菜单列表转换为嵌套树结构
+ * - 仅查询未删除且启用的菜单
+ */
+
+import { SysMenuService } from "../sys-menu.service";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
+import type { CurrentUser } from "@uniplate/server-core";
+
+/** 超管操作者 */
+const adminUser: CurrentUser = {
+  id: "1",
+  username: "admin",
+  nickname: "管理员",
+  userType: "admin",
+  isAdmin: true,
+  deptId: null,
+  roleIds: ["1"],
+  status: 1,
+};
+
+/** 仅有菜单维护权限的非超管 */
+const normalUser: CurrentUser = {
+  ...adminUser,
+  id: "2",
+  username: "editor",
+  isAdmin: false,
+  roleIds: ["5"],
+};
+
+const mockPrisma = {
+  sysMenu: {
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    count: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+  },
+  sysRoleMenu: {
+    count: vi.fn(),
+    findMany: vi.fn(),
+  },
+  sysRole: {
+    findMany: vi.fn(),
+  },
+  sysUserRole: {
+    findMany: vi.fn(),
+  },
+};
+
+const mockCache = {
+  getOrSet: vi.fn((_key: string, factory: () => Promise<any>) => factory()),
+  getOrSetVersioned: vi.fn(
+    (_key: string, _versionKey: string, factory: () => Promise<any>) =>
+      factory(),
+  ),
+  invalidate: vi.fn(),
+  invalidateFor: vi.fn(),
+  invalidateMenuCaches: vi.fn(),
+  clearAllPermissionCache: vi.fn(),
+};
+
+describe("SysMenuService", () => {
+  let service: SysMenuService;
+
+  beforeEach(() => {
+    service = new SysMenuService(
+      mockPrisma as any,
+      mockCache as any,
+      mockCache as any,
+    );
+    vi.clearAllMocks();
+    mockPrisma.sysRole.findMany.mockImplementation((args: any) =>
+      Promise.resolve(
+        (args?.where?.roleId?.in ?? []).map((roleId: bigint) => ({ roleId })),
+      ),
+    );
+    mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: 5n }]);
+  });
+
+  describe("tree", () => {
+    it("停用角色不应参与菜单授权", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        {
+          menuId: 1,
+          parentId: 0,
+          menuName: "System",
+          menuType: 0,
+          orderNum: 1,
+          status: 1,
+          deletedAt: null,
+        },
+      ]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([]);
+
+      const result = await service.tree(undefined, {
+        id: "1",
+        username: "u",
+        nickname: "U",
+        userType: "admin",
+        isAdmin: false,
+        deptId: "1",
+        roleIds: ["5"],
+        status: 1,
+      });
+
+      expect(result).toEqual([]);
+      expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
+    });
+
+    it("应将扁平菜单列表构建为树形结构", async () => {
+      const menus = [
+        {
+          menuId: 1,
+          parentId: 0,
+          menuName: "System",
+          deletedAt: null,
+          status: 1,
+        },
+        {
+          menuId: 2,
+          parentId: 1,
+          menuName: "Users",
+          deletedAt: null,
+          status: 1,
+        },
+        {
+          menuId: 3,
+          parentId: 1,
+          menuName: "Roles",
+          deletedAt: null,
+          status: 1,
+        },
+        {
+          menuId: 4,
+          parentId: 0,
+          menuName: "Monitor",
+          deletedAt: null,
+          status: 1,
+        },
+      ];
+      mockPrisma.sysMenu.findMany.mockResolvedValue(menus);
+
+      const result = await service.tree(undefined, adminUser);
+
+      expect(result).toHaveLength(2);
+      const systemMenu = result.find((m: any) => m.menuName === "System");
+      expect(systemMenu).toBeDefined();
+      expect(systemMenu!.children).toHaveLength(2);
+    });
+
+    it("无菜单时应返回空数组", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([]);
+      const result = await service.tree(undefined, adminUser);
+      expect(result).toEqual([]);
+    });
+
+    it("menuType=0 也应复用完整树缓存并只过滤返回结果", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+      ]);
+
+      const result = await service.tree({ menuType: 0 }, adminUser);
+
+      // 缓存的是完整树（含停用节点），过滤在内存中做
+      expect(mockCache.getOrSetVersioned).toHaveBeenCalled();
+      expect(result).toHaveLength(1);
+      expect(result[0].menuName).toBe("System");
+      expect(result[0].children).toEqual([]);
+    });
+
+    it("应查询全部未删除菜单（停用/按钮在内存中过滤，避免父节点被过滤成孤儿）", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([]);
+      await service.tree(undefined, adminUser);
+      expect(mockPrisma.sysMenu.findMany).toHaveBeenCalledWith({
+        orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
+      });
+    });
+
+    it("非管理员只返回角色被授权的菜单及其祖先", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+        { menuId: 3, parentId: 1, menuName: "Roles", menuType: 1 , status: 1 },
+        { menuId: 4, parentId: 0, menuName: "Monitor", menuType: 0 , status: 1 },
+      ]);
+      // 只授权子菜单 Users
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue([{ menuId: 2n }]);
+
+      const result = await service.tree(undefined, {
+        id: "10",
+        username: "viewer",
+        nickname: "查看者",
+        userType: "user",
+        isAdmin: false,
+        deptId: null,
+        roleIds: ["5"],
+        status: 1,
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].menuName).toBe("System");
+      expect(result[0].children.map((m) => m.menuName)).toEqual(["Users"]);
+      expect(mockPrisma.sysRoleMenu.findMany).toHaveBeenCalledWith({
+        where: { roleId: { in: [5n] } },
+        select: { menuId: true },
+      });
+    });
+
+    it("非管理员没有任何角色时返回空树", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+      ]);
+
+      const result = await service.tree(undefined, {
+        id: "10",
+        username: "viewer",
+        nickname: "查看者",
+        userType: "user",
+        isAdmin: false,
+        deptId: null,
+        roleIds: [],
+        status: 1,
+      });
+
+      expect(result).toEqual([]);
+      expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
+    });
+
+    it("角色只授权父目录时保留父目录但清空子节点", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+      ]);
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue([{ menuId: 1n }]);
+
+      const result = await service.tree(undefined, {
+        id: "10",
+        username: "viewer",
+        nickname: "查看者",
+        userType: "user",
+        isAdmin: false,
+        deptId: null,
+        roleIds: ["5"],
+        status: 1,
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].menuName).toBe("System");
+      expect(result[0].children).toEqual([]);
+    });
+
+    it("多角色时按角色菜单并集过滤", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: 5n },
+        { roleId: 6n },
+      ]);
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+        { menuId: 3, parentId: 1, menuName: "Roles", menuType: 1 , status: 1 },
+      ]);
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue([
+        { menuId: 2n },
+        { menuId: 3n },
+      ]);
+
+      const result = await service.tree(undefined, {
+        id: "10",
+        username: "viewer",
+        nickname: "查看者",
+        userType: "user",
+        isAdmin: false,
+        deptId: null,
+        roleIds: ["5", "6"],
+        status: 1,
+      });
+
+      expect(result[0].children.map((m) => m.menuName)).toEqual([
+        "Users",
+        "Roles",
+      ]);
+      expect(mockPrisma.sysRoleMenu.findMany).toHaveBeenCalledWith({
+        where: { roleId: { in: [5n, 6n] } },
+        select: { menuId: true },
+      });
+    });
+
+    it("管理员返回完整树", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+      ]);
+
+      const result = await service.tree(undefined, {
+        id: "1",
+        username: "admin",
+        nickname: "管理员",
+        userType: "admin",
+        isAdmin: true,
+        deptId: null,
+        roleIds: ["1"],
+        status: 1,
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].children).toHaveLength(1);
+      expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("listAll", () => {
+    it("应返回包含停用菜单和按钮的完整树", async () => {
+      mockPrisma.sysMenu.findMany.mockResolvedValue([
+        {
+          menuId: 1,
+          parentId: 0,
+          menuName: "System",
+          menuType: 0,
+          orderNum: 1,
+          status: 1,
+          deletedAt: null,
+        },
+        {
+          menuId: 2,
+          parentId: 1,
+          menuName: "Delete",
+          menuType: 2,
+          orderNum: 2,
+          status: 0,
+          deletedAt: null,
+        },
+      ]);
+
+      const result = await service.listAll();
+
+      expect(mockCache.getOrSetVersioned).toHaveBeenCalledWith(
+        "cache:menus:all",
+        "cache:menus:ver",
+        expect.any(Function),
+        600,
+      );
+      expect(mockPrisma.sysMenu.findMany).toHaveBeenCalledWith({
+        orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
+      });
+      expect(result).toHaveLength(1);
+      expect(result[0].children).toHaveLength(1);
+      expect(result[0].children[0]).toMatchObject({
+        menuName: "Delete",
+        menuType: 2,
+        status: 0,
+      });
+    });
+  });
+
+  describe("create", () => {
+    it("应创建顶级菜单（parentId=0）", async () => {
+      mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 1 });
+      await service.create({ menuName: "System", parentId: "0" }, adminUser);
+      const callArgs = mockPrisma.sysMenu.create.mock.calls[0][0];
+      expect(callArgs.data.parentId).toEqual(BigInt(0));
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "menu",
+        fields: ["tree"],
+      });
+    });
+
+    it("权限标识重复时应映射为 ConflictException", async () => {
+      mockPrisma.sysMenu.create.mockRejectedValue(
+        Object.assign(new Error("Unique constraint"), { code: "P2002" }),
+      );
+      await expect(
+        service.create(
+          { menuName: "重复", permission: "system:user:add" },
+          adminUser,
+        ),
+      ).rejects.toThrow("权限标识已存在");
+    });
+
+    it("应使用默认值填充可选字段", async () => {
+      mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 1 });
+      await service.create({ menuName: "Test" }, adminUser);
+      const callArgs = mockPrisma.sysMenu.create.mock.calls[0][0];
+      expect(callArgs.data.menuType).toBe(0);
+      expect(callArgs.data.routerName).toBe("");
+      expect(callArgs.data.metaInfo).toBe("{}");
+      expect(callArgs.data.status).toBe(1);
+    });
+
+    it("非超管不能创建带权限标识的菜单", async () => {
+      await expect(
+        service.create(
+          { menuName: "提权按钮", permission: "system:role:grant" },
+          normalUser,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("update", () => {
+    it("菜单不存在时应抛出 NotFoundException", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue(null);
+      await expect(
+        service.update(BigInt(999), { menuName: "Test" }, adminUser),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("不能将菜单设为自身的子菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      await expect(
+        service.update(BigInt(1), { parentId: "1" }, adminUser),
+      ).rejects.toThrow("不能将菜单设为自身的子菜单");
+    });
+
+    it("父菜单不存在时应抛出 BadRequestException", async () => {
+      mockPrisma.sysMenu.findUnique
+        .mockResolvedValueOnce({ menuId: BigInt(2) })
+        .mockResolvedValueOnce(null);
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("父菜单不存在");
+    });
+
+    it("应正确更新菜单字段", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      await service.update(
+        BigInt(1),
+        { menuName: "New Name", status: 0 },
+        adminUser,
+      );
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+        data: { menuName: "New Name", status: 0 },
+      });
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "menu",
+        id: BigInt(1),
+        fields: ["permissions"],
+      });
+    });
+
+    it("更新权限标识重复时应映射为 ConflictException", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.update.mockRejectedValue(
+        Object.assign(new Error("Unique constraint"), { code: "P2002" }),
+      );
+
+      await expect(
+        service.update(BigInt(2), { permission: "system:user:add" }, adminUser),
+      ).rejects.toThrow("权限标识已存在");
+    });
+
+    it("修改权限标识时应清除用户权限缓存", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(
+        BigInt(1),
+        { permission: "system:user:add" },
+        adminUser,
+      );
+
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "menu",
+        id: BigInt(1),
+        fields: ["permissions"],
+      });
+    });
+
+    it("仅修改名称时不应清除用户权限缓存", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { menuName: "New Name" }, adminUser);
+
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "menu",
+        id: BigInt(1),
+        fields: ["tree"],
+      });
+    });
+
+    it("非超管修改权限标识应被拒绝", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        permission: "system:menu:list",
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+      });
+
+      await expect(
+        service.update(
+          BigInt(1),
+          { permission: "system:role:grant" },
+          normalUser,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能修改状态、类型或路由路径", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        permission: "system:menu:list",
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+      });
+
+      await expect(
+        service.update(BigInt(1), { status: 0 }, normalUser),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.update(BigInt(1), { menuType: 2 }, normalUser),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.update(BigInt(1), { path: "/evil" }, normalUser),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it("非超管可以维护名称等展示字段", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        permission: "system:menu:list",
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+      });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { menuName: "新名称" }, normalUser);
+
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
+    });
+
+    it("parentId 为 null 时应返回 400 而不是 500", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        permission: null,
+        status: 1,
+        menuType: 0,
+        path: null,
+      });
+
+      await expect(
+        service.update(BigInt(1), { parentId: null as never }, adminUser),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe("remove", () => {
+    it("菜单不存在时应抛出 NotFoundException", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue(null);
+      await expect(service.remove(BigInt(999), adminUser)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it("有子菜单时应拒绝删除", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.count.mockResolvedValue(2);
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow("有 2 个子菜单");
+    });
+
+    it("有角色关联时应拒绝删除", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysRoleMenu.count.mockResolvedValue(3);
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "有 3 个角色关联此菜单",
+      );
+    });
+
+    it("无子菜单且无角色关联时应逻辑删除", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysRoleMenu.count.mockResolvedValue(0);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      await service.remove(BigInt(1), adminUser);
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+        data: { deletedAt: expect.any(Date) },
+      });
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "menu",
+        id: BigInt(1),
+        fields: ["tree"],
+      });
+    });
+
+    it("并发删除（P2025）应映射为 NotFoundException 而不是 500", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysRoleMenu.count.mockResolvedValue(0);
+      mockPrisma.sysMenu.update.mockRejectedValue(
+        Object.assign(new Error("Record to update not found"), {
+          code: "P2025",
+        }),
+      );
+
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow("菜单不存在");
+    });
+
+    it("数据库触发器拒绝时应映射为 BadRequestException", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysRoleMenu.count.mockResolvedValue(0);
+      mockPrisma.sysMenu.update.mockRejectedValue(
+        Object.assign(
+          new Error(
+            "Raw query failed. Code: `23514`. Message: `存在子菜单，不能删除`",
+          ),
+          { name: "PrismaClientUnknownRequestError" },
+        ),
+      );
+
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "数据完整性约束校验失败",
+      );
+    });
+
+    it("非超管不能删除他人创建的菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(1),
+        permission: null,
+      });
+
+      await expect(service.remove(BigInt(1), normalUser)).rejects.toThrow(
+        "仅超级管理员可删除该菜单",
+      );
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能删除带权限标识的菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(2),
+        permission: "system:user:add",
+      });
+
+      await expect(service.remove(BigInt(1), normalUser)).rejects.toThrow(
+        "仅超级管理员可删除该菜单",
+      );
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管可以删除自己创建且无权限标识的菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(2),
+        permission: null,
+      });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysRoleMenu.count.mockResolvedValue(0);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.remove(BigInt(1), normalUser);
+
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+        data: { deletedAt: expect.any(Date) },
+      });
+    });
+  });
+});

@@ -1,0 +1,52 @@
+/**
+ * @file Redis key 契约
+ *
+ * 无依赖的共享契约包：`seed.ts` 与 `server-core` 都从这里取 key，
+ * 避免 seed 手抄字符串导致失效遗漏。
+ */
+export const REDIS_KEYS = {
+  /** Token 黑名单: auth:blacklist:{tokenHash} */
+  AUTH_BLACKLIST: "auth:blacklist:",
+  /** 用户权限: perm:user:{userId} */
+  PERM_USER: "perm:user:",
+  /** 用户权限版本号: perm:ver:{userId} */
+  PERM_VERSION: "perm:ver:",
+  /** 全局权限版本号: perm:ver:global */
+  PERM_GLOBAL_VERSION: "perm:ver:global",
+  /** 菜单树缓存 */
+  CACHE_MENUS_TREE: "cache:menus:tree",
+  /** 菜单树缓存版本号 */
+  CACHE_MENUS_VERSION: "cache:menus:ver",
+  /** 管理用全量菜单树缓存 */
+  CACHE_MENUS_ALL: "cache:menus:all",
+  /** 部门树缓存 */
+  CACHE_DEPTS_TREE: "cache:depts:tree",
+  /** 部门扁平列表缓存 */
+  CACHE_DEPTS_FLAT: "cache:depts:flat",
+  /** 部门缓存版本号 */
+  CACHE_DEPTS_VERSION: "cache:depts:ver",
+  /** 用户数据权限: cache:datascope:{userId} */
+  CACHE_DATA_SCOPE: "cache:datascope:",
+  /** 数据范围缓存全局版本号 */
+  CACHE_DATA_SCOPE_VERSION: "cache:datascope:ver",
+  /** 用户状态: cache:user:status:{userId} */
+  USER_STATUS: "cache:user:status:",
+  /** 用户状态版本号 */
+  USER_STATUS_VERSION: "cache:user:status:ver:",
+  /** 部门名称: cache:dept:name:{deptId} */
+  CACHE_DEPT_NAME: "cache:dept:name:",
+} as const;
+
+/** 缓存版本号 key 的 TTL（秒），必须长于所有业务缓存 TTL */
+export const CACHE_VERSION_TTL = 3600;
+
+/** seed 清理缓存时使用的 SCAN 模式（与 REDIS_KEYS 同源） */
+export const REDIS_KEY_PATTERNS = {
+  PERM_VERSION: `${REDIS_KEYS.PERM_VERSION}*`,
+  USER_STATUS_VERSION: `${REDIS_KEYS.USER_STATUS_VERSION}*`,
+  PERM_USER: `${REDIS_KEYS.PERM_USER}*`,
+  DATA_SCOPE: `${REDIS_KEYS.CACHE_DATA_SCOPE}[0-9]*`,
+  DEPTS_FLAT: REDIS_KEYS.CACHE_DEPTS_FLAT,
+  DEPT_NAME: `${REDIS_KEYS.CACHE_DEPT_NAME}*`,
+  USER_STATUS: `${REDIS_KEYS.USER_STATUS}[0-9]*`,
+} as const;

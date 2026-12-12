@@ -1,0 +1,1332 @@
+{
+  "info": {
+    "name": "Uniplate Admin API",
+    "description": "Uniplate 管理后台 API 接口集合\n\n## 认证说明\n1. 调用 `POST /auth/login` 获取 accessToken\n2. 将 accessToken 填入环境变量 `access_token`\n3. 请求自动携带 `Authorization: Bearer {{access_token}}` 和 `X-CSRF-Token`\n\n## 响应格式\n所有接口返回统一格式：\n```json\n{ \"code\": 0, \"message\": \"ok\", \"data\": T }\n```",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "uniplate"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "csrf_token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "认证",
+      "description": "登录、登出、令牌刷新",
+      "item": [
+        {
+          "name": "登录",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "用户登录，获取 Access Token。成功后响应 body 包含 accessToken，同时 httpOnly Cookie 中返回 Refresh Token（7天有效），非 HttpOnly Cookie 中返回 CSRF Token。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 登录自动化测试 ===",
+                  "pm.test(\"状态码为 200\", () => { pm.response.to.have.status(200); });",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"响应包含 accessToken\", () => {",
+                  "  pm.expect(body.data).to.have.property(\"accessToken\");",
+                  "  pm.expect(body.data.accessToken).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "// 自动保存 Token 到环境变量（供后续请求使用）",
+                  "if (body.data?.accessToken) {",
+                  "  pm.environment.set(\"access_token\", body.data.accessToken);",
+                  "  console.log(\"✓ access_token 已保存\");",
+                  "}",
+                  "",
+                  "// 保存 CSRFToken 到环境变量",
+                  "const csrfCookie = pm.cookies.get(\"csrf_token\");",
+                  "if (csrfCookie) {",
+                  "  pm.environment.set(\"csrf_token\", csrfCookie);",
+                  "  console.log(\"✓ csrf_token 已保存\");",
+                  "}",
+                  "",
+                  "pm.test(\"业务状态码为 0\", () => { pm.expect(body.code).to.eq(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "刷新令牌",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrf_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/refresh",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "使用 Refresh Token（httpOnly Cookie）刷新 Access Token。需要同时提供 CSRF Token（从 csrf_token Cookie 读取）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"data 包含 accessToken\", () => {\n  pm.expect(data).to.have.property(\"accessToken\");\n});\n\n// 保存新 Token\nif (data?.accessToken) {\n  pm.environment.set(\"access_token\", data.accessToken);\n  console.log(\"✓ access_token 已刷新\");\n}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "获取当前用户信息",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "获取当前登录用户的详细信息，包括角色和权限列表。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"用户信息包含必要字段\", () => {\n  pm.expect(data).to.have.property(\"username\");\n  pm.expect(data).to.have.property(\"permissions\");\n  pm.expect(data).to.have.property(\"roles\");\n});\n\npm.test(\"permissions 为数组\", () => {\n  pm.expect(data.permissions).to.be.an(\"array\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "登出",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "用户登出，清除 Refresh Token 和 Cookie。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// 清除本地保存的 Token\npm.environment.set(\"access_token\", \"\");\nconsole.log(\"✓ access_token 已清除\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "用户管理",
+      "description": "系统用户 CRUD",
+      "item": [
+        {
+          "name": "获取用户列表",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-users?pageNum=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-users"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1",
+                  "description": "页码"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10",
+                  "description": "每页条数"
+                },
+                {
+                  "key": "keyword",
+                  "value": "",
+                  "description": "用户名或昵称（模糊查询）",
+                  "disabled": true
+                },
+                {
+                  "key": "username",
+                  "value": "",
+                  "description": "用户名（模糊查询）",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "状态（1正常 0停用）",
+                  "disabled": true
+                },
+                {
+                  "key": "email",
+                  "value": "",
+                  "description": "邮箱（模糊查询）",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "分页查询用户列表，支持按用户名/状态/邮箱筛选。已排除密码等敏感字段。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// === 列表结构校验 ===\nconst data = pm.response.json().data;\npm.test(\"data 包含 rows 和 total\", () => {\n  pm.expect(data).to.have.property(\"rows\");\n  pm.expect(data).to.have.property(\"total\");\n  pm.expect(data).to.have.property(\"pageNum\");\n  pm.expect(data).to.have.property(\"pageSize\");\n});\n\npm.test(\"rows 为数组\", () => {\n  pm.expect(data.rows).to.be.an(\"array\");\n});\n\npm.test(\"total 为数字\", () => {\n  pm.expect(data.total).to.be.a(\"number\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "创建用户",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test\",\n  \"nickname\": \"测试用户\",\n  \"password\": \"pass123\",\n  \"email\": \"test@example.com\",\n  \"phoneNumber\": \"13800138000\",\n  \"status\": 1,\n  \"deptId\": 1,\n  \"roleIds\": [1, 2]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-users",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-users"
+              ]
+            },
+            "description": "创建新用户。密码自动 bcrypt 哈希。可选参数：email、phoneNumber、deptId、roleIds。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"创建成功返回的数据包含 id\", () => {\n  pm.expect(data).to.have.property(\"id\");\n});\n\n// 保存新创建的 ID 供后续测试使用\nconst entity = \"users\";\nconst id = data.id;\nif (id) {\n  pm.environment.set(entity + \"_id\", String(id));\n  console.log(\"✓ 已保存 \" + entity + \"_id = \" + id);\n}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "更新用户",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nickname\": \"新昵称\",\n  \"email\": \"new@example.com\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-users/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1",
+                  "description": "用户ID"
+                }
+              ]
+            },
+            "description": "更新用户信息。密码字段可选，传值则重新哈希。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除用户",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-users/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1",
+                  "description": "用户ID"
+                }
+              ]
+            },
+            "description": "逻辑删除用户（设置 deletedAt 时间戳）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "角色管理",
+      "description": "系统角色 CRUD 及菜单权限分配",
+      "item": [
+        {
+          "name": "获取角色列表",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-roles?pageNum=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                },
+                {
+                  "key": "roleName",
+                  "value": "",
+                  "disabled": true,
+                  "description": "角色名称（模糊查询）"
+                },
+                {
+                  "key": "roleKey",
+                  "value": "",
+                  "disabled": true,
+                  "description": "角色标识（模糊查询）"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "状态（1正常 0停用）"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// === 列表结构校验 ===\nconst data = pm.response.json().data;\npm.test(\"data 包含 rows 和 total\", () => {\n  pm.expect(data).to.have.property(\"rows\");\n  pm.expect(data).to.have.property(\"total\");\n  pm.expect(data).to.have.property(\"pageNum\");\n  pm.expect(data).to.have.property(\"pageSize\");\n});\n\npm.test(\"rows 为数组\", () => {\n  pm.expect(data.rows).to.be.an(\"array\");\n});\n\npm.test(\"total 为数字\", () => {\n  pm.expect(data.total).to.be.a(\"number\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "创建角色",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roleName\": \"测试角色\",\n  \"roleKey\": \"test\",\n  \"roleSort\": 1,\n  \"dataScope\": 1,\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-roles",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"创建成功返回的数据包含 id\", () => {\n  pm.expect(data).to.have.property(\"id\");\n});\n\n// 保存新创建的 ID 供后续测试使用\nconst entity = \"roles\";\nconst id = data.id;\nif (id) {\n  pm.environment.set(entity + \"_id\", String(id));\n  console.log(\"✓ 已保存 \" + entity + \"_id = \" + id);\n}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "更新角色",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"roleName\": \"更新后的角色\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-roles/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除角色",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-roles/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "获取角色菜单",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-roles/1/menus",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles",
+                ":id",
+                "menus"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "分配角色菜单",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuIds\": [1, 2, 3]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-roles/1/menus",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-roles",
+                ":id",
+                "menus"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "菜单管理",
+      "description": "系统菜单树 CRUD",
+      "item": [
+        {
+          "name": "获取菜单树",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-menus/tree",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-menus",
+                "tree"
+              ],
+              "query": [
+                {
+                  "key": "menuType",
+                  "value": "",
+                  "disabled": true,
+                  "description": "0=目录 1=菜单 2=按钮"
+                }
+              ]
+            },
+            "description": "获取菜单树形结构，默认排除按钮类型（menuType=2）。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// === 列表结构校验 ===\nconst data = pm.response.json().data;\npm.test(\"data 包含 rows 和 total\", () => {\n  pm.expect(data).to.have.property(\"rows\");\n  pm.expect(data).to.have.property(\"total\");\n  pm.expect(data).to.have.property(\"pageNum\");\n  pm.expect(data).to.have.property(\"pageSize\");\n});\n\npm.test(\"rows 为数组\", () => {\n  pm.expect(data.rows).to.be.an(\"array\");\n});\n\npm.test(\"total 为数字\", () => {\n  pm.expect(data.total).to.be.a(\"number\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "创建菜单",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuName\": \"测试菜单\",\n  \"menuType\": 1,\n  \"parentId\": 0,\n  \"orderNum\": 1,\n  \"path\": \"/dashboard/test\",\n  \"permission\": \"system:test:list\",\n  \"metaInfo\": \"{\\\"icon\\\":\\\"ep:setting\\\"}\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-menus",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-menus"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"创建成功返回的数据包含 id\", () => {\n  pm.expect(data).to.have.property(\"id\");\n});\n\n// 保存新创建的 ID 供后续测试使用\nconst entity = \"menus\";\nconst id = data.id;\nif (id) {\n  pm.environment.set(entity + \"_id\", String(id));\n  console.log(\"✓ 已保存 \" + entity + \"_id = \" + id);\n}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "更新菜单",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuName\": \"更新后的菜单\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-menus/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-menus",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除菜单",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-menus/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-menus",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "部门管理",
+      "description": "部门树形结构 CRUD",
+      "item": [
+        {
+          "name": "获取部门列表",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-depts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-depts"
+              ]
+            },
+            "description": "获取部门树形列表，按排序号升序排列。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// === 列表结构校验 ===\nconst data = pm.response.json().data;\npm.test(\"data 包含 rows 和 total\", () => {\n  pm.expect(data).to.have.property(\"rows\");\n  pm.expect(data).to.have.property(\"total\");\n  pm.expect(data).to.have.property(\"pageNum\");\n  pm.expect(data).to.have.property(\"pageSize\");\n});\n\npm.test(\"rows 为数组\", () => {\n  pm.expect(data.rows).to.be.an(\"array\");\n});\n\npm.test(\"total 为数字\", () => {\n  pm.expect(data.total).to.be.a(\"number\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "创建部门",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deptName\": \"测试部门\",\n  \"parentId\": 0,\n  \"orderNum\": 1,\n  \"leader\": \"负责人\",\n  \"phone\": \"13800138000\",\n  \"email\": \"dept@example.com\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-depts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-depts"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\nconst data = pm.response.json().data;\npm.test(\"创建成功返回的数据包含 id\", () => {\n  pm.expect(data).to.have.property(\"id\");\n});\n\n// 保存新创建的 ID 供后续测试使用\nconst entity = \"depts\";\nconst id = data.id;\nif (id) {\n  pm.environment.set(entity + \"_id\", String(id));\n  console.log(\"✓ 已保存 \" + entity + \"_id = \" + id);\n}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "更新部门",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deptName\": \"更新后的部门\",\n  \"status\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sys-depts/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-depts",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除部门",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-depts/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-depts",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "日志管理",
+      "description": "操作日志和登录日志",
+      "item": [
+        {
+          "name": "获取操作日志列表",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/operations?pageNum=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "operations"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                },
+                {
+                  "key": "username",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "1=成功 0=失败"
+                },
+                {
+                  "key": "businessType",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "startTime",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "endTime",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n\n// === 列表结构校验 ===\nconst data = pm.response.json().data;\npm.test(\"data 包含 rows 和 total\", () => {\n  pm.expect(data).to.have.property(\"rows\");\n  pm.expect(data).to.have.property(\"total\");\n  pm.expect(data).to.have.property(\"pageNum\");\n  pm.expect(data).to.have.property(\"pageSize\");\n});\n\npm.test(\"rows 为数组\", () => {\n  pm.expect(data.rows).to.be.an(\"array\");\n});\n\npm.test(\"total 为数字\", () => {\n  pm.expect(data.total).to.be.a(\"number\");\n});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除操作日志",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/operations/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "operations",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "批量清理操作日志",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/operations/batch?beforeDate=2026-06-01",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "operations",
+                "batch"
+              ],
+              "query": [
+                {
+                  "key": "beforeDate",
+                  "value": "2026-06-01",
+                  "description": "清理此日期之前的日志（YYYY-MM-DD）"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 标准响应校验 ===\npm.test(\"状态码为 2xx\", () => {\n  pm.response.to.be.success;\n});\n\npm.test(\"响应格式为 { code, message, data }\", () => {\n  const body = pm.response.json();\n  pm.expect(body).to.have.property(\"code\");\n  pm.expect(body).to.have.property(\"message\");\n  pm.expect(body).to.have.property(\"data\");\n});\n\npm.test(\"业务状态码为 0（成功）\", () => {\n  const body = pm.response.json();\n  pm.expect(body.code).to.eq(0);\n});\n\npm.test(\"响应时间小于 3000ms\", () => {\n  pm.expect(pm.response.responseTime).to.be.below(3000);\n});\n"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "获取登录日志列表",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/logins?pageNum=1&pageSize=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "logins"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                },
+                {
+                  "key": "username",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "startTime",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "endTime",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 登录自动化测试 ===",
+                  "pm.test(\"状态码为 200\", () => { pm.response.to.have.status(200); });",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"响应包含 accessToken\", () => {",
+                  "  pm.expect(body.data).to.have.property(\"accessToken\");",
+                  "  pm.expect(body.data.accessToken).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "// 自动保存 Token 到环境变量（供后续请求使用）",
+                  "if (body.data?.accessToken) {",
+                  "  pm.environment.set(\"access_token\", body.data.accessToken);",
+                  "  console.log(\"✓ access_token 已保存\");",
+                  "}",
+                  "",
+                  "// 保存 CSRFToken 到环境变量",
+                  "const csrfCookie = pm.cookies.get(\"csrf_token\");",
+                  "if (csrfCookie) {",
+                  "  pm.environment.set(\"csrf_token\", csrfCookie);",
+                  "  console.log(\"✓ csrf_token 已保存\");",
+                  "}",
+                  "",
+                  "pm.test(\"业务状态码为 0\", () => { pm.expect(body.code).to.eq(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "删除登录日志",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/logins/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "logins",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 登录自动化测试 ===",
+                  "pm.test(\"状态码为 200\", () => { pm.response.to.have.status(200); });",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"响应包含 accessToken\", () => {",
+                  "  pm.expect(body.data).to.have.property(\"accessToken\");",
+                  "  pm.expect(body.data.accessToken).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "// 自动保存 Token 到环境变量（供后续请求使用）",
+                  "if (body.data?.accessToken) {",
+                  "  pm.environment.set(\"access_token\", body.data.accessToken);",
+                  "  console.log(\"✓ access_token 已保存\");",
+                  "}",
+                  "",
+                  "// 保存 CSRFToken 到环境变量",
+                  "const csrfCookie = pm.cookies.get(\"csrf_token\");",
+                  "if (csrfCookie) {",
+                  "  pm.environment.set(\"csrf_token\", csrfCookie);",
+                  "  console.log(\"✓ csrf_token 已保存\");",
+                  "}",
+                  "",
+                  "pm.test(\"业务状态码为 0\", () => { pm.expect(body.code).to.eq(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "批量清理登录日志",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{base_url}}/sys-logs/logins/batch?beforeDate=2026-06-01",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "sys-logs",
+                "logins",
+                "batch"
+              ],
+              "query": [
+                {
+                  "key": "beforeDate",
+                  "value": "2026-06-01",
+                  "description": "清理此日期之前的日志（YYYY-MM-DD）"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// === 登录自动化测试 ===",
+                  "pm.test(\"状态码为 200\", () => { pm.response.to.have.status(200); });",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"响应包含 accessToken\", () => {",
+                  "  pm.expect(body.data).to.have.property(\"accessToken\");",
+                  "  pm.expect(body.data.accessToken).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "// 自动保存 Token 到环境变量（供后续请求使用）",
+                  "if (body.data?.accessToken) {",
+                  "  pm.environment.set(\"access_token\", body.data.accessToken);",
+                  "  console.log(\"✓ access_token 已保存\");",
+                  "}",
+                  "",
+                  "// 保存 CSRFToken 到环境变量",
+                  "const csrfCookie = pm.cookies.get(\"csrf_token\");",
+                  "if (csrfCookie) {",
+                  "  pm.environment.set(\"csrf_token\", csrfCookie);",
+                  "  console.log(\"✓ csrf_token 已保存\");",
+                  "}",
+                  "",
+                  "pm.test(\"业务状态码为 0\", () => { pm.expect(body.code).to.eq(0); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "系统",
+      "description": "健康检查等系统接口",
+      "item": [
+        {
+          "name": "健康检查",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "服务健康检查，同时验证数据库和 Redis 连通性。任一不可用时返回 503。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "\npm.test(\"状态码为 200\", () => { pm.response.to.have.status(200); });\n\nconst body = pm.response.json();\npm.test(\"响应包含 database 和 redis 状态\", () => {\n  pm.expect(body.data).to.have.property(\"database\");\n  pm.expect(body.data).to.have.property(\"redis\");\n});\n\npm.test(\"数据库和 Redis 均连接正常\", () => {\n  pm.expect(body.data.database).to.eq(\"connected\");\n  pm.expect(body.data.redis).to.eq(\"connected\");\n});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "// ============================================",
+          "// Uniplate Admin API — 全局 Pre-request Script",
+          "// ============================================",
+          "",
+          "// 1. 自动设置 Authorization Header（从环境变量读取）",
+          "const token = pm.environment.get(\"access_token\");",
+          "if (token) {",
+          "  pm.request.headers.add({",
+          "    key: \"Authorization\",",
+          "    value: \"Bearer \" + token",
+          "  });",
+          "}",
+          "",
+          "// 2. 自动设置 CSRF Token（如果存在）",
+          "const csrf = pm.environment.get(\"csrf_token\");",
+          "if (csrf && pm.request.method !== \"GET\") {",
+          "  // 仅对可能修改数据的请求添加 CSRF",
+          "  // login/refresh 是 @Public 不检查 CSRF",
+          "  const url = pm.request.url.toString();",
+          "  if (!url.includes(\"/auth/login\") && !url.includes(\"/auth/refresh\")) {",
+          "    pm.request.headers.add({",
+          "      key: \"X-CSRF-Token\",",
+          "      value: csrf",
+          "    });",
+          "  }",
+          "}",
+          "",
+          "// 3. 日志：打印请求信息",
+          "console.log(\"→ \" + pm.request.method + \" \" + pm.request.url);"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "exec": [
+          "// ============================================",
+          "// Uniplate Admin API — 全局 Test Script",
+          "// ============================================",
+          "",
+          "// 捕获全局未处理的错误",
+          "const responseBody = pm.response.text();",
+          "if (pm.response.code >= 500) {",
+          "  console.error(\"服务器错误: \" + pm.response.code + \" \" + pm.response.status);",
+          "  console.error(\"响应内容: \" + responseBody.slice(0, 500));",
+          "}",
+          "",
+          "// 401 时自动尝试刷新 Token（预留）",
+          "if (pm.response.code === 401) {",
+          "  console.warn(\"收到 401，Token 可能已过期\");",
+          "}"
+        ]
+      }
+    }
+  ]
+}

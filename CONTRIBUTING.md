@@ -1,0 +1,71 @@
+# 贡献指南
+
+感谢参与 Uniplate Admin。本文档说明本地开发、提交规范与合并前检查。
+
+## 环境要求
+
+- Node.js >= 22（见 `.nvmrc`）
+- pnpm 11
+- Docker（PostgreSQL / Redis / 集成测试 / E2E）
+
+## 本地开发
+
+1. Fork 并克隆仓库，安装依赖并初始化环境：
+
+   ```bash
+   pnpm install
+   cp apps/admin-api/.env.example apps/admin-api/.env
+   cp packages/database/.env.example packages/database/.env
+   docker compose up -d
+   pnpm -F @uniplate/database migrate
+   NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
+   ```
+
+2. 从 `main` 建分支，前缀与变更类型对应：`feat/`、`fix/`、`chore/`、`docs/`、`test/`。
+3. 修改代码并补充测试，跑通下文的检查后再提交 PR。
+
+## 提交规范
+
+使用 Conventional Commits，描述用中文，例如：
+
+```text
+fix(auth): 修复刷新令牌并发失效
+feat(web): 用户列表支持批量禁用
+```
+
+## 合并前检查
+
+一次性跑全套门禁（需要已安装依赖）：
+
+```bash
+pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
+  && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build \
+  && pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage
+```
+
+需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility）先 `docker compose up -d` 并完成 migrate / seed。
+
+按改动类型至少额外跑：
+
+| 改动 | 必须跑 |
+| --- | --- |
+| controller / 包导出 | `pnpm check:structure` |
+| DTO / OpenAPI | `pnpm gen:swagger && pnpm check:api-types` |
+| 数据库迁移 | `pnpm check:migrations`（大表重写、非并发索引、非 `NOT VALID` 约束会被拦截） |
+| 前端页面 / 组件 | `pnpm -F admin-web test` + 相关 E2E |
+| API 生产代码 | `pnpm -F admin-api typecheck` 等三个包的类型检查 |
+
+E2E 首次运行前执行 `pnpm test:e2e:setup`；本地每次运行前会自动重置 / seed `uniplate_e2e` 测试库并 FLUSH Redis db1，不影响开发库。
+
+## PR 检查清单
+
+- [ ] 变更范围单一，PR 描述说明「为什么改」与验收方式
+- [ ] 新增 / 修改的行为有测试覆盖
+- [ ] 已跑相关包单测与门禁
+- [ ] 涉及数据库迁移时说明回滚方案
+- [ ] 未提交任何 `.env`、密钥或本地配置
+
+## Issue
+
+- Bug 与功能请求请使用仓库的 issue 模板，附上复现步骤与环境信息。
+- 安全问题不要开公开 issue，请按 [SECURITY.md](SECURITY.md) 私下报告。

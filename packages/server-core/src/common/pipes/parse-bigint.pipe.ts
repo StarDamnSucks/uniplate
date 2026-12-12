@@ -1,0 +1,38 @@
+/**
+ * @file BigInt 参数解析管道
+ *
+ * 将路由参数中的字符串转换为 BigInt，
+ * 如果格式无效则抛出 400 错误而非让 BigInt() 崩溃为 500。
+ */
+
+import { PipeTransform, Injectable, BadRequestException } from '@nestjs/common';
+
+/**
+ * BigInt 路由参数解析管道
+ *
+ * 用于 @Param('id') 等路由参数，将字符串转换为 BigInt。
+ * 如果参数不是有效的整数格式，抛出 400 BadRequestException。
+ *
+ * @example
+ * @Delete(':id')
+ * async remove(@Param('id', ParseBigIntPipe) id: bigint) { ... }
+ */
+@Injectable()
+export class ParseBigIntPipe implements PipeTransform<string, bigint> {
+  transform(value: string): bigint {
+    if (!value || !/^[1-9]\d*$/.test(value.trim())) {
+      throw new BadRequestException(`无效的ID格式: "${value}"`);
+    }
+    try {
+      const parsed = BigInt(value);
+      // PostgreSQL int8 上限；超出时 Prisma 会抛 P2023 并变成 500
+      if (parsed > 9_223_372_036_854_775_807n) {
+        throw new BadRequestException(`ID 超出取值范围: "${value}"`);
+      }
+      return parsed;
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException(`无效的ID格式: "${value}"`);
+    }
+  }
+}

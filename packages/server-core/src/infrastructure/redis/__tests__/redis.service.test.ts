@@ -1,0 +1,167 @@
+import { RedisService } from "../redis.service";
+
+describe("RedisService", () => {
+  let service: RedisService;
+  let mockClient: any;
+
+  beforeEach(() => {
+    mockClient = {
+      set: vi.fn(),
+      get: vi.fn(),
+      del: vi.fn(),
+      exists: vi.fn(),
+      expire: vi.fn(),
+      ttl: vi.fn(),
+      incr: vi.fn(),
+      eval: vi.fn(),
+      sadd: vi.fn(),
+      smembers: vi.fn(),
+      hset: vi.fn(),
+      hget: vi.fn(),
+      quit: vi.fn(),
+      on: vi.fn(),
+    };
+
+    service = new RedisService();
+    (service as any).client = mockClient;
+  });
+
+  it("getClient 应在 onModuleInit 之前惰性初始化客户端", () => {
+    const service = new RedisService();
+    const fakeClient = { on: vi.fn(), quit: vi.fn() } as any;
+    const createSpy = vi
+      .spyOn(service as any, "createClient")
+      .mockReturnValue(fakeClient);
+
+    expect(service.getClient()).toBe(fakeClient);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    expect(service.getClient()).toBe(fakeClient);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("onModuleInit 与 getClient 应复用同一客户端", () => {
+    const service = new RedisService();
+    const fakeClient = { on: vi.fn(), quit: vi.fn() } as any;
+    const createSpy = vi
+      .spyOn(service as any, "createClient")
+      .mockReturnValue(fakeClient);
+
+    service.onModuleInit();
+    expect(service.getClient()).toBe(fakeClient);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("set 应调用 client.set", async () => {
+    await service.set("key", "value");
+    expect(mockClient.set).toHaveBeenCalledWith("key", "value");
+  });
+
+  it("set 带 TTL 应调用 client.set EX", async () => {
+    await service.set("key", "value", 60);
+    expect(mockClient.set).toHaveBeenCalledWith("key", "value", "EX", 60);
+  });
+
+  it("get 应调用 client.get", async () => {
+    mockClient.get.mockResolvedValue("value");
+    const result = await service.get("key");
+    expect(result).toBe("value");
+  });
+
+  it("exists 应返回布尔值", async () => {
+    mockClient.exists.mockResolvedValue(1);
+    expect(await service.exists("key")).toBe(true);
+
+    mockClient.exists.mockResolvedValue(0);
+    expect(await service.exists("key")).toBe(false);
+  });
+
+  it("incr 带 TTL 应使用 Lua 脚本原子递增并设置过期", async () => {
+    mockClient.eval.mockResolvedValue(1);
+    const result = await service.incr("key", 60);
+    expect(result).toBe(1);
+    expect(mockClient.eval).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      1,
+      "key",
+      "60",
+    );
+    expect(mockClient.incr).not.toHaveBeenCalled();
+  });
+
+  it("incr 非首次递增使用 Lua 脚本由脚本内部控制过期", async () => {
+    mockClient.eval.mockResolvedValue(2);
+    const result = await service.incr("key", 60);
+    expect(result).toBe(2);
+    expect(mockClient.eval).toHaveBeenCalled();
+    expect(mockClient.incr).not.toHaveBeenCalled();
+  });
+
+  it("execBatch 应把 INCR/DEL 合并到一次 pipeline", async () => {
+    const pipeline = {
+      eval: vi.fn().mockReturnThis(),
+      incr: vi.fn().mockReturnThis(),
+      del: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue([
+        [null, 1],
+        [null, 1],
+        [null, 1],
+      ]),
+    };
+    mockClient.pipeline = vi.fn().mockReturnValue(pipeline);
+
+    await service.execBatch([
+      { op: "incr", key: "perm:ver:1", ttl: 60 },
+      { op: "incr", key: "perm:ver:2" },
+      { op: "del", key: "perm:user:1" },
+    ]);
+
+    expect(mockClient.pipeline).toHaveBeenCalledTimes(1);
+    expect(pipeline.eval).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      1,
+      "perm:ver:1",
+      "60",
+    );
+    expect(pipeline.incr).toHaveBeenCalledWith("perm:ver:2");
+    expect(pipeline.del).toHaveBeenCalledWith("perm:user:1");
+    expect(pipeline.exec).toHaveBeenCalledTimes(1);
+  });
+
+  it("execBatch 空命令列表不应创建 pipeline", async () => {
+    mockClient.pipeline = vi.fn();
+    await service.execBatch([]);
+    expect(mockClient.pipeline).not.toHaveBeenCalled();
+  });
+
+  it("execBatch 应抛出首个失败命令的错误", async () => {
+    const boom = new Error("redis down");
+    const pipeline = {
+      eval: vi.fn().mockReturnThis(),
+      incr: vi.fn().mockReturnThis(),
+      del: vi.fn().mockReturnThis(),
+      exec: vi
+        .fn()
+        .mockResolvedValue([
+          [null, 1],
+          [boom, null],
+        ]),
+    };
+    mockClient.pipeline = vi.fn().mockReturnValue(pipeline);
+
+    await expect(
+      service.execBatch([{ op: "del", key: "a" }, { op: "del", key: "b" }]),
+    ).rejects.toThrow("redis down");
+  });
+
+  it("setAdd 应调用 client.sadd", async () => {
+    await service.setAdd("key", "a", "b", "c");
+    expect(mockClient.sadd).toHaveBeenCalledWith("key", "a", "b", "c");
+  });
+
+  it("setMembers 应调用 client.smembers", async () => {
+    mockClient.smembers.mockResolvedValue(["a", "b"]);
+    const result = await service.setMembers("key");
+    expect(result).toEqual(["a", "b"]);
+  });
+});

@@ -1,0 +1,113 @@
+/**
+ * @file Prometheus 指标单元测试
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { UnauthorizedException, NotFoundException } from "@nestjs/common";
+import { MetricsService } from "@/metrics/metrics.service";
+import { MetricsMiddleware } from "@/metrics/metrics.middleware";
+import { MetricsController } from "@/metrics/metrics.controller";
+
+describe("MetricsService", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("启用后应输出 HTTP 请求指标", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const service = new MetricsService();
+    service.observe("GET", "/sys-users", 200, 0.012);
+
+    const output = await service.metrics();
+
+    expect(output).toContain("http_requests_total");
+    expect(output).toContain("http_request_duration_seconds");
+    expect(output).toContain('route="/sys-users"');
+  });
+
+  it("未启用时不累计任何请求序列", async () => {
+    vi.stubEnv("METRICS_ENABLED", "");
+    const service = new MetricsService();
+    service.observe("GET", "/unique-path", 404, 0.001);
+
+    const output = await service.metrics();
+
+    expect(output).not.toContain('route="/unique-path"');
+  });
+
+  it("未匹配路由统一记为 unmatched，避免原始路径放大基数", () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const service = new MetricsService();
+    const observe = vi.spyOn(service, "observe");
+    const middleware = new MetricsMiddleware(service);
+    let onFinish: (() => void) | undefined;
+
+    middleware.use(
+      {
+        method: "GET",
+        path: "/x/random-anonymous-path",
+        baseUrl: "",
+        route: undefined,
+      } as never,
+      {
+        statusCode: 404,
+        on: (event: string, callback: () => void) => {
+          if (event === "finish") onFinish = callback;
+        },
+      } as never,
+      () => undefined,
+    );
+    onFinish?.();
+
+    expect(observe).toHaveBeenCalledWith(
+      "GET",
+      "unmatched",
+      404,
+      expect.any(Number),
+    );
+  });
+});
+
+describe("MetricsController", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("未启用时应返回 404", async () => {
+    vi.stubEnv("METRICS_ENABLED", "");
+    const controller = new MetricsController(new MetricsService());
+    const res = { setHeader: vi.fn(), send: vi.fn() } as any;
+
+    await expect(controller.getMetrics(undefined, res)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it("启用后 Token 不匹配应拒绝", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    vi.stubEnv("METRICS_TOKEN", "secret-token");
+    const controller = new MetricsController(new MetricsService());
+    const res = { setHeader: vi.fn(), send: vi.fn() } as any;
+
+    await expect(
+      controller.getMetrics("Bearer wrong", res),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("启用后应返回指标文本", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    vi.stubEnv("METRICS_TOKEN", "secret-token");
+    const controller = new MetricsController(new MetricsService());
+    const res = { setHeader: vi.fn(), send: vi.fn() } as any;
+
+    await controller.getMetrics("Bearer secret-token", res);
+
+    expect(res.setHeader).toHaveBeenCalledWith(
+      "Content-Type",
+      expect.stringContaining("text/plain"),
+    );
+    expect(res.send).toHaveBeenCalledWith(
+      expect.stringContaining("http_requests_total"),
+    );
+  });
+});

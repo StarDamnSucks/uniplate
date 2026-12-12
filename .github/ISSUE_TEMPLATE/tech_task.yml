@@ -1,0 +1,69 @@
+name: 技术任务
+description: 重构、技术债、测试补齐、门禁与运维脚本
+title: "chore: "
+labels: ["chore"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这一类任务最容易做成「改了一堆但说不清有没有变好」。请把验收写成
+        可执行的命令与期望输出，并在完成后回填到 issue。
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: 为什么现在要做？谁在受这个问题影响（维护成本、误报、慢、难扩展）？
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标与范围
+      description: 做完之后哪件事变简单了？明确列出不打算动的部分。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收方式
+      description: 命令 + 期望结果。参考 CONTRIBUTING.md 里的检查清单。
+      value: |
+        - `pnpm -F <包> test` →
+        - `pnpm check:structure` →
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      description: 选主要落点，同时给 issue 打上对应的 area:* 标签
+      options:
+        - admin-api（apps/admin-api）
+        - admin-web（apps/admin-web）
+        - core（server-core / system-core）
+        - database（schema / 迁移 / seed）
+        - infra（compose / 部署 / 环境变量）
+        - ci（workflows / 门禁脚本）
+        - docs
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: 预估规模
+      description: XL 请先拆成子任务
+      options:
+        - XS（半天以内）
+        - S（约 1 天）
+        - M（2-3 天）
+        - L（约 1 周）
+        - XL（超过 1 周，需要拆分）
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: 风险与回滚
+      description: 会不会碰迁移、缓存、权限？出问题怎么退。
+    validations:
+      required: false

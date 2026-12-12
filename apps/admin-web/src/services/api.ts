@@ -1,0 +1,298 @@
+import axios, { type AxiosResponse } from "axios";
+
+import {
+  getAccessToken,
+  getSessionEpoch,
+  navigateTo,
+  notifyAuthCleared,
+  setAccessTokenGetter,
+  setAccessTokenSetter,
+  setClearAuthCallback,
+  setNavigateCallback,
+  setSessionEpochGetter,
+  updateAccessToken,
+} from "@/lib/auth-bridge";
+import { getClientCookie } from "@/lib/cookie.client";
+import {
+  clearCachedCsrfToken,
+  getCachedCsrfToken,
+  setCachedCsrfToken,
+} from "@/lib/csrf-token";
+import { RefreshQueue } from "@/lib/refresh-queue";
+import {
+  REFRESH_LOCK_RETRY_TIMEOUT_MS,
+  withRefreshLock,
+} from "@/lib/refresh-lock";
+
+export {
+  clearCachedCsrfToken,
+  setAccessTokenGetter,
+  setAccessTokenSetter,
+  setCachedCsrfToken,
+  setClearAuthCallback,
+  setNavigateCallback,
+  setSessionEpochGetter,
+};
+
+/**
+ * 从 AxiosResponse 中解包 data 字段，供 service 函数使用。
+ *
+ * ⚠️ 类型约定说明：
+ * 响应拦截器会自动剥离后端包装层 `{ code, message, data: T }` → `T`，
+ * 因此 `api.get<SysUser>` 的泛型 `SysUser` 应直接指向**业务数据类型**，
+ * 而非包装后的响应类型。
+ *
+ * 该模式在各 service 文件中已一致使用，调用方无需再手动解包。
+ */
+export function unwrap<T>(response: AxiosResponse<T>): T {
+  return response.data;
+}
+
+/** 扩展 Axios 配置类型，支持自定义选项 */
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /** 跳过自动 token 刷新（用于 refresh / getCurrentUser 等请求） */
+    skipAuthRefresh?: boolean;
+    /** 标记该请求已经因 401 重试过一次，避免刷新循环 */
+    _retry?: boolean;
+  }
+}
+
+/**
+ * 分页响应转换帮助函数
+ * 用于 .then() 链中，将后端分页数据的 rows 通过 transform 函数映射，
+ * 消除 (res: any) 模式，通过泛型保留类型安全。
+ *
+ * @param transform - 单条数据转换函数
+ * @returns 转换函数，可直接传入 .then()
+ *
+ * @example
+ * api.get(...).then(unwrap).then(transformPaginated(transformUser))
+ */
+export function transformPaginated<T, U = unknown>(
+  transform: (item: U) => T,
+): <R extends { rows: U[]; total: number }>(
+  res: R,
+) => Omit<R, "rows"> & { rows: T[] } {
+  return <R extends { rows: U[]; total: number }>(res: R) =>
+    ({
+      ...res,
+      rows: (res.rows ?? []).map(transform),
+    }) as Omit<R, "rows"> & { rows: T[] };
+}
+
+/** API 请求超时（毫秒）；刷新租约必须长于该值 */
+export const API_TIMEOUT_MS = 30_000;
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
+  withCredentials: true,
+  timeout: API_TIMEOUT_MS,
+});
+
+/** 401 刷新并发队列 */
+const refreshQueue = new RefreshQueue();
+
+/** 判断错误是否来自「会话代际已变」（跨标签登出/清理），这类错误没有 response */
+function isSessionClearedError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message === "session-cleared" ||
+      error.message === "refresh-token-missing")
+  );
+}
+
+/**
+ * 刷新 Access Token 并同步 CSRF 缓存
+ *
+ * 统一供 401 拦截器与会话恢复使用，避免两处刷新逻辑与 CSRF 写入方式漂移。
+ */
+export async function refreshAccessToken(
+  signal?: AbortSignal,
+  expectedEpoch?: number,
+  /** 等待跨标签刷新锁的超时；等锁超时后的二次重试应传入更短的值 */
+  lockTimeoutMs?: number,
+) {
+  // 刷新期间可能发生跨标签登出/401 清理；晚到的 token 不能写回已清除的会话。
+  // expectedEpoch 由调用方在发起整个 401 流程前捕获，避免重试时重新取到新代际。
+  const epoch = expectedEpoch ?? getSessionEpoch();
+  if (getSessionEpoch() !== epoch) {
+    throw new Error("session-cleared");
+  }
+  const { data } = await withRefreshLock(
+    () =>
+      api.post<{ accessToken: string; csrfToken?: string }>(
+        "/auth/refresh",
+        {},
+        { skipAuthRefresh: true, signal },
+      ),
+    lockTimeoutMs,
+  );
+  if (!data?.accessToken) {
+    throw new Error("refresh-token-missing");
+  }
+  if (getSessionEpoch() !== epoch) {
+    throw new Error("session-cleared");
+  }
+  updateAccessToken(data.accessToken);
+  if (data?.csrfToken) {
+    setCachedCsrfToken(data.csrfToken);
+  }
+  return data;
+}
+
+// ─── 请求拦截器 ──────────────────────────────────────────────
+api.interceptors.request.use((config) => {
+  // CSRF Token：以服务端实际比对的 Cookie 为准；内存缓存仅作 Cookie 不可读时的兜底。
+  // 多标签页场景下 Cookie 会被其他标签页刷新轮换，优先读缓存会发送过期值导致 401。
+  const csrfToken = getClientCookie("csrf_token") || getCachedCsrfToken();
+  if (csrfToken) {
+    config.headers["X-CSRF-Token"] = csrfToken;
+  }
+  // Authorization（仅在 token 存在时添加，避免发送 "Bearer null"）
+  const token = getAccessToken();
+  if (token) {
+    // 避免双重 Bearer 前缀（token 可能已包含 "Bearer "）
+    config.headers.Authorization = token.startsWith("Bearer ")
+      ? token
+      : `Bearer ${token}`;
+  }
+  return config;
+});
+
+// ─── 响应拦截器 ──────────────────────────────────────────────
+api.interceptors.response.use(
+  (response) => {
+    // 解包 { code, message, data } → data，保持 AxiosResponse 结构以保留类型信息
+    const payload = response.data;
+    // 仅解包标准格式 { code, message, data }，避免误解包含 data 字段的普通对象
+    if (
+      payload &&
+      typeof payload === "object" &&
+      "code" in payload &&
+      "message" in payload &&
+      "data" in payload
+    ) {
+      // 防御性校验：2xx + code!=0 也应视为失败，避免把错误当成功
+      if (payload.code !== 0) {
+        return Promise.reject(new Error(String(payload.message ?? "请求失败")));
+      }
+      response.data = payload.data;
+    }
+    return response;
+  },
+  async (error) => {
+    const originalRequest = error.config;
+
+    // 无 config（非 Axios 错误/极少数网络错误）时直接透传，避免后续解引用抛 TypeError
+    if (!originalRequest) {
+      return Promise.reject(error);
+    }
+
+    // 跳过自动刷新的请求
+    if (originalRequest.skipAuthRefresh) {
+      return Promise.reject(error);
+    }
+
+    // 已重试过一次但仍 401（二次失败），说明 Token 即使刷新后仍无效
+    if (error.response?.status === 401 && originalRequest._retry) {
+      clearCachedCsrfToken();
+      notifyAuthCleared();
+      navigateTo("/auth/login");
+      return Promise.reject(error);
+    }
+
+    // 401 → 尝试刷新 token（带并发锁）
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      // 如果正在刷新中，排队等待
+      if (refreshQueue.refreshing) {
+        // 排队请求同样标记为已重试，避免刷新成功后再次 401 时重复触发刷新
+        originalRequest._retry = true;
+        return new Promise((resolve, reject) => {
+          refreshQueue.enqueue({
+            resolve: () => resolve(api(originalRequest)),
+            reject,
+          });
+        });
+      }
+
+      originalRequest._retry = true;
+      // 在整段 401 处理（含锁超时重试）开始前捕获代际，
+      // 期间任何 clearAuth 都会让后续重试被拒绝。
+      const sessionEpoch = getSessionEpoch();
+      refreshQueue.start();
+
+      try {
+        // 刷新成功，helper 内已更新 store token 与 CSRF 缓存
+        await refreshAccessToken(undefined, sessionEpoch);
+        refreshQueue.resolveAll();
+        return api(originalRequest);
+      } catch (refreshError) {
+        // 仅 401/403 表示会话确实失效；网络中断、429、5xx 等应保留 Token 供重试
+        const status = (
+          refreshError as { response?: { status?: number } } | undefined
+        )?.response?.status;
+        const isAbort =
+          (refreshError as { name?: string } | undefined)?.name ===
+            "AbortError" ||
+          (refreshError as { code?: string } | undefined)?.code ===
+            "ERR_CANCELED";
+
+        // 等跨标签刷新锁超时：不清认证，短暂等待后重试一次；
+        // 仍失败则给出明确提示，避免用户看到「已登录但全页报错」却无原因。
+        if (isAbort) {
+          // 不要提前 reject 队列：重试可能成功，排队请求应继续等待并统一重放。
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            // 二次重试只等 3s 锁：首次等锁可能已耗 15s，再按 15s 等会叠加
+            // 刷新请求本身逼近 axios 30s 超时，排队请求全部挂起。
+            await refreshAccessToken(
+              undefined,
+              sessionEpoch,
+              REFRESH_LOCK_RETRY_TIMEOUT_MS,
+            );
+            refreshQueue.resolveAll();
+            return api(originalRequest);
+          } catch (retryError) {
+            refreshQueue.rejectAll(retryError);
+            // 第二次刷新也可能真的是 401/403（例如另一标签页已轮换会话）：
+            // 与正常失败分支保持一致，清除认证并跳转登录页。
+            const retryStatus = (
+              retryError as { response?: { status?: number } } | undefined
+            )?.response?.status;
+            if (retryStatus === 401 || retryStatus === 403) {
+              clearCachedCsrfToken();
+              notifyAuthCleared();
+              navigateTo("/auth/login");
+              return Promise.reject(retryError);
+            }
+            // session-cleared 没有 response：真实原因是会话代际已被推进
+            // （通常是另一标签页登出）。直接透出真实原因而不是统一报「繁忙」，
+            // 否则用户会反复重试一个已不存在的会话。
+            if (isSessionClearedError(retryError)) {
+              clearCachedCsrfToken();
+              notifyAuthCleared();
+              navigateTo("/auth/login");
+              return Promise.reject(retryError);
+            }
+            return Promise.reject(new Error("会话刷新繁忙，请稍后重试"));
+          }
+        }
+
+        refreshQueue.rejectAll(refreshError);
+        if (status === 401 || status === 403) {
+          clearCachedCsrfToken();
+          notifyAuthCleared();
+          navigateTo("/auth/login");
+        }
+        return Promise.reject(refreshError);
+      } finally {
+        refreshQueue.finish();
+      }
+    }
+
+    return Promise.reject(error);
+  },
+);
+
+export default api;
