@@ -250,6 +250,8 @@ model SysUser {
   @@index([status]) // 状态筛选
   // 昵称模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261108120000 迁移
   @@index([nickname(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_nickname_trgm_idx")
+  // 邮箱模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261213100000 迁移
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_email_trgm_idx")
   // 部分索引 sys_user_create_time_active_idx(create_time DESC, user_id DESC) WHERE deleted_at IS NULL 由迁移维护
   @@map("sys_user")
 }

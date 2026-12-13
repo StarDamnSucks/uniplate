@@ -286,7 +286,8 @@ test("allow-ddl-in-do 注释放行 DO 块 DDL", () => {
 });
 
 test("WAIVERS 元数据完整", () => {
-  const { errors } = validateWaiverMetadata(WAIVERS, Date.parse("2026-11-13"));
+  // 用当前时间校验：新增的豁免条目必然晚于写死的旧日期，写死会让门禁永远失败
+  const { errors } = validateWaiverMetadata(WAIVERS, Date.now());
   assert.deepEqual(errors, []);
 });
 

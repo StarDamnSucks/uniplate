@@ -61,6 +61,13 @@ export const LARGE_TABLES = new Set([
  * 未命中任何规则的条目会被提示删除，防止清单膨胀成通配符。
  */
 export const WAIVERS = {
+  "20261213100000_sys_user_email_trgm_index": {
+    rules: ["create-index-nonconcurrent"],
+    reason:
+      "sys_user 邮箱 trigram 索引按大表流程在事务外 CONCURRENTLY 预建，迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
+    appliedIn: ["dev"],
+    addedAt: "2026-12-13",
+  },
   "20260711091152_fix_schema_relations": {
     rules: [
       "alter-column-type",
