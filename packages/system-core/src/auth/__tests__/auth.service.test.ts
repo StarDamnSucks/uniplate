@@ -50,12 +50,10 @@ describe("AuthService", () => {
   };
 
   const mockAuthSecurity = {
-    checkLoginLocked: vi.fn(),
+    reserveLoginAttempt: vi.fn(),
     getFailKey: vi.fn(),
     getAccountFailKey: vi.fn(),
     getDummyHash: vi.fn(),
-    incrementLoginFailCount: vi.fn(),
-    incrementAccountFailCount: vi.fn(),
     clearLoginFailures: vi.fn(),
     clearAccountFailures: vi.fn(),
     generateCsrfToken: vi.fn(),
@@ -106,15 +104,13 @@ describe("AuthService", () => {
       throw new UnauthorizedException("invalid");
     });
     mockAuthTokenRotation.clearRotationKey.mockResolvedValue(undefined);
-    mockAuthSecurity.checkLoginLocked.mockResolvedValue(undefined);
+    mockAuthSecurity.reserveLoginAttempt.mockResolvedValue(undefined);
     mockAuthSecurity.getFailKey.mockReturnValue("auth:fail:test");
     mockAuthSecurity.getAccountFailKey.mockReturnValue(
       "auth:fail:account:test",
     );
     mockAuthSecurity.clearLoginFailures.mockResolvedValue(undefined);
     mockAuthSecurity.clearAccountFailures.mockResolvedValue(undefined);
-    mockAuthSecurity.incrementLoginFailCount.mockResolvedValue(undefined);
-    mockAuthSecurity.incrementAccountFailCount.mockResolvedValue(undefined);
     mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
     mockAuthSecurity.validateRefreshCsrf.mockResolvedValue(undefined);
     mockAuthSecurity.clearCsrfToken.mockResolvedValue(undefined);
@@ -180,7 +176,7 @@ describe("AuthService", () => {
     });
 
     it("登录失败次数过多时应抛出锁定提示", async () => {
-      mockAuthSecurity.checkLoginLocked.mockRejectedValue(
+      mockAuthSecurity.reserveLoginAttempt.mockRejectedValue(
         new UnauthorizedException("登录失败次数过多，请稍后重试"),
       );
 

@@ -28,7 +28,13 @@ import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
 import { parseUserAgent } from "./user-agent";
 import { getStaticIpLocation, lookupIpLocation } from "./ip-location";
-import { BCRYPT_SALT_ROUNDS } from "./auth.constants";
+import {
+  ACCOUNT_LOCKOUT_TTL,
+  BCRYPT_SALT_ROUNDS,
+  LOGIN_LOCKOUT_TTL,
+  MAX_ACCOUNT_LOGIN_ATTEMPTS,
+  MAX_LOGIN_ATTEMPTS,
+} from "./auth.constants";
 
 /**
  * 认证服务（编排层）
@@ -72,10 +78,14 @@ export class AuthService {
     ip?: string,
     userAgent?: string,
   ) {
-    // 检查「用户名 + IP」与账号维度的失败次数是否触发锁定
-    await this.authSecurity.checkLoginLocked(username, ip);
     const failKey = this.authSecurity.getFailKey(username, ip);
     const accountFailKey = this.authSecurity.getAccountFailKey(username);
+    // 原子占用一次尝试：并发请求各自拿到不同计数，超限在 bcrypt 之前拒绝
+    await this.authSecurity.reserveLoginAttempt(
+      failKey,
+      LOGIN_LOCKOUT_TTL,
+      MAX_LOGIN_ATTEMPTS,
+    );
 
     const user = await this.authUser.findByUsername(username);
     if (!user) {
@@ -83,15 +93,18 @@ export class AuthService {
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
-      await this.authSecurity.incrementLoginFailCount(failKey);
       await this.recordLoginLog(username, ip, 0, "用户不存在", userAgent);
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
+    // 账号维度只对已存在用户计数，避免匿名者用随机用户名批量制造 key
+    await this.authSecurity.reserveLoginAttempt(
+      accountFailKey,
+      ACCOUNT_LOCKOUT_TTL,
+      MAX_ACCOUNT_LOGIN_ATTEMPTS,
+    );
     const passwordValid = await bcrypt.compare(password, user.password);
     if (!passwordValid) {
-      await this.authSecurity.incrementLoginFailCount(failKey);
-      await this.authSecurity.incrementAccountFailCount(accountFailKey);
       await this.recordLoginLog(username, ip, 0, "密码错误", userAgent);
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }

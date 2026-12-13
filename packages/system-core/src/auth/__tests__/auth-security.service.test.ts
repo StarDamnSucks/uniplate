@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  ACCOUNT_LOCKOUT_TTL,
+  LOGIN_LOCKOUT_TTL,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
 } from "../auth.constants";
@@ -140,46 +142,62 @@ describe("AuthSecurityService 内存降级", () => {
     return { service: new AuthSecurityService(redis as any) };
   }
 
-  it("应按用户名 + IP 隔离锁定，避免单 IP 锁定全部来源", async () => {
+  it("应按用户名 + IP 隔离计数，超限后拒绝下一次尝试", async () => {
     const { service } = createFailingService();
     const failKey = service.getFailKey("admin", "1.1.1.1");
+    const reserve = () =>
+      service.reserveLoginAttempt(failKey, LOGIN_LOCKOUT_TTL, MAX_LOGIN_ATTEMPTS);
 
     for (let i = 0; i < MAX_LOGIN_ATTEMPTS; i++) {
-      await service.incrementLoginFailCount(failKey);
+      await reserve();
     }
 
-    await expect(service.checkLoginLocked("admin", "1.1.1.1")).rejects.toThrow(
-      "登录失败次数过多",
-    );
+    await expect(reserve()).rejects.toThrow("登录失败次数过多");
+    // 换一个 IP 不受影响
     await expect(
-      service.checkLoginLocked("admin", "2.2.2.2"),
+      service.reserveLoginAttempt(
+        service.getFailKey("admin", "2.2.2.2"),
+        LOGIN_LOCKOUT_TTL,
+        MAX_LOGIN_ATTEMPTS,
+      ),
     ).resolves.toBeUndefined();
   });
 
   it("轮换 IP 时账号维度计数仍应触发锁定", async () => {
     const { service } = createFailingService();
     const accountKey = service.getAccountFailKey("admin");
+    const reserve = () =>
+      service.reserveLoginAttempt(
+        accountKey,
+        ACCOUNT_LOCKOUT_TTL,
+        MAX_ACCOUNT_LOGIN_ATTEMPTS,
+      );
 
     for (let i = 0; i < MAX_ACCOUNT_LOGIN_ATTEMPTS; i++) {
-      await service.incrementAccountFailCount(accountKey);
+      await reserve();
     }
 
-    await expect(service.checkLoginLocked("admin", "3.3.3.3")).rejects.toThrow(
-      "登录失败次数过多",
-    );
+    await expect(reserve()).rejects.toThrow("登录失败次数过多");
   });
 
   it("登录成功时应清除内存失败计数", async () => {
     const { service } = createFailingService();
     const failKey = service.getFailKey("admin", "1.1.1.1");
 
-    for (let i = 0; i < MAX_LOGIN_ATTEMPTS; i++) {
-      await service.incrementLoginFailCount(failKey);
-    }
+    await service.reserveLoginAttempt(
+      failKey,
+      LOGIN_LOCKOUT_TTL,
+      MAX_LOGIN_ATTEMPTS,
+    );
     await service.clearLoginFailures(failKey);
 
+    // 清除后重新从 1 开始计数，不会立刻锁定
     await expect(
-      service.checkLoginLocked("admin", "1.1.1.1"),
+      service.reserveLoginAttempt(
+        failKey,
+        LOGIN_LOCKOUT_TTL,
+        MAX_LOGIN_ATTEMPTS,
+      ),
     ).resolves.toBeUndefined();
   });
 });
