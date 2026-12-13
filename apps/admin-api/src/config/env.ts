@@ -152,6 +152,11 @@ const envSchema = z
     NODE_ENV: z.enum(["development", "test", "production"]),
     /** HTTP 监听端口 */
     PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    /** PostgreSQL statement_timeout（毫秒，默认 30000；见 PrismaService） */
+    DB_STATEMENT_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1000).max(600000).optional(),
+    ),
     /** 数据库连接串 */
     DATABASE_URL: z
       .string()
