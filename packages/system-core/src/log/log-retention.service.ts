@@ -44,6 +44,26 @@ const MAX_MAX_BATCHES = 1000;
  */
 export const DEFAULT_LOG_RETENTION_DAYS = 180;
 
+/**
+ * 操作日志归档的内容指纹
+ *
+ * 必须覆盖归档 INSERT 写入的全部非主键列：只比较部分列时，主键复用
+ * （序列回拨 / 恢复重放）且未比较列不同，会被误判为「已归档」而删除在线行。
+ * 行构造器 + `IS DISTINCT FROM` 保证 NULL 与 NULL 视为相等。
+ * 别名固定为 a（归档表）/ o（在线表），引用处必须使用同一别名。
+ */
+const OPERATION_LOG_CONTENT_DIFFERS = Prisma.sql`(
+  a.business_type, a.request_method, a.request_module, a.request_url,
+  a.called_method, a.operator_type, a.user_id, a.username, a.operator_ip,
+  a.operator_location, a.dept_id, a.dept_name, a.operation_param,
+  a.operation_result, a.status, a.error_stack, a.cost_time, a.operation_time
+) IS DISTINCT FROM (
+  o.business_type, o.request_method, o.request_module, o.request_url,
+  o.called_method, o.operator_type, o.user_id, o.username, o.operator_ip,
+  o.operator_location, o.dept_id, o.dept_name, o.operation_param,
+  o.operation_result, o.status, o.error_stack, o.cost_time, o.operation_time
+)`;
+
 /** 读取正整数环境变量，非法时回退默认值 */
 function readPositiveIntEnv(
   name: string,
@@ -253,15 +273,7 @@ export class LogRetentionService {
                   SELECT 1
                   FROM sys_operation_log_archive a
                   WHERE a.operation_id = o.operation_id
-                    AND (
-                      a.operation_time, a.username, a.request_url, a.status,
-                      a.business_type, a.request_method, a.called_method,
-                      a.operator_type, a.user_id, a.operator_ip, a.cost_time
-                    ) IS DISTINCT FROM (
-                      o.operation_time, o.username, o.request_url, o.status,
-                      o.business_type, o.request_method, o.called_method,
-                      o.operator_type, o.user_id, o.operator_ip, o.cost_time
-                    )
+                    AND ${OPERATION_LOG_CONTENT_DIFFERS}
                 )
             ),
             archived AS (
@@ -296,15 +308,7 @@ export class LogRetentionService {
                 JOIN sys_operation_log_archive a
                   ON a.operation_id = o.operation_id
                 WHERE o.operation_id = ${id}
-                  AND (
-                    a.operation_time, a.username, a.request_url, a.status,
-                    a.business_type, a.request_method, a.called_method,
-                    a.operator_type, a.user_id, a.operator_ip, a.cost_time
-                  ) IS DISTINCT FROM (
-                    o.operation_time, o.username, o.request_url, o.status,
-                    o.business_type, o.request_method, o.called_method,
-                    o.operator_type, o.user_id, o.operator_ip, o.cost_time
-                  ))::int AS conflicted
+                  AND ${OPERATION_LOG_CONTENT_DIFFERS})::int AS conflicted
           `
         : await this.prisma.$queryRaw<
             Array<{ deleted: number; online: number; conflicted: number }>
@@ -427,15 +431,7 @@ export class LogRetentionService {
             SELECT 1
             FROM sys_operation_log_archive a
             WHERE a.operation_id = o.operation_id
-              AND (
-                a.operation_time, a.username, a.request_url, a.status,
-                a.business_type, a.request_method, a.called_method,
-                a.operator_type, a.user_id, a.operator_ip, a.cost_time
-              ) IS DISTINCT FROM (
-                o.operation_time, o.username, o.request_url, o.status,
-                o.business_type, o.request_method, o.called_method,
-                o.operator_type, o.user_id, o.operator_ip, o.cost_time
-              )
+              AND ${OPERATION_LOG_CONTENT_DIFFERS}
           )
         LIMIT 1
       ) AS pending
@@ -492,15 +488,7 @@ export class LogRetentionService {
           INNER JOIN sys_operation_log_archive a
             ON a.operation_id = o.operation_id
           WHERE o.operation_time < ${cutoff}
-            AND (
-              a.operation_time, a.username, a.request_url, a.status,
-              a.business_type, a.request_method, a.called_method,
-              a.operator_type, a.user_id, a.operator_ip, a.cost_time
-            ) IS DISTINCT FROM (
-              o.operation_time, o.username, o.request_url, o.status,
-              o.business_type, o.request_method, o.called_method,
-              o.operator_type, o.user_id, o.operator_ip, o.cost_time
-            )
+            AND ${OPERATION_LOG_CONTENT_DIFFERS}
           LIMIT 1
         )`
           : Prisma.empty;
@@ -527,15 +515,7 @@ export class LogRetentionService {
               SELECT 1
               FROM sys_operation_log_archive a
               WHERE a.operation_id = o.operation_id
-                AND (
-                  a.operation_time, a.username, a.request_url, a.status,
-                  a.business_type, a.request_method, a.called_method,
-                  a.operator_type, a.user_id, a.operator_ip, a.cost_time
-                ) IS DISTINCT FROM (
-                  o.operation_time, o.username, o.request_url, o.status,
-                  o.business_type, o.request_method, o.called_method,
-                  o.operator_type, o.user_id, o.operator_ip, o.cost_time
-                )
+                AND ${OPERATION_LOG_CONTENT_DIFFERS}
             )
           ORDER BY o.operation_time, o.operation_id
           LIMIT ${batchSize}

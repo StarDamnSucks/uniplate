@@ -544,6 +544,75 @@ describe("日志管理集成测试", () => {
       });
       expect(okLive).toBe(0);
     });
+
+    it("同主键仅 operation_param 不同时批量归档应判定冲突并保留在线行", async () => {
+      const username = `itest_lg_param_${ts}`;
+      const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+      const baseId = 6_000_000n + (BigInt(ts) % 1_000_000n);
+      const base = {
+        businessType: 1,
+        requestMethod: 1,
+        requestModule: "T",
+        requestUrl: "/param-conflict",
+        calledMethod: "T",
+        operatorType: 1,
+        username,
+        operatorIp: "127.0.0.1",
+        status: 1,
+        operationTime: oldDate,
+      };
+      // 归档与在线行主键相同、旧指纹的 11 列完全相同，只有 operation_param 不同
+      await prisma.sysOperationLogArchive.create({
+        data: { ...base, operationId: baseId, operationParam: '{"v":"old"}' },
+      });
+      await prisma.sysOperationLog.create({
+        data: { ...base, operationId: baseId, operationParam: '{"v":"new"}' },
+      });
+
+      const result = await retention.cleanup(30);
+
+      expect(result.conflicted).toBe(true);
+      const live = await prisma.sysOperationLog.findUnique({
+        where: { operationId: baseId },
+      });
+      expect(live?.operationParam).toBe('{"v":"new"}');
+      const archived = await prisma.sysOperationLogArchive.findUnique({
+        where: { operationId: baseId },
+      });
+      expect(archived?.operationParam).toBe('{"v":"old"}');
+    });
+
+    it("同主键仅 operation_param 不同时单条归档应拒绝删除", async () => {
+      const username = `itest_lg_param_one_${ts}`;
+      const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+      const baseId = 5_000_000n + (BigInt(ts) % 1_000_000n);
+      const base = {
+        businessType: 1,
+        requestMethod: 1,
+        requestModule: "T",
+        requestUrl: "/param-conflict-single",
+        calledMethod: "T",
+        operatorType: 1,
+        username,
+        operatorIp: "127.0.0.1",
+        status: 1,
+        operationTime: oldDate,
+      };
+      await prisma.sysOperationLogArchive.create({
+        data: { ...base, operationId: baseId, operationParam: '{"v":"old"}' },
+      });
+      await prisma.sysOperationLog.create({
+        data: { ...base, operationId: baseId, operationParam: '{"v":"new"}' },
+      });
+
+      const result = await retention.archiveSingleLog("operation", baseId);
+
+      expect(result).toBe("conflict");
+      const live = await prisma.sysOperationLog.findUnique({
+        where: { operationId: baseId },
+      });
+      expect(live?.operationParam).toBe('{"v":"new"}');
+    });
     it("行被并发事务锁住时应标记 truncated 而不是误报耗尽", async () => {
       const username = `itest_lg_lock_${ts}`;
       const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);

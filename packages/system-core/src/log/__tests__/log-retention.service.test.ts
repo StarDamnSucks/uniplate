@@ -72,8 +72,10 @@ describe("LogRetentionService 归档", () => {
     });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
     const firstArgs = prisma.$queryRaw.mock.calls[0];
-    expect(firstArgs[1]).toBeInstanceOf(Date);
-    expect(firstArgs[2]).toBe(5000);
+    // SQL 由 Prisma.sql 片段组合，参数位置不再是稳定契约；
+    // 只断言截止时间与批大小确实被传入。
+    expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
+    expect(firstArgs).toContain(5000);
   });
 
   it("归档冲突时仍按 deleted 继续", async () => {
@@ -145,7 +147,7 @@ describe("LogRetentionService 归档", () => {
 
     await service.cleanup(30);
 
-    expect(prisma.$queryRaw.mock.calls[0][2]).toBe(5000);
+    expect(prisma.$queryRaw.mock.calls[0]).toContain(5000);
   });
 
   it("保留天数非法时应拒绝执行", async () => {
