@@ -710,6 +710,15 @@ describe("SysUserService", () => {
         service.batchUpdateStatus({ ids: ["1"], status: 0 }, adminUser),
       ).rejects.toThrow("不能停用当前登录用户");
     });
+
+    it("并发删除导致命中行数不足时应报 404 而不是静默成功", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([{ userId: BigInt(2) }]);
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.batchUpdateStatus({ ids: ["2"], status: 1 }, adminUser),
+      ).rejects.toThrow("部分用户不存在或无权操作");
+    });
   });
 
   describe("remove", () => {

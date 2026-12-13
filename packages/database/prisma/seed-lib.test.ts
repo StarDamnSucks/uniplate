@@ -13,6 +13,7 @@ import {
   assertAdminPasswordStrength,
   assertSeedAllowed,
   cleanObsoleteMenus,
+  findExistingMenuId,
 } from "./seed-lib";
 
 afterEach(() => {
@@ -205,5 +206,36 @@ describe("cleanObsoleteMenus", () => {
     expect(tx.sysMenu.delete.mock.calls.map(([args]) => args.where.menuId)).toEqual(
       [BigInt(3), BigInt(2), BigInt(1)],
     );
+  });
+});
+
+describe("findExistingMenuId", () => {
+  const menu = {
+    seedId: 10,
+    menuName: "测试菜单",
+    menuType: 1,
+    orderNum: 1,
+    parentId: 0,
+    path: "/demo",
+    permission: null,
+    status: 1,
+    metaInfo: "",
+    matchSeedId: true,
+  };
+
+  it("按主键回退时也必须限定未删除，避免复活已软删菜单", async () => {
+    // seed 使用裸 PrismaClient（无软删除扩展），不会自动注入 deleted_at 条件
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const tx = { sysMenu: { findFirst } } as any;
+
+    await expect(findExistingMenuId(tx, menu)).resolves.toBeNull();
+
+    const idCall = findFirst.mock.calls.find(
+      ([args]: any[]) => args.where.menuId !== undefined,
+    );
+    expect(idCall?.[0].where).toEqual({
+      menuId: BigInt(10),
+      deletedAt: null,
+    });
   });
 });

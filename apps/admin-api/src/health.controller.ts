@@ -41,7 +41,9 @@ export class HealthController {
   @Get("health")
   @Public()
   // 健康检查也要限流：匿名客户端可无限速请求，每次打一次 DB + Redis。
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  // 但探针（liveness/readiness/startup）叠加负载均衡检查可能超过 30/min，
+  // 一旦被 429 会被编排器误判为不健康；1 秒结果缓存已把 DB 压力封顶在 ~60/min。
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
   @ApiOkResponse({ type: HealthResponseDto })
   async health() {
     // 1 秒成功结果缓存：容器/LB 高频探测时避免把 DB 连接池当成放大器。

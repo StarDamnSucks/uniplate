@@ -100,10 +100,6 @@ export class AuthService {
       throw new UnauthorizedException("用户名或密码错误");
     }
 
-    // 登录成功，清除两个维度的失败计数
-    await this.authSecurity.clearLoginFailures(failKey);
-    await this.authSecurity.clearAccountFailures(accountFailKey);
-
     // 查询角色 ID 列表，编码进 JWT
     const roleIds = await this.authUser.getUserRoleIds(user.userId);
 
@@ -133,6 +129,11 @@ export class AuthService {
       throw new UnauthorizedException("用户名或密码错误");
     }
     await this.authTokenRotation.storeRotationJti(user.userId, refreshToken);
+
+    // 会话真正建立后才清除失败计数：否则 storeRefreshToken 失败
+    // （用户在查库与写入之间被停用/软删）会白白清空爆破计数。
+    await this.authSecurity.clearLoginFailures(failKey);
+    await this.authSecurity.clearAccountFailures(accountFailKey);
 
     // 单会话策略：登录前清掉该用户旧的 CSRF key，避免每次登录遗留
     // 7 天的无效 key（只影响缓存，不影响当前会话）。

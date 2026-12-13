@@ -183,17 +183,17 @@ export async function findExistingMenuId(
   menu: SeedMenuInput,
 ): Promise<bigint | null> {
   const candidates: Prisma.SysMenuWhereInput[] = [];
-  // 按 path/permission 定位时必须限定未删除：否则会命中管理员已软删的
-  // 菜单行并把它「复活」成种子菜单，而真正的种子行永远不会被创建。
+  // 所有候选都必须限定未删除：否则会命中管理员已软删的菜单行，update 时
+  // 写入 deletedAt: null 把它「复活」成种子菜单，而真正的种子行永远不会被创建。
+  // seed 使用裸 PrismaClient（见 seed.ts 顶部说明），没有软删除扩展自动注入条件。
   // 第三个候选按种子 ID 匹配，仅用于显式 ID 的菜单/按钮；自动分配的
   // 按钮 ID 可能撞上旧库自定义菜单，matchSeedId=false 时不做主键回退。
-  // 注意：软删除扩展会给 findFirst 自动注入 deletedAt: null。
   if (menu.path) candidates.push({ path: menu.path, deletedAt: null });
   if (menu.permission) {
     candidates.push({ permission: menu.permission, deletedAt: null });
   }
   if (menu.matchSeedId) {
-    candidates.push({ menuId: BigInt(menu.seedId) });
+    candidates.push({ menuId: BigInt(menu.seedId), deletedAt: null });
   }
 
   for (const where of candidates) {

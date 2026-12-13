@@ -106,7 +106,11 @@ export class LogRetentionService {
     private readonly redis: RedisService,
   ) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  // 容器默认 UTC：不指定时区时 03:00 实际落在北京时间 11:00。
+  // 产品按东八区运营，允许用 LOG_RETENTION_TIMEZONE 覆盖。
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, {
+    timeZone: process.env.LOG_RETENTION_TIMEZONE?.trim() || "Asia/Shanghai",
+  })
   async handleCron(): Promise<void> {
     // 空字符串（compose 里的空默认值）视为未配置，使用默认保留天数
     const raw = process.env.LOG_RETENTION_DAYS?.trim();

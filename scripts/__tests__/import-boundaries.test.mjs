@@ -142,6 +142,27 @@ test("拦截前端 import 后端包", () => {
   );
 });
 
+test("拦截 packages 反向依赖 apps", () => {
+  assert.equal(
+    classify(
+      "/repo/packages/system-core/src/a.ts",
+      "admin-api",
+      "/repo/packages/system-core",
+      "@uniplate/system-core",
+    ),
+    "forbidden-direction",
+  );
+  assert.equal(
+    classify(
+      "/repo/packages/server-core/src/a.ts",
+      "admin-web/config",
+      "/repo/packages/server-core",
+      "@uniplate/server-core",
+    ),
+    "forbidden-direction",
+  );
+});
+
 test("拦截 @packages 死别名", () => {
   assert.equal(
     classify(

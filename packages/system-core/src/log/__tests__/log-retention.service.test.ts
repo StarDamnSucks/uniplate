@@ -458,3 +458,14 @@ describe("LogRetentionService 归档", () => {
     });
   });
 });
+
+describe("LogRetentionService 定时任务", () => {
+  it("应显式指定时区，避免容器 UTC 下 03:00 偏移", () => {
+    // @nestjs/schedule 以该字符串作为 cron 配置的 metadata key
+    const options = Reflect.getMetadata(
+      "SCHEDULE_CRON_OPTIONS",
+      LogRetentionService.prototype.handleCron,
+    );
+    expect(options).toMatchObject({ timeZone: "Asia/Shanghai" });
+  });
+});

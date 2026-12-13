@@ -817,7 +817,8 @@ export class SysUserService {
     await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     const result = await this.prisma.sysUser.updateMany({
-      where: { userId: { in: bigintIds } },
+      // 与上面的授权检查共用同一谓词：并发删除或移出数据范围时不会越权更新
+      where,
       data: {
         status: dto.status,
         ...(dto.status === 0
@@ -825,6 +826,11 @@ export class SysUserService {
           : {}),
       },
     });
+    // 检查与写入之间存在并发窗口：命中行数不足说明目标已变化，
+    // 不能按「成功」返回，否则前端会显示已更新但实际未生效。
+    if (result.count !== uniqueIds.length) {
+      throw new NotFoundException("部分用户不存在或无权操作");
+    }
 
     await this.rbacCache.invalidateFor({
       entity: "user",

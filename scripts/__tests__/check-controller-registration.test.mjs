@@ -29,11 +29,17 @@ test("不会把后续 DTO 当成控制器", () => {
   assert.deepEqual([...extractControllerClasses(source)], ["HiddenController"]);
 });
 
-test("未注册与悬空控制器都要报", () => {
+test("未注册、悬空与重复注册控制器都要报", () => {
   const issues = findRegistrationIssues(
     new Set(["A", "B"]),
-    new Set(["A", "CController"]),
+    ["A", "CController", "A"],
   );
   assert.deepEqual(issues.missing, ["B"]);
   assert.deepEqual(issues.dangling, ["CController"]);
+  assert.deepEqual(issues.duplicates, ["A"]);
+});
+
+test("悬空判定不依赖 Controller 后缀", () => {
+  const issues = findRegistrationIssues(new Set(["A"]), ["A", "Renamed"]);
+  assert.deepEqual(issues.dangling, ["Renamed"]);
 });

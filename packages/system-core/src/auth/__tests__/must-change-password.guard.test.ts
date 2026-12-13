@@ -46,4 +46,12 @@ describe("MustChangePasswordGuard", () => {
     ).toBe(true);
     expect(guard.canActivate(createContext("/auth/logout///", true))).toBe(true);
   });
+
+  it("白名单路径大小写不敏感（Express 默认路由不区分大小写）", () => {
+    expect(guard.canActivate(createContext("/Auth/Me", true))).toBe(true);
+    expect(guard.canActivate(createContext("/AUTH/LOGOUT/", true))).toBe(true);
+    expect(() =>
+      guard.canActivate(createContext("/Sys-Users", true)),
+    ).toThrow(ForbiddenException);
+  });
 });

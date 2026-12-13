@@ -22,6 +22,24 @@ describe("createPinoHttpOptions", () => {
     );
   });
 
+  it("脱敏 CSRF 请求头", () => {
+    expect(createPinoHttpOptions("production").redact).toEqual(
+      expect.arrayContaining(["req.headers['x-csrf-token']"]),
+    );
+  });
+
+  it("不记录健康检查与指标请求", () => {
+    const options = createPinoHttpOptions("production");
+    const ignore = (
+      options.autoLogging as { ignore?: (req: { url?: string }) => boolean }
+    ).ignore;
+
+    expect(ignore?.({ url: "/health" })).toBe(true);
+    expect(ignore?.({ url: "/health?verbose=1" })).toBe(true);
+    expect(ignore?.({ url: "/metrics" })).toBe(true);
+    expect(ignore?.({ url: "/sys-users" })).toBe(false);
+  });
+
   it("复用客户端传入的 X-Request-Id", () => {
     const options = createPinoHttpOptions("production");
     const req = {

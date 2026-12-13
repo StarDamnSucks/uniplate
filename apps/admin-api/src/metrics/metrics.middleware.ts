@@ -27,15 +27,23 @@ export class MetricsMiddleware implements NestMiddleware {
     }
 
     const start = process.hrtime.bigint();
-    res.on("finish", () => {
+    let observed = false;
+    const observe = (status: number) => {
+      // finish 与 close 可能先后触发（Node 16+ 正常结束也会发 close），只记一次
+      if (observed) return;
+      observed = true;
       const duration = Number(process.hrtime.bigint() - start) / 1_000_000_000;
       // 未匹配路由（404/守卫拒绝）统一归一化，绝不使用原始 req.path：
       // 匿名客户端可用 /x/<随机数> 持续制造新标签，导致 registry 无限增长。
       const route = req.route?.path
         ? `${req.baseUrl ?? ""}${req.route.path}`
         : "unmatched";
-      this.metrics.observe(req.method, route, res.statusCode, duration);
-    });
+      this.metrics.observe(req.method, route, status, duration);
+    };
+    res.on("finish", () => observe(res.statusCode));
+    // 客户端提前断开时不会触发 finish：按 nginx 约定记为 499，
+    // 否则被中断的请求既不计入 QPS 也不计入耗时，指标会系统性偏低。
+    res.on("close", () => observe(499));
 
     next();
   }

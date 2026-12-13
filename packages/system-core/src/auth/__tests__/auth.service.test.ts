@@ -237,6 +237,23 @@ describe("AuthService", () => {
       );
     });
 
+    it("会话创建失败时不应清除失败计数", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+      mockAuthToken.storeRefreshToken.mockResolvedValue({ success: false });
+
+      await expect(authService.login("admin", "admin123")).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(mockAuthSecurity.clearLoginFailures).not.toHaveBeenCalled();
+      expect(mockAuthSecurity.clearAccountFailures).not.toHaveBeenCalled();
+    });
+
     it("登录成功后应存储 Refresh Token", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
       mockBcrypt.compare.mockResolvedValue(true);

@@ -16,21 +16,27 @@ import { walk } from "./repo.mjs";
 export const RULES = [
   {
     from: "packages/server-core",
-    forbid: ["@uniplate/system-core", "@uniplate/database"],
+    forbid: ["@uniplate/system-core", "@uniplate/database", "admin-api", "admin-web"],
     code: "forbidden-direction",
-    reason: "平台层不得依赖业务层/契约包",
+    reason: "平台层不得依赖业务层/契约包/应用层",
   },
   {
     from: "packages/database",
-    forbid: ["@uniplate/server-core", "@uniplate/system-core"],
+    forbid: ["@uniplate/server-core", "@uniplate/system-core", "admin-api", "admin-web"],
     code: "forbidden-direction",
-    reason: "契约包不得依赖运行时包",
+    reason: "契约包不得依赖运行时包/应用层",
   },
   {
     from: "packages/contracts",
-    forbid: ["@uniplate/*"],
+    forbid: ["@uniplate/*", "admin-api", "admin-web"],
     code: "forbidden-direction",
-    reason: "共享契约包不得依赖运行时包",
+    reason: "共享契约包不得依赖运行时包/应用层",
+  },
+  {
+    from: "packages/system-core",
+    forbid: ["admin-api", "admin-web"],
+    code: "forbidden-direction",
+    reason: "业务层不得依赖应用层",
   },
   {
     from: "apps/admin-web",

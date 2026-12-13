@@ -161,6 +161,36 @@ describe("DevSkipThrottlerGuard", () => {
       );
     });
 
+    it("Redis 故障时降级日志应按窗口节流，避免每请求一条", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockRejectedValue(new Error("redis down")),
+      };
+      const faultGuard = new DevSkipThrottlerGuard(
+        { throttlers: [{ ttl: 60000, limit: 100 }] } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await faultGuard.onModuleInit();
+      const errorSpy = vi
+        .spyOn(faultGuard["logger"], "error")
+        .mockImplementation(() => {});
+
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({ ip: "10.0.0.2", headers: {} }),
+          getResponse: () => ({ setHeader: vi.fn() }),
+        }),
+        getHandler: () => function login() {},
+        getClass: () => class AuthController {},
+      } as any;
+
+      await faultGuard.canActivate(context);
+      await faultGuard.canActivate(context);
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+    });
+
     it("Redis 故障时不同客户端 IP 应各自独立计数", async () => {
       vi.stubEnv("THROTTLE_ENABLED", "true");
       const storage = {

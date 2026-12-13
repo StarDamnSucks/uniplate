@@ -154,6 +154,10 @@ services:
       context: .
       dockerfile: docker/Dockerfile.api
     restart: unless-stopped
+    # 作为 PID 1 转发信号：Nest 的 shutdown hooks 依赖 SIGTERM 才能执行
+    init: true
+    # 默认 10s 后 SIGKILL，可能丢掉仍在写入的操作日志；留出优雅关闭时间
+    stop_grace_period: 20s
     environment:
       NODE_ENV: production
       DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}

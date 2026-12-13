@@ -1,8 +1,10 @@
 node_modules/
 dist/
 .turbo/
+# 环境变量文件一律忽略（含 .env.local / .env.production 等变体），仅保留示例
 .env
-.env.prod
+.env.*
+!.env.example
 !.env.prod.example
 coverage/
 test-results/

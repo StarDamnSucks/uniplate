@@ -67,15 +67,23 @@ export function extractControllerClasses(
  * 计算未注册/悬空控制器
  *
  * @param {Set<string>} found - 源码里的控制器类名
- * @param {Set<string>} registered - `controllers.module.ts` 里注册的类名
- * @returns {{ missing: string[], dangling: string[] }}
+ * @param {Iterable<string>} registered - `controllers.module.ts` 里注册的类名（保留重复）
+ * @returns {{ missing: string[], dangling: string[], duplicates: string[] }}
  */
 export function findRegistrationIssues(found, registered) {
+  const list = [...registered];
+  const registeredSet = new Set(list);
+  const seen = new Set();
+  const duplicates = [];
+  for (const name of list) {
+    if (seen.has(name) && !duplicates.includes(name)) duplicates.push(name);
+    seen.add(name);
+  }
   return {
-    missing: [...found].filter((name) => !registered.has(name)),
-    dangling: [...registered].filter(
-      (name) => name.endsWith("Controller") && !found.has(name),
-    ),
+    missing: [...found].filter((name) => !registeredSet.has(name)),
+    // 注册数组里只应出现真实的 @Controller 类；不按后缀猜，改名后的残留也要报
+    dangling: [...registeredSet].filter((name) => !found.has(name)),
+    duplicates,
   };
 }
 
@@ -111,14 +119,18 @@ function run() {
     console.error("✖ controllers.module.ts 未找到 controllers 数组");
     return 1;
   }
-  const registered = new Set(
-    [...block[1].matchAll(/\b([A-Z]\w+)\b/g)].map((match) => match[1]),
+  const registered = [...block[1].matchAll(/\b([A-Z]\w+)\b/g)].map(
+    (match) => match[1],
   );
-  const { missing, dangling } = findRegistrationIssues(found, registered);
+  const { missing, dangling, duplicates } = findRegistrationIssues(
+    found,
+    registered,
+  );
 
-  if (missing.length || dangling.length) {
+  if (missing.length || dangling.length || duplicates.length) {
     if (missing.length) console.error("未注册 controller：", missing);
     if (dangling.length) console.error("悬空 controller：", dangling);
+    if (duplicates.length) console.error("重复注册 controller：", duplicates);
     return 1;
   }
   console.log(`✔ 控制器注册一致（${found.size} 个）`);

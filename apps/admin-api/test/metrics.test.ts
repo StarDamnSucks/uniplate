@@ -66,6 +66,38 @@ describe("MetricsService", () => {
       expect.any(Number),
     );
   });
+
+  it("客户端提前断开时记为 499，避免请求凭空消失", () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const service = new MetricsService();
+    const observe = vi.spyOn(service, "observe");
+    const middleware = new MetricsMiddleware(service);
+    let onClose: (() => void) | undefined;
+
+    middleware.use(
+      {
+        method: "POST",
+        path: "/sys-users",
+        baseUrl: "",
+        route: { path: "/sys-users" },
+      } as never,
+      {
+        statusCode: 200,
+        on: (event: string, callback: () => void) => {
+          if (event === "close") onClose = callback;
+        },
+      } as never,
+      () => undefined,
+    );
+    onClose?.();
+
+    expect(observe).toHaveBeenCalledWith(
+      "POST",
+      "/sys-users",
+      499,
+      expect.any(Number),
+    );
+  });
 });
 
 describe("MetricsController", () => {

@@ -24,12 +24,12 @@ const ALLOWED_PATHS = new Set([
  * 归一化请求路径
  *
  * Express 默认不是大小写敏感的，且 `/auth/me/` 与 `/auth/me` 会命中同一个
- * handler。白名单是精确匹配，必须先把尾斜杠去掉，否则用户带一个尾斜杠
- * 就会被 403「请先修改初始密码」，且看不出原因。
+ * handler。白名单是精确匹配，必须先去尾斜杠并统一小写，否则 `/Auth/Me`
+ * 或带尾斜杠的请求会被 403「请先修改初始密码」，且看不出原因。
  */
 function normalizePath(path: string): string {
   const trimmed = path.replace(/\/+$/, "");
-  return trimmed.length > 0 ? trimmed : "/";
+  return trimmed.length > 0 ? trimmed.toLowerCase() : "/";
 }
 
 @Injectable()
