@@ -1,0 +1,250 @@
+import {
+  Injectable,
+  OnModuleInit,
+  OnModuleDestroy,
+  Logger,
+} from "@nestjs/common";
+import Redis from "ioredis";
+
+/**
+ * INCR + 首次设置过期的原子脚本
+ *
+ * 只有计数从 0 变 1 时设置 EXPIRE，避免每次递增都重置 TTL。
+ */
+const INCR_WITH_TTL_LUA = `local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count`;
+
+/** execBatch 支持的单条命令 */
+export type RedisBatchCommand =
+  | { op: "incr"; key: string; ttl?: number }
+  | { op: "del"; key: string };
+
+/**
+ * Redis 服务
+ *
+ * 封装 ioredis 基础操作，提供统一的 Redis 访问接口。
+ * 支持字符串、集合、哈希等数据结构操作。
+ *
+ * 重连策略：指数退避 + 随机抖动，避免多实例同时重连导致 Redis 雪崩
+ * - 基础延迟：500ms，每次翻倍，最大 2s
+ * - 随机抖动：±50%，防止惊群效应
+ * - 超过 50 次后仍以 2s 间隔持续重试（不放弃，避免 Redis 恢复后永久断连）
+ *
+ * 说明：保留离线队列（enableOfflineQueue 默认 true），否则应用启动瞬间
+ * 尚未 connected 时，限流/缓存命令会直接抛 "Stream isn't writeable"。
+ * 通过 maxRetriesPerRequest=1 + 较短的重连上限，让故障时命令在秒级失败，
+ * 而不是默认配置下的数十秒挂起。
+ */
+@Injectable()
+export class RedisService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RedisService.name);
+  private client!: Redis; // 首次 getClient()/onModuleInit 时惰性初始化
+  private reconnectCount = 0;
+  private static readonly MAX_RECONNECT_ATTEMPTS = 50;
+  private static readonly BASE_DELAY_MS = 500;
+  private static readonly MAX_DELAY_MS = 2_000;
+
+  onModuleInit() {
+    // 提前建立连接；若 ThrottlerModule 已通过 getClient() 触发惰性创建，则复用同一实例
+    this.ensureClient();
+  }
+
+  /**
+   * 惰性创建客户端
+   *
+   * ThrottlerModule.forRootAsync 的工厂会在 onModuleInit 之前调用 getClient()，
+   * 因此不能把初始化放在生命周期钩子里，否则限流存储会拿到 undefined
+   * 并悄悄新建一个指向 localhost 的默认连接。
+   */
+  private ensureClient(): Redis {
+    if (!this.client) {
+      this.client = this.createClient();
+    }
+    return this.client;
+  }
+
+  private createClient(): Redis {
+    const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+    const client = new Redis(redisUrl, {
+      retryStrategy: (times: number) => {
+        this.reconnectCount = times;
+        if (times > RedisService.MAX_RECONNECT_ATTEMPTS) {
+          // 不再放弃重连，否则 Redis 恢复后应用会永久失去缓存能力
+          if (times % 10 === 0) {
+            this.logger.error(
+              `Redis 重连失败已达 ${times} 次，继续以 2s 间隔重试`,
+            );
+          }
+          return RedisService.MAX_DELAY_MS;
+        }
+        // 指数退避：500ms, 1s, 2s, 4s, ... 最大 2s
+        const delay = Math.min(
+          RedisService.BASE_DELAY_MS * Math.pow(2, times - 1),
+          RedisService.MAX_DELAY_MS,
+        );
+        // 添加 ±50% 随机抖动，防止多实例同时重连
+        const jitter = delay * (0.5 + Math.random());
+        this.logger.warn(
+          `Redis 重连第 ${times} 次，${Math.round(jitter)}ms 后重试`,
+        );
+        return Math.round(jitter);
+      },
+      maxRetriesPerRequest: 1, // 单次请求最多重试 1 次，故障时快速失败
+      connectTimeout: 2_000,
+    });
+
+    client.on("connect", () => {
+      if (this.reconnectCount > 0) {
+        this.logger.log(`Redis 重连成功（第 ${this.reconnectCount} 次后）`);
+      } else {
+        this.logger.log("Redis 连接成功");
+      }
+      this.reconnectCount = 0;
+    });
+
+    client.on("error", (err) => {
+      // 仅在非重连期间记录错误，避免日志刷屏
+      if (this.reconnectCount === 0) {
+        this.logger.error("Redis 连接错误", err.message);
+      }
+    });
+
+    return client;
+  }
+
+  async onModuleDestroy() {
+    try {
+      await this.client?.quit();
+    } catch {
+      // 连接已断开/正在重连时 quit 可能抛错，关闭流程不应因此失败
+      this.client?.disconnect();
+    }
+  }
+
+  /** 获取原始 Redis 客户端（用于 throttler 集成和 Lua 脚本） */
+  getClient(): Redis {
+    return this.ensureClient();
+  }
+
+  // ─── 基础操作 ───
+
+  /** 设置值（支持 TTL） */
+  async set(key: string, value: string, ttl?: number): Promise<void> {
+    if (ttl) {
+      await this.ensureClient().set(key, value, "EX", ttl);
+    } else {
+      await this.ensureClient().set(key, value);
+    }
+  }
+
+  /** 获取值 */
+  async get(key: string): Promise<string | null> {
+    return this.ensureClient().get(key);
+  }
+
+  /** 删除 */
+  async del(key: string): Promise<void> {
+    await this.ensureClient().del(key);
+  }
+
+  /** 判断存在 */
+  async exists(key: string): Promise<boolean> {
+    const result = await this.ensureClient().exists(key);
+    return result === 1;
+  }
+
+  /** 设置过期时间 */
+  async expire(key: string, seconds: number): Promise<void> {
+    await this.ensureClient().expire(key, seconds);
+  }
+
+  /** 获取剩余 TTL（秒） */
+  async ttl(key: string): Promise<number> {
+    return this.ensureClient().ttl(key);
+  }
+
+  // ─── 原子操作 ───
+
+  /**
+   * 原子自增（用于限流计数）
+   *
+   * 使用 INCR + EXPIRE NX 组合避免竞态条件：
+   * EXPIRE NX 仅在 key 没有 TTL 时设置，确保不会覆盖已有的过期时间
+   */
+  async incr(key: string, ttl?: number): Promise<number> {
+    // H7: 使用 Lua 脚本保证 INCR + EXPIRE 的原子性，避免竞态条件
+    if (ttl) {
+      const result = (await this.ensureClient().eval(
+        INCR_WITH_TTL_LUA,
+        1,
+        key,
+        String(ttl),
+      )) as number;
+      return result;
+    }
+    return this.ensureClient().incr(key);
+  }
+
+  /**
+   * 批量执行 INCR/DEL（单次 pipeline 往返）
+   *
+   * 用于「按用户批量失效权限缓存」这类 N 用户 × 3 条命令的场景：
+   * 逐条 await 需要 4N 次往返，5000 个用户会长时间阻塞请求。
+   *
+   * @param commands - 待执行命令列表；空数组直接返回
+   * @throws 首个失败的 Redis 命令错误（调用方自行降级）
+   */
+  async execBatch(commands: RedisBatchCommand[]): Promise<void> {
+    if (commands.length === 0) return;
+
+    const pipeline = this.ensureClient().pipeline();
+    for (const command of commands) {
+      if (command.op === "incr") {
+        if (command.ttl) {
+          pipeline.eval(
+            INCR_WITH_TTL_LUA,
+            1,
+            command.key,
+            String(command.ttl),
+          );
+        } else {
+          pipeline.incr(command.key);
+        }
+      } else {
+        pipeline.del(command.key);
+      }
+    }
+
+    // ioredis pipeline.exec() 返回 [[err, result], ...]，错误不抛出
+    const results = await pipeline.exec();
+    const failure = results?.find(([error]) => error);
+    if (failure?.[0]) throw failure[0];
+  }
+
+  // ─── Set 操作 ───
+
+  /** 添加集合成员 */
+  async setAdd(key: string, ...members: string[]): Promise<void> {
+    await this.ensureClient().sadd(key, ...members);
+  }
+
+  /** 获取集合所有成员 */
+  async setMembers(key: string): Promise<string[]> {
+    return this.ensureClient().smembers(key);
+  }
+
+  // ─── Hash 操作 ───
+
+  /** 设置 Hash 字段 */
+  async hashSet(key: string, field: string, value: string): Promise<void> {
+    await this.ensureClient().hset(key, field, value);
+  }
+
+  /** 获取 Hash 字段 */
+  async hashGet(key: string, field: string): Promise<string | null> {
+    return this.ensureClient().hget(key, field);
+  }
+}

@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 门禁脚本单测
+        run: pnpm test:scripts
+
+      - name: 数据库 seed 单测
+        run: pnpm -F @uniplate/database test
+
+      - name: 包边界与结构检查
+        run: pnpm check:structure
+
+      - name: 迁移安全门禁
+        run: pnpm check:migrations
+
+      - name: Lint 与类型检查
+        run: pnpm lint
+
+      - name: 测试类型检查
+        run: pnpm check:test-types
+
+      - name: 构建
+        run: pnpm build
+
+      - name: API 覆盖率
+        run: pnpm test:api:cov
+
+      - name: 前端覆盖率
+        run: pnpm test:web:cov
+
+      - name: 覆盖率门禁
+        run: pnpm check:coverage
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://user:password@localhost:5432/uniplate_e2e?schema=public
+      E2E_REDIS_URL: redis://localhost:6379/1
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装 Playwright 浏览器
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: E2E 冒烟
+        run: pnpm test:e2e:smoke

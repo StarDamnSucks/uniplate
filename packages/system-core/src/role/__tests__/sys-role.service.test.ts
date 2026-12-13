@@ -1,0 +1,856 @@
+/**
+ * @file 角色管理服务单元测试
+ *
+ * 测试 SysRoleService 的业务逻辑：
+ * - 查询未删除的角色列表
+ * - 创建角色（默认值处理）
+ * - 逻辑删除角色
+ */
+
+import type { CurrentUser } from "@uniplate/server-core";
+import { SysRoleService } from "../sys-role.service";
+
+/** 超管操作者 */
+const adminUser: CurrentUser = {
+  id: "1",
+  username: "admin",
+  nickname: "Admin",
+  userType: "admin",
+  isAdmin: true,
+  roleIds: ["1"],
+  deptId: "1",
+  status: 1,
+};
+
+/** 非超管操作者（拥有 system:role:edit） */
+const normalUser: CurrentUser = {
+  ...adminUser,
+  id: "2",
+  username: "operator",
+  isAdmin: false,
+  roleIds: ["2"],
+};
+
+// 模拟 PrismaService
+const mockPrisma = {
+  sysRole: {
+    findMany: vi.fn(),
+    count: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+  },
+  sysRoleMenu: {
+    findMany: vi.fn(),
+    deleteMany: vi.fn(),
+    createMany: vi.fn(),
+  },
+  sysUserRole: {
+    count: vi.fn(),
+    findMany: vi.fn(),
+  },
+  sysRoleDept: {
+    findMany: vi.fn(),
+    deleteMany: vi.fn(),
+    createMany: vi.fn(),
+  },
+  sysDept: {
+    count: vi.fn(),
+    findMany: vi.fn(),
+  },
+  sysMenu: {
+    count: vi.fn(),
+  },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(),
+};
+
+const mockCacheHelper = {
+  invalidateFor: vi.fn(),
+  clearUserPermissionCache: vi.fn(),
+  clearUserPermissionCaches: vi.fn(),
+  clearAllPermissionCache: vi.fn(),
+};
+
+describe("SysRoleService", () => {
+  let service: SysRoleService;
+
+  beforeEach(() => {
+    service = new SysRoleService(mockPrisma as any, mockCacheHelper as any);
+    vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation(async (fn: any) =>
+      fn(mockPrisma),
+    );
+    mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+  });
+
+  describe("角色部门数据权限", () => {
+    it("创建角色时可在同一事务内写入部门", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2), status: 1 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: BigInt(1) });
+
+      await service.create(
+        {
+          roleName: "自定义角色",
+          roleKey: "custom_role",
+          dataScope: 2,
+          deptIds: ["2", "2"],
+        },
+        adminUser,
+      );
+
+      expect(mockPrisma.sysRoleDept.deleteMany).toHaveBeenCalledWith({
+        where: { roleId: BigInt(1) },
+      });
+      expect(mockPrisma.sysRoleDept.createMany).toHaveBeenCalledWith({
+        data: [{ roleId: BigInt(1), deptId: BigInt(2) }],
+      });
+    });
+
+    it("非自定义数据权限不允许携带部门", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          {
+            roleName: "全部数据角色",
+            roleKey: "all_role",
+            dataScope: 1,
+            deptIds: ["2"],
+          },
+          adminUser,
+        ),
+      ).rejects.toThrow("仅自定义数据权限可分配部门");
+      expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+    });
+
+    it("getRoleDepts 应返回字符串 ID", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2) },
+        { deptId: BigInt(3) },
+      ]);
+
+      const result = await service.getRoleDepts(BigInt(1));
+
+      expect(result).toEqual(["2", "3"]);
+    });
+
+    it("assignDepts 应去重、校验并替换关联", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        dataScope: 2,
+      });
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2), status: 1 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
+      const tx = {
+        sysRoleDept: {
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+          findMany: mockPrisma.sysRoleDept.findMany,
+        },
+        sysDept: { findMany: mockPrisma.sysDept.findMany },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      await service.assignDepts(BigInt(1), ["2", "2"], adminUser);
+
+      expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
+        where: { deptId: { in: [BigInt(2)] } },
+        select: { deptId: true, status: true },
+      });
+      expect(tx.sysRoleDept.createMany).toHaveBeenCalledWith({
+        data: [{ roleId: BigInt(1), deptId: BigInt(2) }],
+      });
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "role",
+        id: BigInt(1),
+        fields: ["depts"],
+      });
+    });
+
+    it("部门不存在时应拒绝分配", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        dataScope: 2,
+      });
+      mockPrisma.sysDept.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.assignDepts(BigInt(1), ["999"], adminUser),
+      ).rejects.toThrow("部分部门不存在或已停用");
+    });
+
+    it("非自定义数据权限角色不允许分配非空部门", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        dataScope: 3,
+      });
+
+      await expect(
+        service.assignDepts(BigInt(1), ["2"], adminUser),
+      ).rejects.toThrow("仅自定义数据权限可分配部门");
+    });
+
+    it("非自定义数据权限角色允许清空部门", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        dataScope: 3,
+      });
+      const tx = {
+        sysRoleDept: { deleteMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+      await service.assignDepts(BigInt(1), [], adminUser);
+
+      expect(tx.sysRoleDept.deleteMany).toHaveBeenCalledWith({
+        where: { roleId: BigInt(1) },
+      });
+    });
+  });
+
+  describe("list", () => {
+    it("listOptions 应仅返回启用角色选项", async () => {
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(1), roleName: "管理员", roleKey: "admin" },
+      ]);
+
+      const result = await service.listOptions();
+
+      expect(result).toHaveLength(1);
+      expect(mockPrisma.sysRole.findMany).toHaveBeenCalledWith({
+        where: { status: 1 },
+        select: { roleId: true, roleName: true, roleKey: true },
+        orderBy: [{ roleSort: "asc" }, { roleId: "asc" }],
+      });
+    });
+
+    it("应使用 roleId 作为稳定排序", async () => {
+      mockPrisma.sysRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysRole.count.mockResolvedValue(0);
+
+      await service.list({});
+
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      expect(callArgs.orderBy).toEqual([
+        { roleSort: "asc" },
+        { roleId: "asc" },
+      ]);
+    });
+
+    it("list 查询必须排除生成列 roleKeySearch", async () => {
+      mockPrisma.sysRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysRole.count.mockResolvedValue(0);
+
+      await service.list({ pageNum: 1, pageSize: 10 });
+
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      expect(callArgs.select).toBeDefined();
+      expect(callArgs.select.roleKeySearch).toBeUndefined();
+      expect(callArgs.select.roleId).toBe(true);
+      expect(callArgs.select.roleKey).toBe(true);
+    });
+
+    it("应返回角色列表（支持分页）", async () => {
+      mockPrisma.sysRole.findMany.mockResolvedValue([{ roleId: 1 }]);
+      mockPrisma.sysRole.count.mockResolvedValue(1);
+      const result = await service.list({});
+      expect(result.rows).toHaveLength(1);
+      expect(result.total).toBe(1);
+    });
+  });
+
+  describe("create", () => {
+    it("应使用提供的数据创建角色", async () => {
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: 1 });
+      await service.create(
+        {
+          roleName: "Admin",
+          roleKey: "admin",
+          roleSort: 1,
+          status: 1,
+        },
+        adminUser,
+      );
+      expect(mockPrisma.sysRole.create).toHaveBeenCalled();
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      expect(callArgs.data.isSystem).toBeUndefined();
+      expect(callArgs.select.roleKeySearch).toBeUndefined();
+      expect(callArgs.select.roleId).toBe(true);
+    });
+
+    it("创建停用角色时应保留 status=0", async () => {
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: 2 });
+      await service.create(
+        {
+          roleName: "Disabled",
+          roleKey: "disabled",
+          status: 0,
+        },
+        adminUser,
+      );
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      expect(callArgs.data.status).toBe(0);
+    });
+
+    it("可选字段应使用默认值", async () => {
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: 1 });
+      await service.create({ roleName: "Test", roleKey: "test" }, adminUser);
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      expect(callArgs.data.roleSort).toBe(0);
+      expect(callArgs.data.dataScope).toBe(5);
+      expect(callArgs.data.status).toBe(1);
+    });
+
+    it("非超管无 role:grant 不能创建全部数据权限角色", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(
+        service.create(
+          { roleName: "全部数据", roleKey: "all_data", dataScope: 1 },
+          normalUser,
+        ),
+      ).rejects.toThrow("system:role:grant");
+      expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管无 role:grant 不能创建空部门的自定义数据权限角色", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(
+        service.create(
+          { roleName: "自定义", roleKey: "custom_empty", dataScope: 2 },
+          normalUser,
+        ),
+      ).rejects.toThrow("system:role:grant");
+      expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("remove", () => {
+    it("应逻辑删除角色", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.count.mockResolvedValue(0);
+      const mockTx = {
+        sysRoleMenu: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysRoleDept: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysRole: { update: vi.fn().mockResolvedValue({}) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+      await service.remove(BigInt(1), adminUser);
+      expect(mockTx.sysRoleMenu.deleteMany).toHaveBeenCalled();
+      expect(mockTx.sysRole.update).toHaveBeenCalledWith({
+        where: { roleId: BigInt(1) },
+        data: { deletedAt: expect.any(Date) },
+      });
+    });
+
+    it("有用户关联时应拒绝删除", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.count.mockResolvedValue(5);
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "有 5 个用户关联此角色",
+      );
+    });
+
+    it("系统内置角色应拒绝删除", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "admin",
+        isSystem: true,
+      });
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "系统内置角色不允许删除",
+      );
+    });
+
+    it("角色不存在时应抛出 NotFoundException", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue(null);
+      await expect(service.remove(BigInt(999), adminUser)).rejects.toThrow(
+        /角色.*不存在/,
+      );
+    });
+  });
+
+  describe("update", () => {
+    it("应更新角色字段", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({
+        roleId: BigInt(1),
+        roleName: "新名称",
+      });
+      const result = await service.update(
+        BigInt(1),
+        { roleName: "新名称" },
+        adminUser,
+      );
+      expect(mockPrisma.sysRole.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { roleId: BigInt(1) },
+          data: { roleName: "新名称" },
+        }),
+      );
+      expect(result.roleName).toBe("新名称");
+    });
+
+    it("应只更新提供的字段", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
+      await service.update(BigInt(1), { roleSort: 5 }, adminUser);
+      const callArgs = mockPrisma.sysRole.update.mock.calls[0][0];
+      expect(callArgs.data).toEqual({ roleSort: 5 });
+      expect(callArgs.data.roleName).toBeUndefined();
+      expect(callArgs.select.roleKeySearch).toBeUndefined();
+      expect(callArgs.select.roleId).toBe(true);
+    });
+
+    it("dataScope 变更时应清除关联用户缓存", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
+      await service.update(BigInt(1), { dataScope: 3 }, adminUser);
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "role",
+        id: BigInt(1),
+        fields: ["dataScope"],
+      });
+    });
+
+    it("dataScope 移出自定义范围时应清理旧部门关联", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
+
+      await service.update(BigInt(1), { dataScope: 3 }, adminUser);
+
+      expect(mockPrisma.sysRoleDept.deleteMany).toHaveBeenCalledWith({
+        where: { roleId: BigInt(1) },
+      });
+    });
+
+    it("status 变更时应清除关联用户缓存", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "test",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(2) });
+      await service.update(BigInt(2), { status: 0 }, adminUser);
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "role",
+        id: BigInt(2),
+        fields: ["status"],
+      });
+    });
+
+    it("仅修改 roleKey 大小写时不应误报重复", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "Admin",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
+
+      await service.update(BigInt(1), { roleKey: "admin" }, adminUser);
+
+      expect(mockPrisma.sysRole.findFirst).toHaveBeenCalledWith({
+        where: { roleKey: "admin", roleId: { not: BigInt(1) } },
+        select: { roleId: true },
+      });
+      expect(mockPrisma.sysRole.update).toHaveBeenCalled();
+    });
+
+    it("roleKey 重复时应抛出 ConflictException", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "test",
+        isSystem: false,
+      });
+      const p2002Error = Object.assign(new Error("Unique constraint"), {
+        code: "P2002",
+      });
+      mockPrisma.sysRole.update.mockRejectedValue(p2002Error);
+      await expect(
+        service.update(BigInt(2), { roleKey: "admin" }, adminUser),
+      ).rejects.toThrow("角色标识已存在");
+    });
+
+    it("系统内置角色不允许修改权限标识或停用", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "admin",
+        isSystem: true,
+      });
+      await expect(
+        service.update(BigInt(1), { roleKey: "admin2" }, adminUser),
+      ).rejects.toThrow("系统内置角色不允许修改权限标识");
+      await expect(
+        service.update(BigInt(1), { status: 0 }, adminUser),
+      ).rejects.toThrow("系统内置角色不允许停用");
+    });
+
+    it("非内置角色即使 roleKey 为 admin 也按普通角色处理", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "admin",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(2) });
+
+      await service.update(BigInt(2), { status: 0 }, adminUser);
+
+      expect(mockPrisma.sysRole.update).toHaveBeenCalled();
+    });
+
+    it("非超管不能修改自己所属角色", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "operator",
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+
+      await expect(
+        service.update(BigInt(2), { roleName: "提权" }, normalUser),
+      ).rejects.toThrow("不能修改自己所属角色");
+      expect(mockPrisma.sysRole.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管无 role:grant 不能修改数据权限范围", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "operator",
+        dataScope: 5,
+        isSystem: false,
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(
+        service.update(BigInt(2), { dataScope: 3 }, normalUser),
+      ).rejects.toThrow("system:role:grant");
+      expect(mockPrisma.sysRole.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管拥有 role:grant 时可以修改数据权限范围", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        roleKey: "operator",
+        dataScope: 5,
+        isSystem: false,
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ allowed: 1 }]);
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(2) });
+
+      await service.update(BigInt(2), { dataScope: 3 }, normalUser);
+
+      expect(mockPrisma.sysRole.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { roleId: BigInt(2) },
+          data: { dataScope: 3 },
+        }),
+      );
+    });
+
+    it("非超管不能修改系统内置角色", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(3),
+        roleKey: "system",
+        dataScope: 1,
+        isSystem: true,
+      });
+
+      await expect(
+        service.update(BigInt(3), { roleName: "改名" }, normalUser),
+      ).rejects.toThrow("无权修改系统内置角色");
+    });
+
+    it("超管可以修改自己所属角色", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleKey: "admin",
+        isSystem: false,
+      });
+      mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
+
+      await service.update(BigInt(1), { roleName: "超管" }, adminUser);
+
+      expect(mockPrisma.sysRole.update).toHaveBeenCalled();
+    });
+
+    it("内置角色不允许修改名称与数据权限范围", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        roleName: "管理员",
+        roleKey: "admin",
+        dataScope: 1,
+        isSystem: true,
+      });
+
+      await expect(
+        service.update(BigInt(1), { roleName: "新名称" }, adminUser),
+      ).rejects.toThrow("系统内置角色不允许修改名称");
+      await expect(
+        service.update(BigInt(1), { dataScope: 5 }, adminUser),
+      ).rejects.toThrow("系统内置角色不允许修改数据权限范围");
+    });
+  });
+
+  describe("getRoleMenus", () => {
+    it("应返回角色关联的菜单ID列表", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue([
+        { menuId: BigInt(10) },
+        { menuId: BigInt(20) },
+      ]);
+      const result = await service.getRoleMenus(BigInt(1));
+      expect(result).toEqual(["10", "20"]);
+    });
+
+    it("角色不存在时应抛出 NotFoundException", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue(null);
+      await expect(service.getRoleMenus(BigInt(999))).rejects.toThrow(
+        /角色.*不存在/,
+      );
+    });
+
+    it("无菜单关联时应返回空数组", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue([]);
+      const result = await service.getRoleMenus(BigInt(1));
+      expect(result).toEqual([]);
+    });
+  });
+
+  describe("assignMenus", () => {
+    it("应全量替换角色菜单，并在事务内 FOR SHARE 锁定菜单", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: BigInt(10) },
+        { menu_id: BigInt(20) },
+      ]);
+      const mockTx = {
+        $queryRaw: mockPrisma.$queryRaw,
+        sysRoleMenu: {
+          deleteMany: vi.fn().mockResolvedValue({}),
+          createMany: vi.fn().mockResolvedValue({}),
+        },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      const result = await service.assignMenus(
+        BigInt(1),
+        ["10", "20"],
+        adminUser,
+      );
+      expect(result).toEqual({ success: true });
+      expect(mockTx.sysRoleMenu.deleteMany).toHaveBeenCalledWith({
+        where: { roleId: BigInt(1) },
+      });
+      expect(mockTx.sysRoleMenu.createMany).toHaveBeenCalledWith({
+        data: [
+          { roleId: BigInt(1), menuId: BigInt(10) },
+          { roleId: BigInt(1), menuId: BigInt(20) },
+        ],
+      });
+      const sql = mockPrisma.$queryRaw.mock.calls[0][0] as {
+        strings: string[];
+      };
+      expect(sql.strings.join(" ")).toContain("FOR SHARE");
+      expect(sql.strings.join(" ")).toContain("deleted_at IS NULL");
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "role",
+        id: BigInt(1),
+        fields: ["menus"],
+      });
+    });
+
+    it("空 menuIds 时应只删除旧关联", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      const mockTx = {
+        sysRoleMenu: {
+          deleteMany: vi.fn().mockResolvedValue({}),
+          createMany: vi.fn(),
+        },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      await service.assignMenus(BigInt(1), [], adminUser);
+      expect(mockTx.sysRoleMenu.deleteMany).toHaveBeenCalled();
+      expect(mockTx.sysRoleMenu.createMany).not.toHaveBeenCalled();
+    });
+
+    it("部分菜单不存在时应抛出 BadRequestException", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      // 传了 2 个但只找到 1 个（事务内校验）
+      mockPrisma.$queryRaw.mockResolvedValue([{ menu_id: BigInt(10) }]);
+      await expect(
+        service.assignMenus(BigInt(1), ["10", "999"], adminUser),
+      ).rejects.toThrow("部分菜单不存在");
+    });
+
+    it("角色不存在时应抛出 NotFoundException", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue(null);
+      await expect(
+        service.assignMenus(BigInt(999), ["1"], adminUser),
+      ).rejects.toThrow(/角色.*不存在/);
+    });
+
+    it("非超管不能给自己所属角色分配菜单", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(2) });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+
+      await expect(
+        service.assignMenus(BigInt(2), ["10"], normalUser),
+      ).rejects.toThrow("不能修改自己所属角色");
+      expect(mockPrisma.sysRoleMenu.createMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能修改系统内置角色的菜单", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(3),
+        isSystem: true,
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ menu_id: BigInt(10) }]);
+
+      await expect(
+        service.assignMenus(BigInt(3), ["10"], normalUser),
+      ).rejects.toThrow("无权修改系统内置角色");
+      expect(mockPrisma.sysRoleMenu.createMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能修改成员拥有更高权限的角色菜单", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(4),
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(async (args: any) => {
+        const where = args?.where ?? {};
+        // assertNotOwnRole：操作者未持有目标角色
+        if (where.userId === BigInt(2) && where.roleId === BigInt(4)) return [];
+        // 操作者自身角色
+        if (where.userId === BigInt(2)) return [{ roleId: BigInt(2) }];
+        // 目标角色成员
+        if (where.roleId === BigInt(4)) return [{ userId: BigInt(9) }];
+        // 成员拥有的角色（含操作者未持有的高权角色 5）
+        if (where.userId?.in)
+          return [{ roleId: BigInt(2) }, { roleId: BigInt(5) }];
+        return [];
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ menu_id: BigInt(10) }]);
+
+      await expect(
+        service.assignMenus(BigInt(4), ["10"], normalUser),
+      ).rejects.toThrow("无权操作拥有更高权限成员的角色");
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("assignDepts 授权保护", () => {
+    it("非超管不能给自己所属角色分配部门", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(2) });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+
+      await expect(
+        service.assignDepts(BigInt(2), ["10"], normalUser),
+      ).rejects.toThrow("不能修改自己所属角色");
+    });
+
+    it("非超管不能修改系统内置角色的部门", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(3),
+        isSystem: true,
+        dataScope: 2,
+      });
+
+      await expect(
+        service.assignDepts(BigInt(3), ["10"], normalUser),
+      ).rejects.toThrow("无权修改系统内置角色");
+    });
+
+    it("非超管不能修改成员拥有更高权限的角色部门", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(4),
+        isSystem: false,
+        dataScope: 2,
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(async (args: any) => {
+        const where = args?.where ?? {};
+        if (where.userId === BigInt(2) && where.roleId === BigInt(4)) return [];
+        if (where.userId === BigInt(2)) return [{ roleId: BigInt(2) }];
+        if (where.roleId === BigInt(4)) return [{ userId: BigInt(9) }];
+        if (where.userId?.in)
+          return [{ roleId: BigInt(2) }, { roleId: BigInt(5) }];
+        return [];
+      });
+
+      await expect(
+        service.assignDepts(BigInt(4), ["10"], normalUser),
+      ).rejects.toThrow("无权操作拥有更高权限成员的角色");
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("removeDeptGrants", () => {
+    it("应查询受影响角色（去重）并删除部门授权", async () => {
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([
+        { role: { roleName: "运营" } },
+        { role: { roleName: "审计" } },
+        { role: { roleName: "运营" } },
+      ]);
+      mockPrisma.sysRoleDept.deleteMany.mockResolvedValue({ count: 2 });
+
+      const names = await service.removeDeptGrants(mockPrisma as any, 7n);
+
+      expect(mockPrisma.sysRoleDept.findMany).toHaveBeenCalledWith({
+        where: { deptId: 7n, role: { deletedAt: null } },
+        select: { role: { select: { roleName: true } } },
+      });
+      expect(mockPrisma.sysRoleDept.deleteMany).toHaveBeenCalledWith({
+        where: { deptId: 7n },
+      });
+      expect(names).toEqual(["运营", "审计"]);
+    });
+  });
+});

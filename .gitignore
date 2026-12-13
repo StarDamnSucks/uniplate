@@ -1,0 +1,33 @@
+node_modules/
+dist/
+.turbo/
+.env
+.env.prod
+!.env.prod.example
+coverage/
+test-results/
+playwright-report/
+playwright/.cache/
+.auth/
+.pnpm-store/
+.worktrees/
+# Prisma 编译产物（seed 由 ts-node 执行）
+packages/*/prisma/*.js
+
+# JetBrains IDE 本地配置
+.idea/
+
+# 数据库备份产物
+backups/
+
+# 内部协作材料（不随公开仓库发布）
+AGENTS.md
+.agents/
+.superpowers/
+docs/
+.mnemon/
+.dsh-kanban.json
+skills-lock.json
+
+# JetBrains / 本地 SQL 目录
+sql/
