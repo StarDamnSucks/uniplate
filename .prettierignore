@@ -1,0 +1,16 @@
+# 依赖与构建产物
+node_modules
+dist
+coverage
+.turbo
+.worktrees
+playwright-report
+test-results
+
+# 生成物
+apps/admin-web/src/types/api-schema.d.ts
+api-swagger.json
+pnpm-lock.yaml
+
+# shadcn 生成组件（保持上游格式，避免无意义 diff）
+apps/admin-web/src/components/ui

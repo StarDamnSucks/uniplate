@@ -1,0 +1,4 @@
+/** @file 测试专用 TypeScript 配置，继承自 tsconfig.spec.json */
+{
+  "extends": "../tsconfig.spec.json"
+}

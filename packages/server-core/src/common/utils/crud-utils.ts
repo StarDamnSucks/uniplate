@@ -1,0 +1,152 @@
+/**
+ * @file CRUD 通用工具函数
+ *
+ * 提供 CRUD 操作中通用的 findOrThrow、softRemove 和分页查询模式，
+ * 消除各 Service 中重复的代码片段。
+ *
+ * 采用纯函数+依赖参数模式，不改变现有 DI 结构。
+ */
+
+import { NotFoundException } from "@nestjs/common";
+import {
+  getPaginationArgs,
+  type PaginationQuery,
+  type PaginatedResult,
+} from "./pagination";
+
+/**
+ * 逻辑删除通用函数
+ *
+ * 封装 update({ deletedAt }) 的重复模式，
+ * 消除各 Service 中重复的 update({ deletedAt: new Date() }) 片段。
+ * 注意：存在性校验由调用方通过 findOrThrow 完成。
+ * 使用回调函数兼容 Prisma 严格的模型类型。
+ *
+ * @param updateFn - Prisma model 的 update 调用函数
+ * @param where - 查询条件（{ xxxId: id }）
+ * @param entityName - 实体名称（用于错误消息）
+ * @returns 更新后的实体对象
+ * @throws NotFoundException 实体不存在
+ *
+ * @example
+ * ```typescript
+ * await softRemove(
+ *   (args) => this.prisma.sysDept.update(args),
+ *   { deptId: id },
+ *   "部门",
+ * );
+ * ```
+ */
+export async function softRemove<T>(
+  updateFn: (args: any) => Promise<T>,
+  where: Record<string, unknown>,
+  _entityName: string,
+): Promise<T> {
+  return updateFn({
+    where,
+    data: { deletedAt: new Date() },
+  });
+}
+
+/**
+ * 查找实体，不存在则抛出 NotFoundException
+ *
+ * @param findUniqueFn - Prisma model 的 findUnique 调用函数
+ * @param id - 实体 ID（BigInt）
+ * @param entityName - 实体名称（用于错误消息）
+ * @returns 实体对象
+ * @throws NotFoundException 实体不存在
+ *
+ * @example
+ * ```typescript
+ * await findOrThrow(
+ *   (args) => this.prisma.sysDept.findUnique(args),
+ *   { deptId: id },
+ *   "部门",
+ * );
+ * ```
+ */
+export async function findOrThrow<T>(
+  findUniqueFn: (args: any) => Promise<T | null>,
+  where: Record<string, unknown>,
+  entityName: string,
+): Promise<T> {
+  const entity = await findUniqueFn({ where });
+  if (!entity) {
+    throw new NotFoundException(
+      `${entityName} ${String(where[Object.keys(where)[0]])} 不存在`,
+    );
+  }
+  return entity;
+}
+
+/**
+ * 通用分页查询
+ *
+ * 封装 findMany + count 的并行查询模式，返回统一分页格式。
+ * findManyFn/countFn 的入参使用 any 以兼容 Prisma 严格的模型类型，
+ * 调用方在回调中传递的 Prisma 操作自然具备类型安全。
+ *
+ * @param findManyFn - Prisma model 的 findMany 调用函数
+ * @param countFn - Prisma model 的 count 调用函数
+ * @param where - Prisma where 条件
+ * @param query - 分页查询参数
+ * @param orderBy - 排序条件（可选）
+ * @returns 分页查询结果
+ *
+ * @example
+ * ```typescript
+ * const result = await paginatedQuery(
+ *   (args) => this.prisma.sysRole.findMany(args),
+ *   (args) => this.prisma.sysRole.count(args),
+ *   where,
+ *   query,
+ *   { roleSort: "asc" },
+ * );
+ * ```
+ */
+export async function paginatedQuery<T>(
+  findManyFn: (args: any) => Promise<T[]>,
+  countFn: (args: any) => Promise<number>,
+  where: Record<string, unknown>,
+  query?: PaginationQuery,
+  orderBy?: unknown,
+): Promise<PaginatedResult<T>> {
+  const { skip, take, pageNum, pageSize } = getPaginationArgs(query);
+
+  const [rows, total] = await Promise.all([
+    findManyFn({ where, skip, take, orderBy }),
+    countFn({ where }),
+  ]);
+
+  return { rows, total, pageNum, pageSize };
+}
+
+/**
+ * 恢复软删除记录
+ *
+ * 软删除扩展对显式 `deletedAt` 条件不再注入 `deletedAt: null`，
+ * 因此可以通过 `deletedAt: { not: null }` 精确命中已删除行。
+ *
+ * @param updateManyFn - Prisma model 的 updateMany 调用函数
+ * @param where - 目标记录条件（如 `{ userId }`）
+ * @returns 实际恢复的记录数（0 表示记录不存在或未删除）
+ *
+ * @example
+ * ```ts
+ * const restored = await restoreSoftDeleted(
+ *   (args) => this.prisma.sysUser.updateMany(args),
+ *   { userId: id },
+ * );
+ * ```
+ */
+export async function restoreSoftDeleted(
+  updateManyFn: (args: any) => Promise<{ count: number }>,
+  where: Record<string, unknown>,
+): Promise<number> {
+  const result = await updateManyFn({
+    where: { ...where, deletedAt: { not: null } },
+    data: { deletedAt: null },
+  });
+  return result.count;
+}

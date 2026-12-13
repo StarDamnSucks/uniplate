@@ -1,0 +1,30 @@
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/coverage
+.git
+.gitignore
+.worktrees
+.turbo
+playwright-report
+test-results
+.auth
+.pnpm-store
+docs
+*.log
+.DS_Store
+**/.env
+**/.env.*
+.env.prod.example
+
+# 本地数据库备份/导出物绝不进入构建上下文
+backups/
+*.dump
+*.sql
+*.backup
+
+# 本地工具目录
+.agents/
+.superpowers/

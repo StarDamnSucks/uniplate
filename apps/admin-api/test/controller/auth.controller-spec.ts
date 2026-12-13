@@ -1,0 +1,191 @@
+/**
+ * @file 认证模块控制器契约测试
+ *
+ * 测试认证相关接口：
+ * - POST /auth/login  用户登录
+ * - POST /auth/refresh 刷新令牌
+ * - POST /auth/logout 用户登出
+ */
+
+import { INestApplication } from "@nestjs/common";
+import request from "supertest";
+import { AuthController } from "@/auth/auth.controller";
+import { AuthService } from "@uniplate/system-core";
+import { AuthHttpService } from "@uniplate/system-core";
+import { createTestApp } from "./helpers/create-test-app";
+
+/** 模拟认证服务 */
+const mockAuthService = {
+  login: vi.fn(),
+  refresh: vi.fn(),
+  logoutByRefreshToken: vi.fn(),
+};
+
+describe("认证模块 (controller)", () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    app = await createTestApp({
+      controllers: [AuthController],
+      providers: [
+        { provide: AuthService, useValue: mockAuthService },
+        AuthHttpService,
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  describe("POST /auth/login", () => {
+    it("登录成功应返回 accessToken", () => {
+      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+
+      return request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ username: "admin", password: "123456" })
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.accessToken).toBe("test-token");
+        });
+    });
+
+    it("缺少用户名应返回 400", () => {
+      return request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ password: "123456" })
+        .expect(400);
+    });
+
+    it("缺少密码应返回 400", () => {
+      return request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ username: "admin" })
+        .expect(400);
+    });
+
+    it("非受信 Origin 的登录请求应返回 403（登录 CSRF 防护）", async () => {
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Origin", "https://evil.example")
+        .send({ username: "admin", password: "123456" })
+        .expect(403);
+
+      expect(mockAuthService.login).not.toHaveBeenCalled();
+    });
+
+    it("受信 Origin 的登录请求应放行", async () => {
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Origin", "http://localhost:8081")
+        .send({ username: "admin", password: "123456" })
+        .expect(201);
+    });
+
+    it("未配置 CORS_ORIGIN 时应回退到默认来源而不是静默放行", async () => {
+      // 回归：曾直接读 process.env（env.ts 的默认值不回写 process.env），
+      // 未显式设置时 allowed 为空 → 来源校验被跳过，任意 Origin 都能登录。
+      vi.stubEnv("CORS_ORIGIN", "");
+      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Origin", "http://localhost:8081")
+        .send({ username: "admin", password: "123456" })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Origin", "https://evil.example")
+        .send({ username: "admin", password: "123456" })
+        .expect(403);
+    });
+
+    it("同源但不能证明属于受信来源时应拒绝（防 DNS rebinding）", async () => {
+      // 攻击者域名解析到本机 IP 时，Host 与 Origin 都是 evil.example。
+      // 只比较 Host 会放行，因此同源还必须命中 CORS_ORIGIN 或回环地址。
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Host", "admin.internal")
+        .set("Origin", "https://admin.internal")
+        .send({ username: "admin", password: "123456" })
+        .expect(403);
+    });
+
+    it("同源回环地址应放行（Swagger Try it out / 本地 docker run）", async () => {
+      // 反代未透传 X-Forwarded-Proto 时 req.secure 为 false，
+      // 按 scheme 比较会把合法的 http 同源请求误判为跨站。
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Host", "localhost:8080")
+        .set("Origin", "http://localhost:8080")
+        .send({ username: "admin", password: "123456" })
+        .expect(201);
+    });
+
+    it("Origin 为 null 字面量时应视为不可信", async () => {
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Origin", "null")
+        .send({ username: "admin", password: "123456" })
+        .expect(403);
+    });
+
+    it("密码少于 6 位应返回 400", () => {
+      return request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ username: "admin", password: "123" })
+        .expect(400);
+    });
+  });
+
+  describe("POST /auth/refresh", () => {
+    it("刷新成功应返回新的 accessToken", () => {
+      mockAuthService.refresh.mockResolvedValue({ accessToken: "new-token" });
+
+      return request(app.getHttpServer())
+        .post("/auth/refresh")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.accessToken).toBe("new-token");
+        });
+    });
+  });
+
+  describe("POST /auth/logout", () => {
+    it("登出成功应返回 success: true", () => {
+      mockAuthService.logoutByRefreshToken.mockResolvedValue({ success: true });
+
+      return request(app.getHttpServer())
+        .post("/auth/logout")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.success).toBe(true);
+        });
+    });
+  });
+});

@@ -1,0 +1,80 @@
+name: Bug 报告
+description: 行为不符合预期、接口报错、UI 异常
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前先搜一遍有没有重复的 issue。描述尽量落到「跑哪条命令能复现」，
+        只写「不行」的 issue 在修的时候会再花一轮沟通。
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 实际发生了什么？贴报错栈、日志、截图。
+      placeholder: 例如：POST /sys-users 返回 400，message 为 "id 必须是字符串"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 越具体越好，最好能写成一条命令或一组点击。
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      validations:
+        required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      description: 选主要落点，同时给 issue 打上对应的 area:* 标签
+      options:
+        - admin-api（apps/admin-api）
+        - admin-web（apps/admin-web）
+        - core（server-core / system-core）
+        - database（schema / 迁移 / seed）
+        - infra（compose / 部署 / 环境变量）
+        - ci（workflows / 门禁脚本）
+        - docs
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重程度
+      options:
+        - P0 线上故障 / 越权 / 数据丢失
+        - P1 功能不可用
+        - P2 可用但别扭
+        - P3 边角问题
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: 环境
+      value: |
+        - 分支 / 提交：
+        - Node / pnpm：
+        - NODE_ENV：
+        - 是否有本地改动：
+    validations:
+      required: false
+  - type: textarea
+    id: scope
+    attributes:
+      label: 补充信息
+      description: 相关代码位置、最近的变更、是否只在特定数据下出现。
+      render: markdown
+    validations:
+      required: false

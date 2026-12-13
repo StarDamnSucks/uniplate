@@ -1,0 +1,302 @@
+/**
+ * @file 数据权限解析器
+ *
+ * 封装数据权限范围的缓存查询与解析逻辑，从 SysUserService 中提取，
+ * 降低超大 Service 文件的行数（363 → ~230 行），同时为未来其他需要
+ * 数据权限过滤的业务 Service 提供复用能力。
+ *
+ * 职责：
+ * - 从缓存或数据库查询用户角色的数据权限范围（dataScope + deptIds）
+ * - 为 scope 4（本部门及以下）构建部门树并传入 buildDataScopeFilter
+ * - 将最终的 Prisma 过滤条件注入到 where 参数中
+ *
+ * 使用方式：
+ * ```typescript
+ * await resolveAndApplyDataScope(where, currentUser, cacheHelper, prisma);
+ * // → where 对象已被注入 deptId / userId 过滤条件
+ * ```
+ */
+
+import { Prisma } from "@prisma/client";
+import { PrismaService } from "@uniplate/server-core";
+import { CacheHelper } from "@uniplate/server-core";
+import { buildDataScopeFilter, mergeRoleScopes } from "./data-scope";
+import { ACTIVE_ROLE_FILTER } from "./relation-filters";
+import { normalizeAncestors } from "../dept/dept-utils";
+import { CurrentUser } from "@uniplate/server-core";
+import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
+
+/**
+ * 根据当前用户角色的数据权限范围，解析并注入 Prisma where 过滤条件
+ *
+ * 流程：
+ * 1. 从缓存/数据库查询用户角色中最小 dataScope（数字越小权限越大）
+ * 2. scope=2 时查询角色关联的自定义部门 ID
+ * 3. scope=4 时查询全部部门树，通过 ancestors 匹配子部门
+ * 4. 调用 buildDataScopeFilter 构建过滤条件并注入 where
+ *
+ * @param where - Prisma where 条件对象（会被原地修改）
+ * @param currentUser - 当前登录用户（使用 id 实时查询角色，deptId 用于部门范围过滤）
+ * @param cacheHelper - 缓存工具（用于 Cache-Aside 模式）
+ * @param prisma - Prisma 数据库服务
+ */
+/**
+ * 合并数据权限过滤条件
+ *
+ * 不能直接用 Object.assign 覆盖调用方已有的目标条件（如按 ID 查询时的
+ * `userId`、列表筛选的 `deptId`），否则 scope=5 会把目标 ID 覆盖成当前
+ * 用户，导致越权校验失效。仅在键冲突时改用 AND 同时保留两者。
+ */
+function mergeScopeFilter(
+  where: Prisma.SysUserWhereInput,
+  filter: object,
+): void {
+  const filterRecord = filter as Record<string, unknown>;
+  const hasConflict = Object.keys(filterRecord).some(
+    (key) => (where as Record<string, unknown>)[key] !== undefined,
+  );
+  if (!hasConflict) {
+    Object.assign(where, filterRecord);
+    return;
+  }
+
+  const existing = { ...where };
+  for (const key of Object.keys(where)) {
+    delete (where as Record<string, unknown>)[key];
+  }
+  Object.assign(where, { AND: [existing, filterRecord] });
+}
+
+/** 数据权限范围信息（缓存命中时 BigInt 已被 JSON 序列化为字符串） */
+interface ScopeInfo {
+  dataScope: number;
+  deptIds: Array<bigint | string>;
+}
+
+/**
+ * 从缓存或数据库解析用户的数据权限范围
+ */
+async function resolveScopeInfo(
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<ScopeInfo | null> {
+  const scopeKey = `${REDIS_KEYS.CACHE_DATA_SCOPE}${currentUser.id}`;
+  // 使用全局数据范围版本号：角色/部门变更时递增，阻止查库期间读到的
+  // 旧数据范围在失效后被回写；全局版本也避免 clearAll 重置版本号的竞态。
+  const versionKey = REDIS_KEYS.CACHE_DATA_SCOPE_VERSION;
+  return cacheHelper.getOrSetVersioned<ScopeInfo | null>(
+    scopeKey,
+    versionKey,
+    async () => resolveScopeFromDb(currentUser, prisma),
+    CACHE_TTL.PERMISSIONS,
+  );
+}
+
+/** 读取扁平部门列表（scope=4 匹配子树用） */
+async function loadAllDepts(
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<Array<{ deptId: bigint; ancestors: string }>> {
+  const cachedDepts = await cacheHelper.getOrSetVersioned<
+    Array<{ deptId: bigint | string; ancestors: string }>
+  >(
+    REDIS_KEYS.CACHE_DEPTS_FLAT,
+    REDIS_KEYS.CACHE_DEPTS_VERSION,
+    async () =>
+      prisma.sysDept.findMany({
+        select: { deptId: true, ancestors: true },
+      }),
+    CACHE_TTL.DEPTS_TREE,
+  );
+  return cachedDepts.map((dept) => ({
+    deptId: BigInt(dept.deptId),
+    ancestors: dept.ancestors,
+  }));
+}
+
+export async function resolveAndApplyDataScope(
+  where: Prisma.SysUserWhereInput,
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<void> {
+  // 管理员不受数据权限限制
+  if (currentUser.isAdmin) return;
+
+  const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
+
+  if (!scopeInfo?.dataScope) {
+    mergeScopeFilter(where, { userId: { in: [] as bigint[] } });
+    return;
+  }
+
+  // scope=4 时查询部门树（用于匹配本部门及以下）
+  const allDepts =
+    scopeInfo.dataScope === 4
+      ? await loadAllDepts(cacheHelper, prisma)
+      : undefined;
+
+  // 将过滤条件注入到 where 对象中（deptIds 需先还原为 BigInt）
+  mergeScopeFilter(
+    where,
+    buildDataScopeFilter(
+      currentUser,
+      scopeInfo.dataScope,
+      scopeInfo.deptIds.map((id) => BigInt(id)),
+      allDepts,
+    ),
+  );
+}
+
+/**
+ * 解析当前用户可见的部门 ID 集合
+ *
+ * @returns null 表示不限制（管理员/全部数据），空数组表示无可见部门
+ */
+export async function resolveVisibleDeptIds(
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<bigint[] | null> {
+  if (currentUser.isAdmin) return null;
+
+  const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
+  if (!scopeInfo?.dataScope) return [];
+
+  const ownDeptId =
+    currentUser.deptId != null ? BigInt(currentUser.deptId) : null;
+
+  switch (scopeInfo.dataScope) {
+    case 1:
+      return null;
+    case 2:
+      return scopeInfo.deptIds.map((id) => BigInt(id));
+    case 3:
+    case 5:
+      return ownDeptId !== null ? [ownDeptId] : [];
+    case 4: {
+      if (ownDeptId === null) return [];
+      const allDepts = await loadAllDepts(cacheHelper, prisma);
+      return allDepts
+        .filter(
+          (dept) =>
+            dept.deptId === ownDeptId ||
+            new Set(normalizeAncestors(dept.ancestors).split(",")).has(
+              String(ownDeptId),
+            ),
+        )
+        .map((dept) => dept.deptId);
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * 判断目标部门是否在操作者的数据权限范围内
+ *
+ * 用于创建/更新用户时校验 deptId，避免普通用户把用户挂到任意部门。
+ * scope=5（仅本人）仅允许操作者自己的部门或无部门。
+ */
+export async function isDeptInDataScope(
+  deptId: bigint,
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<boolean> {
+  if (currentUser.isAdmin) return true;
+
+  const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
+  if (!scopeInfo?.dataScope) return false;
+
+  const ownDeptId =
+    currentUser.deptId != null ? BigInt(currentUser.deptId) : null;
+
+  switch (scopeInfo.dataScope) {
+    case 1:
+      return true;
+    case 2:
+      return scopeInfo.deptIds.some((id) => BigInt(id) === deptId);
+    case 3:
+    case 5:
+      return ownDeptId !== null && ownDeptId === deptId;
+    case 4: {
+      if (ownDeptId !== null && ownDeptId === deptId) return true;
+      if (ownDeptId === null) return false;
+      const allDepts = await loadAllDepts(cacheHelper, prisma);
+      const target = allDepts.find((dept) => dept.deptId === deptId);
+      if (!target) return false;
+      return new Set(normalizeAncestors(target.ancestors).split(",")).has(
+        String(ownDeptId),
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * 从数据库解析用户角色的数据权限范围
+ *
+ * 多角色按**并集**合并，而不是取数值最小的 dataScope：1-5 五级范围并不按
+ * 子集关系排列（4 ⊃ 3 但 3 < 4），取最小值会让「3 + 4」的用户丢掉子部门。
+ * 合并规则见 {@link mergeRoleScopes}。
+ *
+ * @param currentUser - 当前用户
+ * @param prisma - 数据库服务
+ * @returns 数据权限范围信息，用户无启用角色时返回 null
+ */
+async function resolveScopeFromDb(
+  currentUser: CurrentUser,
+  prisma: PrismaService,
+): Promise<{ dataScope: number; deptIds: bigint[] } | null> {
+  // 以数据库为准查询用户角色，避免 JWT 中 roleIds 过期导致数据权限滞后
+  const userRoles = await prisma.sysUserRole.findMany({
+    where: {
+      userId: BigInt(currentUser.id),
+      role: ACTIVE_ROLE_FILTER,
+    },
+    select: { roleId: true },
+  });
+  if (userRoles.length === 0) return null;
+
+  const roleIds = userRoles.map((item) => item.roleId);
+  const roles = await prisma.sysRole.findMany({
+    where: { roleId: { in: roleIds }, status: 1 },
+  });
+
+  if (roles.length === 0) return null;
+
+  const scopes = roles.map((item) => item.dataScope ?? 5);
+  // scope=2 的自定义部门需要额外查询
+  const customRoleIds = roles
+    .filter((item) => item.dataScope === 2)
+    .map((item) => item.roleId);
+  // 只有「4 与 2/3 混合」才需要在合并阶段展开子树：
+  // 单一 scope=4 保持原值，由 resolveAndApplyDataScope 走带缓存的部门树加载，
+  // 避免同一次解析里查两遍部门表。
+  const needsDeptTree =
+    scopes.includes(4) && scopes.some((scope) => scope === 2 || scope === 3);
+
+  const [roleDepts, allDepts] = await Promise.all([
+    customRoleIds.length > 0
+      ? prisma.sysRoleDept.findMany({
+          where: { roleId: { in: customRoleIds } },
+          select: { deptId: true },
+        })
+      : Promise.resolve([] as Array<{ deptId: bigint }>),
+    needsDeptTree
+      ? prisma.sysDept.findMany({ select: { deptId: true, ancestors: true } })
+      : Promise.resolve(undefined as
+          | Array<{ deptId: bigint; ancestors: string }>
+          | undefined),
+  ]);
+
+  return mergeRoleScopes(
+    roles.map((item) => ({ dataScope: item.dataScope ?? 5 })),
+    currentUser.deptId != null ? BigInt(currentUser.deptId) : null,
+    [...new Set(roleDepts.map((item) => item.deptId))],
+    allDepts,
+  );
+}

@@ -1,0 +1,25 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  "@prisma/client": true
+  "@prisma/engines": true
+  # swagger-ui-dist 的传递依赖，只在安装期做遥测，不需要构建脚本
+  "@scarf/scarf": false
+  "@swc/core": true
+  cpu-features: false
+  esbuild: true
+  msw: true
+  prisma: true
+  protobufjs: false
+  sharp: true
+  ssh2: false
+  unrs-resolver: true
+
+overrides:
+  multer: ^2.5.0
+  deepmerge-ts: ^8.0.0
+  "@nestjs/swagger>js-yaml": ^5.4.1
+  # 统一 @types/node，避免 pnpm 为可选 peer 解析出额外的 26.x 副本
+  "@types/node": 22.20.5

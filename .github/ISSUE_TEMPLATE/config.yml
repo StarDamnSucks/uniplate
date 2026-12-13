@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用说明与开发环境
+    url: https://github.com/StarDamnSucks/uniplate/blob/main/README.md
+    about: 安装、启动、测试与部署命令
+  - name: 贡献指南（提交规范与合并前检查）
+    url: https://github.com/StarDamnSucks/uniplate/blob/main/CONTRIBUTING.md
+    about: 动手前先看这里，避免跑错命令

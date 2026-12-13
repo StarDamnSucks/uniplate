@@ -1,0 +1,300 @@
+/**
+ * @file 认证令牌服务
+ *
+ * 负责 JWT 双令牌的生成、存储和验证。
+ * 将令牌生命周期管理从 AuthService 剥离，使其专注于编排。
+ *
+ * 职责边界（遵循单一职责原则）：
+ * - AuthTokenService：JWT 签发、验证、Refresh Token 哈希存储
+ * - AuthTokenBlacklistService：登出令牌黑名单管理
+ * - AuthTokenRotationService：Refresh Token Rotation 检测
+ *
+ * 功能：
+ * - Access Token 签发（15分钟有效期，含用户基本信息）
+ * - Refresh Token 签发（7天有效期，HMAC-SHA256 哈希存储）
+ * - Refresh Token 条件更新（防并发竞态）
+ */
+
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
+import * as bcrypt from "bcryptjs";
+import { PrismaService } from "@uniplate/server-core";
+import { SESSION_ABSOLUTE_TTL } from "./auth.constants";
+
+/** 用户信息接口，用于类型安全的 token 生成 */
+export interface UserInfo {
+  userId: bigint;
+  username: string;
+  nickname: string;
+  isAdmin: boolean;
+  deptId: bigint | null;
+  status: number;
+  roleIds: string[];
+  mustChangePassword?: boolean;
+  authVersion?: number;
+}
+
+/**
+ * 认证令牌服务
+ *
+ * 纯数据操作服务，不包含业务流程编排。
+ */
+@Injectable()
+export class AuthTokenService {
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  // ===================================================================
+  // JWT 令牌生成
+  // ===================================================================
+
+  /**
+   * 生成 Access Token 和 Refresh Token 双令牌
+   *
+   * 将用户基本信息编码进 JWT payload，使 JwtStrategy.validate()
+   * 无需查询数据库即可获取用户信息，将每次认证请求的 DB 查询从 2 次降为 0 次。
+   *
+   * @param user - 用户信息对象（含 roleIds）
+   * @param sessionStart - 会话起始时间（秒）；刷新时沿用首次登录值
+   * @returns 包含 accessToken 和 refreshToken 的对象
+   */
+  async generateTokens(
+    user: UserInfo,
+    sessionStart = Math.floor(Date.now() / 1000),
+  ) {
+    const payload = {
+      sub: user.userId.toString(), // 使用字符串避免 BigInt 精度丢失
+      username: user.username,
+      userType: "admin",
+      tokenType: "access",
+      isAdmin: user.isAdmin || false,
+      nickname: user.nickname,
+      deptId: user.deptId ? user.deptId.toString() : null, // 使用字符串避免 BigInt 精度丢失
+      roleIds: user.roleIds || [],
+      mustChangePassword: user.mustChangePassword ?? false,
+      authVersion: user.authVersion ?? 0,
+    };
+    const accessToken = this.jwtService.sign(payload, { expiresIn: "15m" });
+    // Refresh Token 只需 sub（用户ID）+ jti（会话标识）+ tokenType；
+    // jti 用于隔离同一用户的不同会话，tokenType 防止 Refresh Token 被当作 Access Token 使用。
+    const refreshJti = randomUUID();
+    const refreshToken = this.jwtService.sign(
+      {
+        sub: payload.sub,
+        jti: refreshJti,
+        tokenType: "refresh",
+        sessionStart,
+      },
+      { expiresIn: "7d" },
+    );
+    return { accessToken, refreshToken, refreshJti };
+  }
+
+  /**
+   * 验证 Refresh Token 的 JWT 签名并解码 payload
+   *
+   * @param token - 原始 Refresh Token
+   * @returns JWT payload（含 sub、jti、iat 等字段）
+   * @throws UnauthorizedException Token 无效或已过期
+   */
+  verifyRefreshToken(token: string): {
+    sub: string;
+    jti?: string;
+    tokenType?: string;
+    sessionStart?: number;
+    iat?: number;
+  } {
+    try {
+      const payload = this.jwtService.verify(token) as {
+        sub?: string;
+        jti?: string;
+        tokenType?: string;
+        sessionStart?: number;
+        iat?: number;
+      };
+      // 白名单：只接受显式签发的 refresh 令牌，且必须带 jti
+      if (!payload.sub || payload.tokenType !== "refresh" || !payload.jti) {
+        throw new UnauthorizedException("刷新令牌无效或已过期");
+      }
+
+      // 绝对会话上限：即使持续刷新，也不允许超过 SESSION_ABSOLUTE_TTL
+      const now = Math.floor(Date.now() / 1000);
+      const sessionStart = payload.sessionStart ?? payload.iat;
+      if (
+        sessionStart === undefined ||
+        now - sessionStart > SESSION_ABSOLUTE_TTL
+      ) {
+        throw new UnauthorizedException("会话已超过最长有效期，请重新登录");
+      }
+
+      return payload as {
+        sub: string;
+        jti?: string;
+        tokenType?: string;
+        sessionStart?: number;
+        iat?: number;
+      };
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      // jsonwebtoken 的 TokenExpiredError/JsonWebTokenError 是普通 Error，
+      // 若不转换会被全局过滤器当作未知异常返回 500
+      throw new UnauthorizedException("刷新令牌无效或已过期");
+    }
+  }
+
+  // ===================================================================
+  // Refresh Token 存储与清除
+  // ===================================================================
+
+  /**
+   * 若给定 Refresh Token 仍是数据库中的当前会话，则原子撤销
+   *
+   * 登出必须满足「撤销即失效」：已轮换/改密撤销的旧 RT 不能再影响
+   * 当前会话（否则泄露过的旧 RT 可在 7 天内反复把用户踢下线）。
+   * 这里用一条条件 UPDATE 同时清空哈希并递增 authVersion，避免
+   * 「先比对、后更新」之间插入新登录的竞态。
+   *
+   * @param userId - 用户 ID
+   * @param token - 待撤销的原始 Refresh Token
+   * @returns true 表示确实撤销了当前会话；false 表示该 RT 已不是当前会话
+   */
+  async revokeSessionIfMatches(
+    userId: bigint,
+    token: string,
+  ): Promise<boolean> {
+    const hashed = this.hashRefreshToken(token);
+    const result = await this.prisma.sysUser.updateMany({
+      where: { userId, refreshTokenHash: hashed },
+      data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+    });
+    if (result.count > 0) return true;
+
+    // 兼容升级前的 bcrypt 哈希：无法用 HMAC 条件匹配，先校验再条件更新
+    const user = await this.prisma.sysUser.findUnique({
+      where: { userId },
+      select: { refreshTokenHash: true },
+    });
+    const stored = user?.refreshTokenHash;
+    if (stored?.startsWith("$2") && (await bcrypt.compare(token, stored))) {
+      const legacy = await this.prisma.sysUser.updateMany({
+        where: { userId, refreshTokenHash: stored },
+        data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+      });
+      return legacy.count > 0;
+    }
+    return false;
+  }
+
+  /**
+   * 验证 Access Token 并返回 userId（用于登出兜底）
+   *
+   * 只接受显式签发的 access 令牌；过期/伪造一律抛 UnauthorizedException。
+   */
+  verifyAccessToken(token: string): { sub: string } {
+    try {
+      const payload = this.jwtService.verify(token) as {
+        sub?: string;
+        jti?: string;
+        tokenType?: string;
+      };
+      if (
+        !payload.sub ||
+        payload.jti ||
+        (payload.tokenType && payload.tokenType !== "access")
+      ) {
+        throw new UnauthorizedException("访问令牌无效");
+      }
+      return { sub: payload.sub };
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      throw new UnauthorizedException("访问令牌无效或已过期");
+    }
+  }
+
+  /**
+   * 计算 Refresh Token 的 HMAC-SHA256 哈希
+   *
+   * 使用 JWT_SECRET 作为密钥，输出固定 64 位十六进制字符串，
+   * 避免 bcrypt 72 字节截断导致长 Token 尾部被忽略。
+   */
+  private hashRefreshToken(token: string): string {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new Error("JWT_SECRET 未设置，无法哈希 Refresh Token");
+    }
+    return createHmac("sha256", secret).update(token).digest("hex");
+  }
+
+  /**
+   * 校验 Refresh Token 与数据库哈希是否匹配
+   *
+   * 兼容升级前的 bcrypt 哈希：首次刷新成功后会自动改写为 HMAC。
+   */
+  async validateRefreshToken(
+    token: string,
+    storedHash: string,
+  ): Promise<boolean> {
+    if (storedHash.startsWith("$2")) {
+      return bcrypt.compare(token, storedHash);
+    }
+    const expected = Buffer.from(storedHash, "hex");
+    const actual = Buffer.from(this.hashRefreshToken(token), "hex");
+    if (expected.length !== actual.length) return false;
+    return timingSafeEqual(expected, actual);
+  }
+
+  /**
+   * 将 Refresh Token 以 HMAC-SHA256 哈希形式存储到数据库
+   *
+   * 支持条件更新：当 oldHash 存在时，仅当数据库中的哈希与 oldHash 匹配时才更新，
+   * 防止并发刷新请求导致的竞态条件。
+   *
+   * @param userId - 用户ID
+   * @param token - 原始 Refresh Token
+   * @param oldHash - 旧的 Refresh Token 哈希（可选，用于条件更新）
+   * @returns 存储结果：success=true 表示成功，success=false 表示已被其他请求刷新
+   */
+  async storeRefreshToken(
+    userId: bigint,
+    token: string,
+    oldHash?: string,
+  ): Promise<{ success: boolean }> {
+    const hashed = this.hashRefreshToken(token);
+    if (oldHash) {
+      const result = await this.prisma.sysUser.updateMany({
+        where: { userId, refreshTokenHash: oldHash },
+        data: { refreshTokenHash: hashed },
+      });
+      if (result.count === 0) {
+        // Token 已被其他并发请求刷新，返回失败状态
+        return { success: false };
+      }
+    } else {
+      // updateMany 幂等：并发删除用户时 update 会因软删除扩展注入
+      // deletedAt:null 而抛 P2025；count=0 表示目标已不可写。
+      const result = await this.prisma.sysUser.updateMany({
+        where: { userId },
+        data: { refreshTokenHash: hashed },
+      });
+      if (result.count === 0) return { success: false };
+    }
+    return { success: true };
+  }
+
+  /**
+   * 清除数据库中用户的 Refresh Token 哈希
+   *
+   * @param userId - 用户ID（number、bigint 或字符串）
+   */
+  async clearRefreshToken(userId: number | bigint | string): Promise<void> {
+    // 用 updateMany 保持幂等：用户被软删除时 update 会因软删除扩展注入
+    // deletedAt:null 而抛 P2025，导致登出 500。
+    await this.prisma.sysUser.updateMany({
+      where: { userId: BigInt(userId) },
+      data: { refreshTokenHash: null },
+    });
+  }
+}

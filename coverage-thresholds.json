@@ -1,0 +1,111 @@
+{
+  "server-core": {
+    "statements": 61,
+    "branches": 52,
+    "functions": 60,
+    "lines": 62
+  },
+  "system-core": {
+    "statements": 81,
+    "branches": 74,
+    "functions": 80,
+    "lines": 83
+  },
+  "admin-api": {
+    "statements": 78,
+    "branches": 70,
+    "functions": 80,
+    "lines": 79
+  },
+  "admin-web": {
+    "statements": 76,
+    "branches": 69,
+    "functions": 76,
+    "lines": 78
+  },
+  "criticalFiles": [
+    {
+      "package": "server-core",
+      "file": "src/common/build-tree.ts",
+      "lines": 90,
+      "branches": 80
+    },
+    {
+      "package": "server-core",
+      "file": "src/infrastructure/prisma/extensions/audit-fields.extension.ts",
+      "lines": 40
+    },
+    {
+      "package": "server-core",
+      "file": "src/common/interceptors/request-context.interceptor.ts",
+      "lines": 95
+    },
+    {
+      "package": "system-core",
+      "file": "src/auth/auth-token-blacklist.service.ts",
+      "lines": 85,
+      "branches": 70
+    },
+    {
+      "package": "system-core",
+      "file": "src/auth/auth.service.ts",
+      "lines": 70,
+      "branches": 50
+    },
+    {
+      "package": "system-core",
+      "file": "src/auth/auth-token.service.ts",
+      "lines": 55,
+      "branches": 45
+    },
+    {
+      "package": "system-core",
+      "file": "src/rbac/permissions.guard.ts",
+      "lines": 80,
+      "branches": 65
+    },
+    {
+      "package": "system-core",
+      "file": "src/log/log-retention.service.ts",
+      "lines": 90,
+      "branches": 75
+    },
+    {
+      "package": "system-core",
+      "file": "src/rbac/data-scope.ts",
+      "lines": 95,
+      "branches": 85
+    },
+    {
+      "package": "system-core",
+      "file": "src/rbac/data-scope-resolver.ts",
+      "lines": 90,
+      "branches": 70
+    },
+    {
+      "package": "admin-api",
+      "file": "src/auth/auth.controller.ts",
+      "lines": 60,
+      "branches": 50
+    },
+    {
+      "package": "admin-web",
+      "file": "src/lib/refresh-lock.ts",
+      "lines": 40,
+      "branches": 71
+    },
+    {
+      "package": "admin-web",
+      "file": "src/services/api.ts",
+      "lines": 70,
+      "branches": 55
+    },
+    {
+      "package": "admin-web",
+      "file": "src/stores/auth/auth-provider.tsx",
+      "lines": 70,
+      "branches": 50
+    }
+  ],
+  "baseline": "2026-11-13"
+}

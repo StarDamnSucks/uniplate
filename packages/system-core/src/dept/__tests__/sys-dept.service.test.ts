@@ -1,0 +1,576 @@
+/**
+ * @file 部门管理服务单元测试
+ *
+ * 测试 SysDeptService 的业务逻辑：
+ * - 部门树构建（扁平列表 -> 嵌套树）
+ * - 创建部门（自动生成 ancestors 路径）
+ * - 更新和逻辑删除部门
+ * - 数据权限范围过滤（buildDataScopeFilter）
+ */
+
+import { SysDeptService } from "../sys-dept.service";
+import type { CurrentUser } from "@uniplate/server-core";
+import { buildDataScopeFilter } from "../../rbac/data-scope";
+import { BadRequestException, ConflictException } from "@nestjs/common";
+
+const mockPrisma = {
+  sysDept: {
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    count: vi.fn(),
+  },
+  sysUser: {
+    count: vi.fn(),
+  },
+  $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
+  $transaction: vi.fn(),
+};
+
+const mockCache = {
+  getOrSet: vi.fn((_key: string, factory: () => Promise<any>) => factory()),
+  getOrSetVersioned: vi.fn(
+    (_key: string, _versionKey: string, factory: () => Promise<any>) =>
+      factory(),
+  ),
+  invalidateFor: vi.fn(),
+  clearAllPermissionCache: vi.fn(),
+  clearUserPermissionCache: vi.fn(),
+};
+
+const mockRoleService = {
+  removeDeptGrants: vi.fn().mockResolvedValue([]),
+};
+
+/** 超管操作者 */
+const adminUser: CurrentUser = {
+  id: "1",
+  username: "admin",
+  nickname: "管理员",
+  userType: "admin",
+  isAdmin: true,
+  deptId: "1",
+  roleIds: ["1"],
+  status: 1,
+};
+
+/** 本部门数据权限（scope=3）的非超管 */
+const deptManager: CurrentUser = {
+  ...adminUser,
+  id: "42",
+  username: "manager",
+  isAdmin: false,
+  deptId: "2",
+  roleIds: ["2"],
+};
+
+describe("SysDeptService", () => {
+  let service: SysDeptService;
+
+  beforeEach(() => {
+    service = new SysDeptService(
+      mockPrisma as any,
+      mockCache as any,
+      mockCache as any,
+      mockRoleService as any,
+    );
+    vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation((fn: any) => fn(mockPrisma));
+  });
+
+  describe("list", () => {
+    it("应将扁平部门列表构建为树形结构", async () => {
+      const depts = [
+        { deptId: 1, parentId: 0, deptName: "Company" },
+        { deptId: 2, parentId: 1, deptName: "IT" },
+        { deptId: 3, parentId: 1, deptName: "HR" },
+      ];
+      mockPrisma.sysDept.findMany.mockResolvedValue(depts);
+
+      const result = await service.list(adminUser);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].children).toHaveLength(2);
+    });
+
+    it("变更部门后应同时失效树与扁平缓存", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
+
+      await service.create({ deptName: "Root" }, adminUser);
+
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "dept",
+        fields: ["tree"],
+      });
+    });
+
+    it("listOptions 非超管应仅返回数据范围内部门及其祖先", async () => {
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: 1, deptName: "总部", parentId: 0 },
+        { deptId: 2, deptName: "研发", parentId: 1 },
+        { deptId: 3, deptName: "市场", parentId: 1 },
+      ]);
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) =>
+          key === "cache:datascope:42"
+            ? Promise.resolve({ dataScope: 3, deptIds: [] })
+            : factory(),
+      );
+
+      const user: CurrentUser = {
+        id: "42",
+        username: "manager",
+        nickname: "Manager",
+        userType: "admin",
+        isAdmin: false,
+        deptId: "2",
+        roleIds: ["2"],
+        status: 1,
+      };
+
+      const result = await service.listOptions(user);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].deptName).toBe("总部");
+      expect(result[0].children.map((d: any) => d.deptName)).toEqual(["研发"]);
+    });
+
+    it("listOptions 应返回轻量部门树", async () => {
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: 1, deptName: "总部", parentId: 0 },
+        { deptId: 2, deptName: "研发", parentId: 1 },
+      ]);
+
+      const result = await service.listOptions(adminUser);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].children).toHaveLength(1);
+      expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
+        where: { status: 1 },
+        select: { deptId: true, deptName: true, parentId: true },
+        orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
+      });
+    });
+
+    it("应按 orderNum 升序排列", async () => {
+      mockPrisma.sysDept.findMany.mockResolvedValue([]);
+      await service.list(adminUser);
+      expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
+        orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
+      });
+    });
+  });
+
+  describe("create", () => {
+    it("有父部门时应正确设置 ancestors 路径", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0", status: 1 });
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
+      await service.create({ deptName: "IT", parentId: "1" }, adminUser);
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      expect(callArgs.data.ancestors).toBe("0,1");
+    });
+
+    it("创建前应获取部门树事务锁", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
+      await service.create({ deptName: "Root" }, adminUser);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+    });
+
+    it("无父部门时 ancestors 应为 0", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
+      await service.create({ deptName: "Root" }, adminUser);
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      expect(callArgs.data.ancestors).toBe("0");
+    });
+
+    it("父部门 ID 带前导零时应规范化 ancestors 与 parentId", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0,005", status: 1 });
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 8 });
+
+      await service.create({ deptName: "IT", parentId: "007" }, adminUser);
+
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      expect(callArgs.data.parentId).toBe(BigInt(7));
+      expect(callArgs.data.ancestors).toBe("0,5,7");
+    });
+
+    it("同级部门名称重复时应抛出 BadRequestException", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue({ deptId: 99 });
+      await expect(
+        service.create({ deptName: "IT", parentId: "1" }, adminUser),
+      ).rejects.toThrow("同级部门名称已存在");
+    });
+
+    it("父部门已停用时应拒绝创建子部门", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        ancestors: "0",
+        status: 0,
+      });
+
+      await expect(
+        service.create({ deptName: "IT", parentId: "7" }, adminUser),
+      ).rejects.toThrow("父部门已停用");
+    });
+
+    it("父部门不存在时应抛出 BadRequestException", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create({ deptName: "IT", parentId: "999" }, adminUser),
+      ).rejects.toThrow("父部门不存在");
+    });
+
+    it("应使用默认值填充可选字段", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
+      await service.create({ deptName: "Test" }, adminUser);
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      expect(callArgs.data.orderNum).toBe(0);
+      expect(callArgs.data.status).toBe(1);
+    });
+  });
+
+  describe("update", () => {
+    beforeEach(() => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(1),
+        ancestors: "0",
+      });
+    });
+
+    it("有子部门时应拒绝停用", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(1),
+        status: 1,
+      });
+      mockPrisma.sysDept.count.mockResolvedValue(2);
+
+      await expect(
+        service.update(BigInt(1), { status: 0 }, adminUser),
+      ).rejects.toThrow("不能停用该部门");
+    });
+
+    it("有用户绑定时应拒绝停用", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(1),
+        status: 1,
+      });
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(3);
+
+      await expect(
+        service.update(BigInt(1), { status: 0 }, adminUser),
+      ).rejects.toThrow("有 3 个用户绑定此部门，不能停用该部门");
+    });
+
+    it("应按 ID 更新部门", async () => {
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      await service.update(BigInt(1), { deptName: "New Name" }, adminUser);
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      expect(callArgs.where).toEqual({ deptId: BigInt(1) });
+      expect(callArgs.data.deptName).toBe("New Name");
+    });
+
+    it("不能将部门设为自身的子部门", async () => {      await expect(
+        service.update(BigInt(1), { parentId: "1" }, adminUser),
+      ).rejects.toThrow("不能将部门设为自身的子部门");
+    });
+
+    it("父部门 ID 带前导零时更新 ancestors 应规范化", async () => {
+      mockPrisma.sysDept.findUnique
+        .mockResolvedValueOnce({ deptId: BigInt(1), ancestors: "0" })
+        .mockResolvedValueOnce({ ancestors: "0,005", status: 1 });
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await service.update(BigInt(1), { parentId: "007" }, adminUser);
+
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      expect(callArgs.data.parentId).toBe(BigInt(7));
+      expect(callArgs.data.ancestors).toBe("0,5,7");
+    });
+
+    it("新父部门已停用时应拒绝移动", async () => {
+      mockPrisma.sysDept.findUnique
+        .mockResolvedValueOnce({ deptId: BigInt(1), ancestors: "0" })
+        .mockResolvedValueOnce({ ancestors: "0", status: 0 });
+
+      await expect(
+        service.update(BigInt(1), { parentId: "7" }, adminUser),
+      ).rejects.toThrow("父部门已停用");
+    });
+
+    it("新父部门不存在时应抛出 BadRequestException", async () => {
+      mockPrisma.sysDept.findUnique
+        .mockResolvedValueOnce({ deptId: BigInt(1), ancestors: "0" })
+        .mockResolvedValueOnce(null);
+      await expect(
+        service.update(BigInt(1), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("父部门不存在");
+    });
+
+    it("不能将部门移到自己的子部门下", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0,1", status: 1 });
+      await expect(
+        service.update(BigInt(1), { parentId: "2" }, adminUser),
+      ).rejects.toThrow("不能将部门移到自己的子部门下");
+    });
+
+    it("parentId 变更时应调用 updateChildAncestors", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0", status: 1 });
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.sysDept.findMany.mockResolvedValue([]);
+      await service.update(BigInt(2), { parentId: "1" }, adminUser);
+      const lockIndex = mockPrisma.$queryRaw.mock.calls.findIndex((call) =>
+        (call[0] as string[]).join("").includes("pg_advisory_xact_lock"),
+      );
+      expect(lockIndex).toBeGreaterThanOrEqual(0);
+      const lockOrder =
+        mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
+      const parentLookupOrder =
+        mockPrisma.sysDept.findUnique.mock.invocationCallOrder[1];
+      expect(lockOrder).toBeLessThan(parentLookupOrder);
+      expect(mockPrisma.sysDept.update).toHaveBeenCalled();
+      expect(mockCache.invalidateFor).toHaveBeenCalled();
+    });
+
+    it("纯字段更新不应让全站权限缓存失效", async () => {
+      mockCache.invalidateFor.mockClear();
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { deptName: "研发中心" }, adminUser);
+
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "dept",
+        id: BigInt(1),
+        fields: ["name"],
+      });
+      // 改名/排序/联系方式不改变任何人的数据范围，不应全局失效
+      expect(mockCache.clearAllPermissionCache).not.toHaveBeenCalled();
+    });
+
+    it("parentId 变更后仍应清理数据权限缓存", async () => {
+      mockCache.invalidateFor.mockClear();
+      mockCache.clearAllPermissionCache.mockClear();
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        ancestors: "0",
+        status: 1,
+      });
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.sysDept.findMany.mockResolvedValue([]);
+
+      await service.update(BigInt(1), { parentId: "2" }, adminUser);
+
+      // 部门树结构变化会影响 scope=4 的可见范围，必须失效
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "dept",
+        id: BigInt(1),
+        fields: ["structure"],
+      });
+    });
+  });
+
+  describe("remove", () => {
+    beforeEach(() => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({ deptId: BigInt(1) });
+      mockPrisma.$queryRaw.mockResolvedValue([{ dept_id: BigInt(1) }]);
+    });
+
+    it("应逻辑删除部门", async () => {
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(0);
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockRoleService.removeDeptGrants.mockResolvedValue([]);
+      await service.remove(BigInt(1), adminUser);
+      expect(mockPrisma.sysDept.update).toHaveBeenCalledWith({
+        where: { deptId: BigInt(1) },
+        data: { deletedAt: expect.any(Date) },
+      });
+      // sysRoleDept 的清理由 role 域属主方法在同事务内完成
+      expect(mockRoleService.removeDeptGrants).toHaveBeenCalledWith(
+        mockPrisma,
+        BigInt(1),
+      );
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "dept",
+        id: BigInt(1),
+        fields: ["structure"],
+      });
+    });
+
+    it("应返回受影响的自定义数据权限角色", async () => {
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(0);
+      mockPrisma.sysDept.update.mockResolvedValue({ deptId: BigInt(1) });
+      mockRoleService.removeDeptGrants.mockResolvedValue(["运营", "审计"]);
+
+      const result = await service.remove(BigInt(1), adminUser);
+
+      expect(result.affectedRoleCount).toBe(2);
+      expect(result.affectedRoleNames).toEqual(["运营", "审计"]);
+      expect(mockRoleService.removeDeptGrants).toHaveBeenCalledWith(
+        mockPrisma,
+        BigInt(1),
+      );
+    });
+
+    it("有子部门时应拒绝删除", async () => {
+      mockPrisma.sysDept.count.mockResolvedValue(2);
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "有 2 个子部门",
+      );
+    });
+
+    it("有用户绑定时应拒绝删除", async () => {
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(3);
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "有 3 个用户绑定此部门",
+      );
+    });
+
+    it("应在事务内先锁部门行再复查用户绑定", async () => {
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(1);
+
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        "有 1 个用户绑定此部门",
+      );
+
+      const lockIndex = mockPrisma.$queryRaw.mock.calls.findIndex((call) =>
+        (call[0] as string[]).join("").includes("FOR UPDATE"),
+      );
+      expect(lockIndex).toBeGreaterThanOrEqual(0);
+      const lockOrder =
+        mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
+      const userCountOrder = mockPrisma.sysUser.count.mock.invocationCallOrder[0];
+      expect(lockOrder).toBeLessThan(userCountOrder);
+      expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("部门写接口数据范围", () => {
+    beforeEach(() => {
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) =>
+          key.startsWith("cache:datascope:")
+            ? Promise.resolve({ dataScope: 3, deptIds: [] })
+            : factory(),
+      );
+    });
+
+    it("非超管不能创建顶级部门", async () => {
+      await expect(
+        service.create({ deptName: "新顶级" }, deptManager),
+      ).rejects.toThrow("仅超级管理员可创建顶级部门");
+      expect(mockPrisma.sysDept.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能在范围外部门下创建子部门", async () => {
+      await expect(
+        service.create({ deptName: "越权", parentId: "3" }, deptManager),
+      ).rejects.toThrow("无权创建");
+      expect(mockPrisma.sysDept.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能更新范围外部门", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(3),
+        ancestors: "0,1",
+      });
+      await expect(
+        service.update(BigInt(3), { deptName: "越权" }, deptManager),
+      ).rejects.toThrow("无权更新");
+    });
+
+    it("非超管不能把部门移出自身数据范围", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(2),
+        ancestors: "0,1",
+      });
+      await expect(
+        service.update(BigInt(2), { parentId: "3" }, deptManager),
+      ).rejects.toThrow("无权更新");
+    });
+
+    it("非超管不能删除范围外部门", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(3),
+        ancestors: "0,1",
+      });
+      await expect(service.remove(BigInt(3), deptManager)).rejects.toThrow(
+        "无权删除",
+      );
+    });
+
+    it("list 非超管应仅返回可见部门及其祖先", async () => {
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: 1, parentId: 0, deptName: "总部" },
+        { deptId: 2, parentId: 1, deptName: "研发" },
+        { deptId: 3, parentId: 1, deptName: "市场" },
+      ]);
+
+      const result = await service.list(deptManager);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]!.deptName).toBe("总部");
+      expect(result[0]!.children!.map((d) => d.deptName)).toEqual(["研发"]);
+    });
+  });
+
+  describe("数据权限范围", () => {
+    const user: CurrentUser = {
+      id: "1",
+      deptId: "10",
+      username: "admin",
+      nickname: "Admin",
+      userType: "admin",
+      isAdmin: false,
+      roleIds: ["1"],
+      status: 1,
+    };
+
+    it("应返回全部数据权限（level 1）", () => {
+      const filter = buildDataScopeFilter(user, 1);
+      expect(filter).toEqual({});
+    });
+
+    it("应返回本部门数据权限（level 3）", () => {
+      const filter = buildDataScopeFilter(user, 3);
+      expect(filter).toEqual({ deptId: { in: [BigInt(10)] } });
+    });
+
+    it("应返回本部门及以下数据权限（level 4）", () => {
+      const allDepts = [
+        { deptId: BigInt(10), ancestors: "0" },
+        { deptId: BigInt(11), ancestors: "0,10" },
+        { deptId: BigInt(12), ancestors: "0,10,11" },
+        { deptId: BigInt(20), ancestors: "0,5" },
+      ];
+      const filter = buildDataScopeFilter(user, 4, undefined, allDepts);
+      expect(filter.deptId!.in).toContainEqual(BigInt(10));
+      expect(filter.deptId!.in).toContainEqual(BigInt(11));
+      expect(filter.deptId!.in).toContainEqual(BigInt(12));
+      expect(filter.deptId!.in).not.toContainEqual(BigInt(20));
+    });
+
+    it("应返回仅本人数据权限（level 5）", () => {
+      const filter = buildDataScopeFilter(user, 5);
+      expect(filter).toEqual({ userId: BigInt(1) });
+    });
+  });
+});

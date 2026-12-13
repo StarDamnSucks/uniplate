@@ -1,0 +1,238 @@
+import { describe, expect, it } from "vitest";
+import { validateEnv } from "@/config/env";
+
+const base = {
+  NODE_ENV: "development",
+  DATABASE_URL: "postgresql://user:password@localhost:5432/uniplate",
+  JWT_SECRET: "test-secret-key",
+};
+
+describe("validateEnv", () => {
+  it("缺少 NODE_ENV 时应拒绝启动", () => {
+    const { NODE_ENV: _nodeEnv, ...withoutNodeEnv } = base;
+    expect(() => validateEnv(withoutNodeEnv)).toThrow(/NODE_ENV/);
+  });
+
+  it("缺少 JWT_SECRET 时抛错", () => {
+    expect(() => validateEnv({ ...base, JWT_SECRET: "" })).toThrow(
+      /JWT_SECRET/,
+    );
+  });
+
+  it("拒绝 dev-secret", () => {
+    expect(() => validateEnv({ ...base, JWT_SECRET: "dev-secret" })).toThrow(
+      /dev-secret/,
+    );
+  });
+
+  it("生产环境拒绝短于 32 字符的 JWT_SECRET", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "short-secret",
+      }),
+    ).toThrow(/32/);
+  });
+
+  it("生产环境接受 32 字符及以上的 JWT_SECRET", () => {
+    const env = validateEnv({
+      ...base,
+      NODE_ENV: "production",
+      JWT_SECRET: "a".repeat(32),
+      CORS_ORIGIN: "https://admin.example.com",
+    });
+
+    expect(env.JWT_SECRET).toHaveLength(32);
+  });
+
+  it("生产环境拒绝带 credentials 的 CORS 通配符", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        CORS_ORIGIN: "https://admin.example.com,*",
+      }),
+    ).toThrow(/CORS_ORIGIN/);
+  });
+
+  it("提供默认端口和前端 CORS 源", () => {
+    const env = validateEnv(base);
+
+    expect(env.PORT).toBe(8080);
+    expect(env.CORS_ORIGIN).toBe("http://localhost:8081");
+  });
+
+  it("生产环境拒绝只含回环地址的 CORS_ORIGIN", () => {
+    // 登录/刷新要求 Origin 命中 CORS_ORIGIN（同源也要求命中或回环），
+    // 生产环境只配 localhost 会让真实域名一律 403，必须启动即失败。
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        CORS_ORIGIN: "http://localhost,http://127.0.0.1:8081",
+      }),
+    ).toThrow(/CORS_ORIGIN/);
+  });
+
+  it("生产环境接受真实域名的 CORS_ORIGIN", () => {
+    const env = validateEnv({
+      ...base,
+      NODE_ENV: "production",
+      JWT_SECRET: "a".repeat(32),
+      CORS_ORIGIN: "https://admin.example.com",
+    });
+
+    expect(env.CORS_ORIGIN).toBe("https://admin.example.com");
+  });
+
+  it("解析日志保留天数", () => {
+    expect(
+      validateEnv({ ...base, LOG_RETENTION_DAYS: "90" }).LOG_RETENTION_DAYS,
+    ).toBe(90);
+  });
+
+  it("拒绝非法的日志保留天数", () => {
+    expect(() => validateEnv({ ...base, LOG_RETENTION_DAYS: "-1" })).toThrow(
+      /LOG_RETENTION_DAYS/,
+    );
+  });
+
+  it("解析日志归档批大小与最大批次", () => {
+    const env = validateEnv({
+      ...base,
+      LOG_ARCHIVE_BATCH_SIZE: "2000",
+      LOG_ARCHIVE_MAX_BATCHES: "50",
+    });
+    expect(env.LOG_ARCHIVE_BATCH_SIZE).toBe(2000);
+    expect(env.LOG_ARCHIVE_MAX_BATCHES).toBe(50);
+  });
+
+  it("拒绝非法的归档批大小", () => {
+    expect(() => validateEnv({ ...base, LOG_ARCHIVE_BATCH_SIZE: "0" })).toThrow(
+      /LOG_ARCHIVE_BATCH_SIZE/,
+    );
+    expect(() =>
+      validateEnv({ ...base, LOG_ARCHIVE_MAX_BATCHES: "1001" }),
+    ).toThrow(/LOG_ARCHIVE_MAX_BATCHES/);
+  });
+
+  it("生产环境启用指标但缺少 Token 应拒绝", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        METRICS_ENABLED: "true",
+      }),
+    ).toThrow(/METRICS_TOKEN/);
+  });
+
+  it("拒绝非法的布尔开关", () => {
+    expect(() => validateEnv({ ...base, THROTTLE_ENABLED: "yes" })).toThrow(
+      /THROTTLE_ENABLED/,
+    );
+    expect(() => validateEnv({ ...base, SWAGGER_ENABLED: "1" })).toThrow(
+      /SWAGGER_ENABLED/,
+    );
+  });
+
+  it("拒绝非法端口", () => {
+    expect(() => validateEnv({ ...base, PORT: "abc" })).toThrow(/PORT/);
+  });
+
+  it("TRUST_PROXY=false 应映射为 0，避免 Express 启动崩溃", () => {
+    expect(validateEnv({ ...base, TRUST_PROXY: "false" }).TRUST_PROXY).toBe(
+      "0",
+    );
+  });
+
+  it("TRUST_PROXY 应接受 true、跳数、命名预设与 IP/CIDR 列表", () => {
+    expect(validateEnv({ ...base, TRUST_PROXY: "true" }).TRUST_PROXY).toBe(
+      "true",
+    );
+    expect(validateEnv({ ...base, TRUST_PROXY: "2" }).TRUST_PROXY).toBe("2");
+    expect(validateEnv({ ...base, TRUST_PROXY: "loopback" }).TRUST_PROXY).toBe(
+      "loopback",
+    );
+    expect(
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "127.0.0.1,10.0.0.0/8",
+      }).TRUST_PROXY,
+    ).toBe("127.0.0.1,10.0.0.0/8");
+  });
+
+  it("生产环境拒绝 TRUST_PROXY=true", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        TRUST_PROXY: "true",
+      }),
+    ).toThrow(/TRUST_PROXY/);
+  });
+
+  it("启用 ADMIN_IP_ALLOWLIST 时拒绝 TRUST_PROXY=true", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "true",
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
+      }),
+    ).toThrow(/TRUST_PROXY/);
+  });
+
+  it("拒绝非法的 ADMIN_IP_ALLOWLIST 条目", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8,not-an-ip",
+      }),
+    ).toThrow(/ADMIN_IP_ALLOWLIST/);
+  });
+
+  it("TRUST_PROXY 非法值应在启动阶段拒绝", () => {
+    expect(() => validateEnv({ ...base, TRUST_PROXY: "abc" })).toThrow(
+      /TRUST_PROXY/,
+    );
+    expect(() => validateEnv({ ...base, TRUST_PROXY: "10.0.0.0/99" })).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
+
+  it("空字符串可选环境变量按未设置处理", () => {
+    const env = validateEnv({
+      ...base,
+      TRUST_PROXY: "",
+      SWAGGER_ENABLED: "",
+      THROTTLE_ENABLED: "",
+      METRICS_ENABLED: "",
+      METRICS_TOKEN: "",
+      ADMIN_IP_ALLOWLIST: "",
+      IP_GEO_API_URL: "",
+    });
+
+    expect(env.TRUST_PROXY).toBeUndefined();
+    expect(env.SWAGGER_ENABLED).toBeUndefined();
+    expect(env.THROTTLE_ENABLED).toBeUndefined();
+    expect(env.METRICS_ENABLED).toBeUndefined();
+    expect(env.METRICS_TOKEN).toBeUndefined();
+    expect(env.ADMIN_IP_ALLOWLIST).toBeUndefined();
+    expect(env.IP_GEO_API_URL).toBeUndefined();
+  });
+
+  it("允许使用逗号分隔的多个 CORS 源", () => {
+    const env = validateEnv({
+      ...base,
+      CORS_ORIGIN: "http://localhost:8081,https://admin.example.com",
+    });
+
+    expect(env.CORS_ORIGIN).toBe(
+      "http://localhost:8081,https://admin.example.com",
+    );
+  });
+});

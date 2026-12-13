@@ -1,0 +1,33 @@
+{
+  "name": "@uniplate/database",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "echo no-build",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "prisma db seed",
+    "studio": "prisma studio",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "prisma": {
+    "seed": "ts-node prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@uniplate/contracts": "workspace:*",
+    "bcryptjs": "^2.4.3",
+    "ioredis": "^5.11.1",
+    "prisma": "^6.19.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.0.0",
+    "vitest": "^4.1.9"
+  }
+}

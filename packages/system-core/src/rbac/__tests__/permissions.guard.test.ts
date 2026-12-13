@@ -1,0 +1,280 @@
+/**
+ * @file 权限守卫单元测试
+ *
+ * 测试 PermissionsGuard 的权限校验逻辑：
+ * - 未设置权限要求时放行
+ * - 无用户信息时拒绝
+ * - 管理员用户跳过权限校验
+ * - 非管理员用户无权限时拒绝
+ */
+
+import { PermissionsGuard } from "../permissions.guard";
+import { Reflector } from "@nestjs/core";
+import { ExecutionContext } from "@nestjs/common";
+
+const mockPrisma = {
+  sysUserRole: { findMany: vi.fn() },
+  $queryRaw: vi.fn().mockResolvedValue([]),
+};
+
+const mockEval = vi.fn();
+const mockRedis = {
+  get: vi.fn().mockResolvedValue(null),
+  setMembers: vi.fn().mockResolvedValue([]),
+  setAdd: vi.fn(),
+  expire: vi.fn(),
+  del: vi.fn().mockResolvedValue(undefined),
+  getClient: vi.fn().mockReturnValue({ eval: mockEval }),
+};
+
+describe("PermissionsGuard", () => {
+  let guard: PermissionsGuard;
+  let reflector: Reflector;
+
+  beforeEach(() => {
+    reflector = new Reflector();
+    guard = new PermissionsGuard(
+      reflector,
+      mockPrisma as any,
+      mockRedis as any,
+    );
+    vi.clearAllMocks();
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    mockRedis.get.mockResolvedValue(null);
+    mockRedis.setMembers.mockResolvedValue([]);
+    mockEval.mockResolvedValue(1);
+    mockRedis.getClient.mockReturnValue({ eval: mockEval });
+  });
+
+  /**
+   * 创建模拟的执行上下文
+   *
+   * @param user - 模拟的用户对象
+   * @param permissions - 路由所需的权限列表
+   * @returns 模拟的 ExecutionContext
+   */
+  function createContext(user?: any, permissions?: string[]) {
+    const handler = () => {};
+    const classRef = class {};
+
+    if (permissions) {
+      Reflect.defineMetadata("permissions", permissions, handler);
+    }
+
+    return {
+      switchToHttp: () => ({
+        getRequest: () => ({ user }),
+      }),
+      getHandler: () => handler,
+      getClass: () => classRef,
+    } as unknown as ExecutionContext;
+  }
+
+  it("未设置权限要求时应放行", async () => {
+    const context = createContext({ id: 1 });
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it("无用户信息时应抛出 UnauthorizedException", async () => {
+    const context = createContext(undefined, ["system:user:list"]);
+    await expect(guard.canActivate(context)).rejects.toThrow("未认证的请求");
+  });
+
+  it("管理员用户应跳过权限校验直接放行", async () => {
+    const context = createContext({ id: 1, isAdmin: true, status: 1 }, [
+      "system:user:delete",
+    ]);
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it("被禁用用户（管理员）应放行（权限守卫不检查状态，JwtStrategy 已处理）", async () => {
+    const context = createContext({ id: 1, isAdmin: true, status: 0 }, [
+      "system:user:delete",
+    ]);
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it("非管理员用户无角色时应被拒绝", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+    expect(await guard.canActivate(context)).toBe(false);
+  });
+
+  it("权限查询应过滤停用/已删除角色", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+    await guard.canActivate(context);
+
+    const sql = (mockPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
+    expect(sql).toContain("sys_role");
+    expect(sql).toContain("r.status = 1");
+    expect(sql).toContain("r.deleted_at IS NULL");
+  });
+
+  it("anyOf 权限命中任意一个时应放行", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:user:add" },
+    ]);
+    const handler = () => {};
+    const classRef = class {};
+    Reflect.defineMetadata(
+      "anyPermissions",
+      ["system:user:add", "system:user:edit"],
+      handler,
+    );
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { id: 2, isAdmin: false, status: 1 } }),
+      }),
+      getHandler: () => handler,
+      getClass: () => classRef,
+    } as unknown as ExecutionContext;
+
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it("anyOf 权限一个都不命中时应拒绝", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:role:list" },
+    ]);
+    const handler = () => {};
+    const classRef = class {};
+    Reflect.defineMetadata(
+      "anyPermissions",
+      ["system:user:add", "system:user:edit"],
+      handler,
+    );
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { id: 2, isAdmin: false, status: 1 } }),
+      }),
+      getHandler: () => handler,
+      getClass: () => classRef,
+    } as unknown as ExecutionContext;
+
+    expect(await guard.canActivate(context)).toBe(false);
+  });
+
+  it("非管理员用户有权限时应放行", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:user:list" },
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+    expect(await guard.canActivate(context)).toBe(true);
+  });
+
+  it("非管理员用户无匹配权限时应被拒绝", async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:role:list" },
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+    expect(await guard.canActivate(context)).toBe(false);
+  });
+
+  it("缓存版本匹配时应直接命中，不再查询数据库", async () => {
+    mockRedis.get.mockResolvedValue("3");
+    mockRedis.setMembers.mockResolvedValue([
+      "system:user:list",
+      "__VER__3",
+      "__GVER__3",
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+
+    expect(await guard.canActivate(context)).toBe(true);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("缓存版本不匹配时应视为未命中并重新查库", async () => {
+    mockRedis.get.mockResolvedValue("4");
+    mockRedis.setMembers.mockResolvedValue([
+      "system:user:list",
+      "__VER__3",
+      "__GVER__3",
+    ]);
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:user:list" },
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+
+    expect(await guard.canActivate(context)).toBe(true);
+    expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+  });
+
+  it("回写缓存时应通过 Lua 原子校验版本并写入 SADD/EXPIRE", async () => {
+    mockRedis.get.mockResolvedValue("5");
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:user:list" },
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+
+    await guard.canActivate(context);
+
+    expect(mockEval).toHaveBeenCalled();
+    const [
+      script,
+      keyCount,
+      key,
+      versionKey,
+      globalVersionKey,
+      version,
+      globalVersion,
+      ttl,
+      ...members
+    ] = mockEval.mock.calls[0];
+    expect(script).toContain("SADD");
+    expect(script).toContain("EXPIRE");
+    expect(keyCount).toBe(3);
+    expect(key).toBe("perm:user:2");
+    expect(versionKey).toBe("perm:ver:2");
+    expect(globalVersionKey).toBe("perm:ver:global");
+    expect(version).toBe("5");
+    expect(globalVersion).toBe("5");
+    expect(ttl).toBe("300");
+    expect(members).toContain("system:user:list");
+    expect(members).toContain("__VER__5");
+    expect(members).toContain("__GVER__5");
+  });
+
+  it("版本在查库期间变化时应跳过旧值回写", async () => {
+    mockRedis.get.mockResolvedValue("5");
+    mockEval.mockResolvedValue(0);
+    mockPrisma.$queryRaw.mockResolvedValue([
+      { permission: "system:user:list" },
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+
+    expect(await guard.canActivate(context)).toBe(true);
+    expect(mockEval).toHaveBeenCalled();
+  });
+
+  it("无权限标记与版本匹配时应返回空权限集", async () => {
+    mockRedis.get.mockResolvedValue("2");
+    mockRedis.setMembers.mockResolvedValue([
+      "__NO_PERM__",
+      "__VER__2",
+      "__GVER__2",
+    ]);
+    const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
+      "system:user:list",
+    ]);
+
+    expect(await guard.canActivate(context)).toBe(false);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+});

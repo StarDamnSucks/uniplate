@@ -1,0 +1,267 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-uniplate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env.prod 中设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-uniplate}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # 数据库只挂在内部网络，不暴露到 frontend
+    networks:
+      - backend
+    mem_limit: 2g
+    cpus: 2
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-uniplate} -d ${POSTGRES_DB:-uniplate}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Redis 只允许内部网络访问，并强制密码认证。
+    # 密码通过挂载的 redis.conf（600）传入而不是命令行参数：
+    # `--requirepass` 会出现在 docker inspect / ps 里，等于明文泄露。
+    command: ["sh", "/usr/local/bin/redis-entrypoint.sh"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+      - ./docker/redis-entrypoint.sh:/usr/local/bin/redis-entrypoint.sh:ro
+    networks:
+      - backend
+    mem_limit: 512m
+    cpus: 1
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    environment:
+      # 生产强制迁移账号与运行账号分离；缺少变量时 compose 直接拒绝启动
+      DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
+    command:
+      [
+        "packages/database/node_modules/.bin/prisma",
+        "migrate",
+        "deploy",
+        "--schema",
+        "packages/database/prisma/schema.prisma",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    # 一次性容器同样只读挂载并剥离全部 capability：
+    # Prisma/Node 只写 /tmp，运行期不需要 root 能力。
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 1
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  seed:
+    # 复用 api 镜像执行一次性 seed，避免在宿主机暴露数据库凭据
+    image: uniplate-admin-api
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    # 默认不随 up 启动，需显式 `--profile seed` 或 `docker compose run --rm seed`
+    profiles: ["seed"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}@redis:6379
+      SEED_ALLOW_DESTRUCTIVE: ${SEED_ALLOW_DESTRUCTIVE:-false}
+      # 缺失时由 seed 自身 guard 报错，避免阻塞 down/logs/config 等命令
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_MUST_CHANGE_PASSWORD: ${SEED_ADMIN_MUST_CHANGE_PASSWORD:-false}
+      # 轮换 admin 密码并强制下线；漏传会让 .env.prod 中的开关静默失效
+      SEED_ROTATE_ADMIN_PASSWORD: ${SEED_ROTATE_ADMIN_PASSWORD:-false}
+      SEED_CLEAN_OBSOLETE_MENUS: ${SEED_CLEAN_OBSOLETE_MENUS:-false}
+      SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN: ${SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN:-false}
+      # 镜像内保留 ts-node/typescript 以执行 seed.ts，并显式指定 database 包 tsconfig
+      TS_NODE_PROJECT: packages/database/tsconfig.json
+      TS_NODE_TRANSPILE_ONLY: "1"
+    command:
+      [
+        "packages/database/node_modules/.bin/ts-node",
+        "packages/database/prisma/seed.ts",
+      ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: 1
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    image: uniplate-admin-api
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 中设置 JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      # Cookie Secure 标志：留空时由 API 按请求协议/NODE_ENV 判断。
+      # 必须转发，否则 .env.prod 里的设置不会进入容器（静默失效）。
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      THROTTLE_ENABLED: ${THROTTLE_ENABLED:-true}
+      # 客户端 → 网关(ALB/Cloudflare) → nginx → API：
+      # nginx 只信任私有网络/显式配置的网关 XFF（见 docker/nginx.conf），
+      # API 只需信任 nginx 一跳。若链路中还有会追加 XFF 的代理，按实际跳数调整。
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      # 数据库连接池大小与等待超时（秒）
+      DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # 管理员 IP 白名单（逗号分隔，支持 CIDR；为空不限制）
+      ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
+      # 登录地点查询 API（为空不查询）
+      IP_GEO_API_URL: ${IP_GEO_API_URL:-}
+      # 在线日志表保留天数，0 表示不归档
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
+      # 过期日志搬入归档表的单批条数与每类日志最大批次数
+      LOG_ARCHIVE_BATCH_SIZE: ${LOG_ARCHIVE_BATCH_SIZE:-5000}
+      LOG_ARCHIVE_MAX_BATCHES: ${LOG_ARCHIVE_MAX_BATCHES:-100}
+    # 仅绑定宿主机回环，外部统一经 nginx 访问，避免绕过反向代理
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - frontend
+      - backend
+    # 运行时不需要写根文件系统；Node/Prisma 临时文件写入 tmpfs
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 2
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    # 生产必须由前置网关终结 HTTPS 并转发 X-Forwarded-Proto: https；
+    # 明文 80 仅用于内网临时验证。容器内 nginx 以非 root 监听 8080。
+    # 默认仅绑定宿主机回环；前置网关在同一主机时可直接使用。
+    # 网关在外部（ALB/Cloudflare/独立机器）时，设置 WEB_BIND_ADDRESS=0.0.0.0
+    # 或指定内网网卡地址，并确保只有网关网段可达。
+    ports:
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:80:8080"
+    # 前置网关不在 127.0.0.1 时，挂载可信代理声明（每个 *.conf 一条
+    # `set_real_ip_from <IP/CIDR>;`），否则 nginx 会忽略 XFF，所有请求
+    # 都以 nginx 自身 IP 进入 ADMIN_IP_ALLOWLIST 判断。
+    # volumes:
+    #   - ./docker/trusted-proxies:/etc/nginx/trusted-proxies:ro
+    networks:
+      - frontend
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/lib/nginx
+      - /var/run
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 1
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 静态前端不依赖 API 就绪：DB/Redis 抖动时仍应能启动并展示登录页，
+    # API 恢复后由网关重试，而不是把 web 容器一起拖住。
+    depends_on:
+      api:
+        condition: service_started
+
+networks:
+  # 对外网络：web ↔ api
+  frontend:
+  # 内部网络：api/migrate/seed ↔ postgres/redis，禁止访问外网
+  backend:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { createPinoHttpOptions } from "@/config/logger";
+
+describe("createPinoHttpOptions", () => {
+  it("生产环境使用 info 级别", () => {
+    expect(createPinoHttpOptions("production").level).toBe("info");
+  });
+
+  it("非生产环境使用 debug 级别", () => {
+    expect(createPinoHttpOptions("development").level).toBe("debug");
+  });
+
+  it("脱敏 Authorization、Cookie 和 Set-Cookie", () => {
+    const options = createPinoHttpOptions("production");
+
+    expect(options.redact).toEqual(
+      expect.arrayContaining([
+        "req.headers.authorization",
+        "req.headers.cookie",
+        "res.headers['set-cookie']",
+      ]),
+    );
+  });
+
+  it("复用客户端传入的 X-Request-Id", () => {
+    const options = createPinoHttpOptions("production");
+    const req = {
+      headers: { "x-request-id": "client-request-id" },
+    } as any;
+    const res = { setHeader: vi.fn() } as any;
+
+    expect(options.genReqId?.(req, res)).toBe("client-request-id");
+    expect(res.setHeader).toHaveBeenCalledWith(
+      "X-Request-Id",
+      "client-request-id",
+    );
+  });
+
+  it("非法 X-Request-Id 应替换为 UUID", () => {
+    const options = createPinoHttpOptions("production");
+    const req = {
+      headers: { "x-request-id": "bad id\nwith-newline" },
+    } as any;
+    const res = { setHeader: vi.fn() } as any;
+
+    const requestId = options.genReqId?.(req, res);
+
+    expect(requestId).not.toBe("bad id\nwith-newline");
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(res.setHeader).toHaveBeenCalledWith("X-Request-Id", requestId);
+  });
+
+  it("未传 X-Request-Id 时生成 UUID 并写入响应头", () => {
+    const options = createPinoHttpOptions("production");
+    const req = { headers: {} } as any;
+    const res = { setHeader: vi.fn() } as any;
+
+    const requestId = options.genReqId?.(req, res);
+
+    expect(requestId).toEqual(expect.any(String));
+    expect(requestId).not.toBe("");
+    expect(res.setHeader).toHaveBeenCalledWith("X-Request-Id", requestId);
+  });
+});

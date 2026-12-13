@@ -1,0 +1,65 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:22-alpine AS builder
+
+RUN corepack enable
+WORKDIR /app
+
+# 先只拷贝清单与锁文件：依赖层只在依赖变化时失效，
+# 否则任何源码改动都会触发全量重装（pnpm install 是构建里最慢的一步）。
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/admin-api/package.json ./apps/admin-api/package.json
+COPY apps/admin-web/package.json ./apps/admin-web/package.json
+COPY packages/server-core/package.json ./packages/server-core/package.json
+COPY packages/system-core/package.json ./packages/system-core/package.json
+COPY packages/database/package.json ./packages/database/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+
+RUN pnpm install --frozen-lockfile
+
+# 依赖装好后再拷源码，最大化复用上面的依赖层
+COPY . .
+
+RUN pnpm -F @uniplate/database generate
+RUN pnpm -F admin-api build
+# 生产依赖裁剪：移除 devDependencies，保留 migrate 所需的 Prisma CLI
+RUN CI=true pnpm install --prod --frozen-lockfile
+# 重新生成 Prisma Client，确保裁剪后仍包含运行时引擎
+RUN pnpm -F @uniplate/database generate
+
+FROM node:22-alpine AS runner
+
+RUN addgroup -S app && adduser -S app -G app
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=builder /app/tsconfig.base.json ./tsconfig.base.json
+COPY --from=builder /app/apps/admin-api/package.json ./apps/admin-api/package.json
+COPY --from=builder /app/apps/admin-api/node_modules ./apps/admin-api/node_modules
+# main.js 已由 esbuild 全量 bundle；移除无用的 workspace symlink，避免
+# require.resolve 探针命中指向不存在源码的悬空链接。
+RUN rm -rf /app/apps/admin-api/node_modules/@uniplate \
+    /app/node_modules/.pnpm/node_modules/@uniplate \
+    /app/node_modules/.pnpm/node_modules/admin-web
+COPY --from=builder /app/apps/admin-api/dist ./apps/admin-api/dist
+COPY --from=builder /app/packages/server-core/package.json ./packages/server-core/package.json
+COPY --from=builder /app/packages/server-core/node_modules ./packages/server-core/node_modules
+COPY --from=builder /app/packages/database/package.json ./packages/database/package.json
+COPY --from=builder /app/packages/database/tsconfig.json ./packages/database/tsconfig.json
+COPY --from=builder /app/packages/database/node_modules ./packages/database/node_modules
+COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
+COPY --from=builder /app/packages/contracts ./packages/contracts
+
+USER app
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "apps/admin-api/dist/main.js"]

@@ -1,0 +1,188 @@
+/**
+ * @file 全局异常过滤器单元测试
+ *
+ * 测试 AllExceptionsFilter 对不同类型异常的处理：
+ * - HttpException：使用其原始状态码和消息
+ * - 普通异常：返回 500 和通用错误消息
+ * - UnauthorizedException：返回 401
+ */
+
+import { AllExceptionsFilter } from "../all-exceptions.filter";
+import { HttpException, HttpStatus } from "@nestjs/common";
+
+describe("AllExceptionsFilter", () => {
+  let filter: AllExceptionsFilter;
+  let mockResponse: any;
+  let mockHost: any;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(() => {
+    filter = new AllExceptionsFilter();
+    // 模拟 Express 响应对象
+    mockResponse = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    mockHost = {
+      switchToHttp: () => ({
+        getResponse: () => mockResponse,
+      }),
+    };
+  });
+
+  it("HttpException 应使用其原始状态码和消息", () => {
+    const exception = new HttpException("Not Found", HttpStatus.NOT_FOUND);
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(404);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 404,
+      message: "Not Found",
+      data: null,
+    });
+  });
+
+  it("普通异常在开发环境返回原始错误消息", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    // 非 HTTP 异常（如数据库错误）只在本地开发环境返回原始消息
+    const exception = new Error("Unexpected error");
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(500);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 500,
+      message: "Unexpected error",
+      data: null,
+    });
+  });
+
+  it("普通异常在非开发环境应隐藏内部错误信息", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    const exception = new Error("relation sys_user does not exist");
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 500,
+      message: "服务器内部错误",
+      data: null,
+    });
+  });
+
+  it("Prisma P2002 应映射为 409", () => {
+    const exception = Object.assign(new Error("Unique constraint"), {
+      code: "P2002",
+    });
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(409);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 409,
+      message: "数据已存在",
+      data: null,
+    });
+  });
+
+  it("Prisma P2003 应映射为 400", () => {
+    const exception = Object.assign(new Error("Foreign key"), {
+      code: "P2003",
+    });
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(400);
+  });
+
+  it("Prisma P2025 应映射为 404", () => {
+    const exception = Object.assign(new Error("Record not found"), {
+      code: "P2025",
+    });
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(404);
+  });
+
+  it("body-parser PayloadTooLargeError 应返回 413", () => {
+    const exception = Object.assign(new Error("request entity too large"), {
+      status: 413,
+      type: "entity.too.large",
+    });
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(413);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 413,
+      message: "请求体过大",
+      data: null,
+    });
+  });
+
+  it("Prisma P2000/P2004 应映射为 400", () => {
+    for (const code of ["P2000", "P2004"]) {
+      mockResponse.status.mockClear();
+      mockResponse.json.mockClear();
+      const exception = Object.assign(new Error("constraint"), { code });
+
+      filter.catch(exception, mockHost);
+
+      expect(mockResponse.status).toHaveBeenCalledWith(400);
+    }
+  });
+
+  it("SQLSTATE 23514 应映射为 400", () => {
+    const exception = Object.assign(
+      new Error('ConnectorError ... code: "23514"'),
+      { name: "PrismaClientUnknownRequestError" },
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(400);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 400,
+      message: "数据完整性约束校验失败",
+      data: null,
+    });
+  });
+
+  it("Prisma P2034/P2028 应映射为 409 并发冲突", () => {
+    for (const code of ["P2034", "P2028"]) {
+      mockResponse.status.mockClear();
+      mockResponse.json.mockClear();
+      const exception = Object.assign(new Error("Transaction conflict"), {
+        code,
+      });
+
+      filter.catch(exception, mockHost);
+
+      expect(mockResponse.status).toHaveBeenCalledWith(409);
+      expect(mockResponse.json).toHaveBeenCalledWith({
+        code: 409,
+        message: "并发冲突，请重试",
+        data: null,
+      });
+    }
+  });
+
+  it("UnauthorizedException 应返回 401", () => {
+    const { UnauthorizedException } = require("@nestjs/common");
+    const exception = new UnauthorizedException("Invalid token");
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(401);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 401,
+      message: "Invalid token",
+      data: null,
+    });
+  });
+});

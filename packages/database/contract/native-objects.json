@@ -1,0 +1,358 @@
+[
+  {
+    "name": "constraint sys_user_username_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_user_username_not_blank_check'\n            AND t.relname = 'sys_user'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%username%'"
+  },
+  {
+    "name": "constraint sys_user_nickname_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_user_nickname_not_blank_check'\n            AND t.relname = 'sys_user'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%nickname%'"
+  },
+  {
+    "name": "constraint sys_role_role_key_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_role_role_key_not_blank_check'\n            AND t.relname = 'sys_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%role_key%'"
+  },
+  {
+    "name": "constraint sys_role_role_name_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_role_role_name_not_blank_check'\n            AND t.relname = 'sys_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%role_name%'"
+  },
+  {
+    "name": "constraint sys_dept_dept_name_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_dept_dept_name_not_blank_check'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%dept_name%'"
+  },
+  {
+    "name": "constraint sys_menu_menu_name_not_blank_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_menu_name_not_blank_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%menu_name%'"
+  },
+  {
+    "name": "constraint sys_dept_parent_not_self_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_dept_parent_not_self_check'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%parent_id%'"
+  },
+  {
+    "name": "constraint sys_menu_parent_not_self_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_parent_not_self_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%parent_id%'"
+  },
+  {
+    "name": "constraint sys_dept_order_num_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_dept_order_num_check'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%order_num >= 0%'"
+  },
+  {
+    "name": "constraint sys_dept_parent_id_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_dept_parent_id_check'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%parent_id >= 0%'"
+  },
+  {
+    "name": "constraint sys_dept_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_dept_status_check'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_menu_order_num_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_order_num_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%order_num >= 0%'"
+  },
+  {
+    "name": "constraint sys_menu_parent_id_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_parent_id_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%parent_id >= 0%'"
+  },
+  {
+    "name": "constraint sys_menu_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_status_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_menu_type_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_menu_type_check'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%menu_type = ANY%'"
+  },
+  {
+    "name": "constraint sys_role_data_scope_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_role_data_scope_check'\n            AND t.relname = 'sys_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%data_scope >= 1%'\n            AND pg_get_constraintdef(c.oid) LIKE '%data_scope <= 5%'"
+  },
+  {
+    "name": "constraint sys_role_sort_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_role_sort_check'\n            AND t.relname = 'sys_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%role_sort >= 0%'"
+  },
+  {
+    "name": "constraint sys_role_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_role_status_check'\n            AND t.relname = 'sys_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_user_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_user_status_check'\n            AND t.relname = 'sys_user'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_login_info_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_login_info_status_check'\n            AND t.relname = 'sys_login_info'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_operation_log_status_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_operation_log_status_check'\n            AND t.relname = 'sys_operation_log'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%status = ANY%'"
+  },
+  {
+    "name": "constraint sys_operation_log_business_type_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_operation_log_business_type_check'\n            AND t.relname = 'sys_operation_log'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%business_type >= 0%'"
+  },
+  {
+    "name": "constraint sys_operation_log_request_method_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_operation_log_request_method_check'\n            AND t.relname = 'sys_operation_log'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%request_method >= 0%'\n            AND pg_get_constraintdef(c.oid) LIKE '%request_method <= 4%'"
+  },
+  {
+    "name": "constraint sys_operation_log_cost_time_check",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          WHERE c.conname = 'sys_operation_log_cost_time_check'\n            AND t.relname = 'sys_operation_log'\n            AND t.relnamespace = 'public'::regnamespace\n            AND c.contype = 'c'\n            AND c.convalidated\n            AND pg_get_constraintdef(c.oid) LIKE '%cost_time >= 0%'"
+  },
+  {
+    "name": "index sys_user_username_active_key",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_username_active_key'\n            AND indexdef LIKE '%UNIQUE%'\n            AND indexdef LIKE '%(username)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_role_role_key_active_key",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_role'\n            AND indexname = 'sys_role_role_key_active_key'\n            AND indexdef LIKE '%UNIQUE%'\n            AND indexdef LIKE '%(role_key)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_dept_parent_name_unique",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_dept'\n            AND indexname = 'sys_dept_parent_name_unique'\n            AND indexdef LIKE '%UNIQUE%'\n            AND indexdef LIKE '%(parent_id, dept_name)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_menu_permission_active_key",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_menu'\n            AND indexname = 'sys_menu_permission_active_key'\n            AND indexdef LIKE '%UNIQUE%'\n            AND indexdef LIKE '%(permission)%'\n            AND indexdef LIKE '%permission IS NOT NULL%'\n            AND indexdef LIKE '%<> ''%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_menu_path_active_key",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_menu'\n            AND indexname = 'sys_menu_path_active_key'\n            AND indexdef LIKE '%UNIQUE%'\n            AND indexdef LIKE '%(path)%'\n            AND indexdef LIKE '%path IS NOT NULL%'\n            AND indexdef LIKE '%btrim%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_operation_log_time_id_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_time_id_idx'\n            AND indexdef LIKE '%(operation_time DESC, operation_id DESC)%'"
+  },
+  {
+    "name": "index sys_login_info_time_id_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_time_id_idx'\n            AND indexdef LIKE '%(login_time DESC, info_id DESC)%'"
+  },
+  {
+    "name": "index sys_user_create_time_active_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_create_time_active_idx'\n            AND indexdef LIKE '%(create_time DESC, user_id DESC)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
+    "name": "index sys_operation_log_status_time_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_status_time_idx'\n            AND indexdef LIKE '%(status, operation_time DESC)%'"
+  },
+  {
+    "name": "index sys_user_username_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_username_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%username_search%'"
+  },
+  {
+    "name": "index sys_user_nickname_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_nickname_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%nickname%'"
+  },
+  {
+    "name": "index sys_role_role_name_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_role'\n            AND indexname = 'sys_role_role_name_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%role_name%'"
+  },
+  {
+    "name": "index sys_role_role_key_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_role'\n            AND indexname = 'sys_role_role_key_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%role_key_search%'"
+  },
+  {
+    "name": "index sys_operation_log_request_module_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_request_module_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%request_module%'"
+  },
+  {
+    "name": "index sys_operation_log_username_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_username_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%username%'"
+  },
+  {
+    "name": "index sys_operation_log_operator_ip_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_operator_ip_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%operator_ip%'"
+  },
+  {
+    "name": "index sys_login_info_username_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_username_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%username%'"
+  },
+  {
+    "name": "index sys_login_info_ip_address_trgm_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_ip_address_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%ip_address%'"
+  },
+  {
+    "name": "index sys_operation_log_archive_operation_time_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log_archive'\n            AND indexname = 'sys_operation_log_archive_operation_time_idx'\n            AND indexdef LIKE '%(operation_time)%'"
+  },
+  {
+    "name": "index sys_login_info_archive_login_time_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info_archive'\n            AND indexname = 'sys_login_info_archive_login_time_idx'\n            AND indexdef LIKE '%(login_time)%'"
+  },
+  {
+    "name": "foreign key sys_user_dept_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_user_dept_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'n'\n            AND t.relname = 'sys_user'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_dept'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_user_role_user_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_user_role_user_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_user_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_user'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_user_role_role_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_user_role_role_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_user_role'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_role'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_role_menu_role_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_role_menu_role_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_role_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_role'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_role_menu_menu_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_role_menu_menu_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_role_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_menu'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_role_dept_role_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_role_dept_role_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_role_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_role'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "foreign key sys_role_dept_dept_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_role_dept_dept_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'r'\n            AND t.relname = 'sys_role_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_dept'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "index sys_user_username_active_key valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_user_username_active_key'\n            AND tc.relname = 'sys_user'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_role_role_key_active_key valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_role_role_key_active_key'\n            AND tc.relname = 'sys_role'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_dept_parent_name_unique valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_dept_parent_name_unique'\n            AND tc.relname = 'sys_dept'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_menu_permission_active_key valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_menu_permission_active_key'\n            AND tc.relname = 'sys_menu'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_menu_path_active_key valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_menu_path_active_key'\n            AND tc.relname = 'sys_menu'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_operation_log_time_id_idx valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_operation_log_time_id_idx'\n            AND tc.relname = 'sys_operation_log'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "index sys_login_info_time_id_idx valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_login_info_time_id_idx'\n            AND tc.relname = 'sys_login_info'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "trigger sys_dept_parent_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_dept_parent_check_trg'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_dept_check_parent'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            "
+  },
+  {
+    "name": "trigger sys_menu_parent_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_menu_parent_check_trg'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_menu_check_parent'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            "
+  },
+  {
+    "name": "trigger sys_dept_soft_delete_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_dept_soft_delete_check_trg'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_dept_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            "
+  },
+  {
+    "name": "trigger sys_menu_soft_delete_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_menu_soft_delete_check_trg'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_menu_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            "
+  },
+  {
+    "name": "trigger sys_dept_delete_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_dept_delete_check_trg'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_dept_guard_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            AND (tg.tgtype & 2) <> 0\n            AND (tg.tgtype & 8) = 8"
+  },
+  {
+    "name": "trigger sys_menu_delete_check_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_menu_delete_check_trg'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_menu_guard_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            AND (tg.tgtype & 2) <> 0\n            AND (tg.tgtype & 8) = 8"
+  },
+  {
+    "name": "trigger sys_dept_tree_lock_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_dept_tree_lock_trg'\n            AND t.relname = 'sys_dept'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_dept_lock_tree'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            AND (tg.tgtype & 2) <> 0\n            AND (tg.tgtype & 1) = 0\n            AND (tg.tgtype & 28) = 28"
+  },
+  {
+    "name": "trigger sys_menu_tree_lock_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_menu_tree_lock_trg'\n            AND t.relname = 'sys_menu'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_menu_lock_tree'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            AND (tg.tgtype & 2) <> 0\n            AND (tg.tgtype & 1) = 0\n            AND (tg.tgtype & 28) = 28"
+  },
+  {
+    "name": "function sys_dept_lock_tree body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_lock_tree'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_menu_lock_tree body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_lock_tree'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_dept_check_parent body (无 advisory lock)",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_check_parent'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc NOT LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_dept_guard_soft_delete body (无 advisory lock)",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc NOT LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_menu_check_parent body (无 advisory lock)",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_check_parent'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc NOT LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_menu_guard_soft_delete body (无 advisory lock)",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc NOT LIKE '%pg_advisory_xact_lock(%'"
+  },
+  {
+    "name": "function sys_dept_guard_soft_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%不能恢复%'"
+  },
+  {
+    "name": "function sys_menu_guard_soft_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%不能恢复%'"
+  },
+  {
+    "name": "function sys_dept_guard_soft_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%存在子部门%'"
+  },
+  {
+    "name": "function sys_menu_guard_soft_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_guard_soft_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%存在子菜单%'"
+  },
+  {
+    "name": "function sys_dept_guard_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_dept_guard_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%存在子部门%'"
+  },
+  {
+    "name": "function sys_menu_guard_delete body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_menu_guard_delete'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%存在子菜单%'"
+  },
+  {
+    "name": "table sys_operation_log_archive",
+    "sql": "SELECT 1 FROM information_schema.tables\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_operation_log_archive'\n            AND table_type = 'BASE TABLE'"
+  },
+  {
+    "name": "table sys_login_info_archive",
+    "sql": "SELECT 1 FROM information_schema.tables\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_login_info_archive'\n            AND table_type = 'BASE TABLE'"
+  },
+  {
+    "name": "columns sys_operation_log = archive",
+    "sql": "SELECT 1 WHERE NOT EXISTS (\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_operation_log'\n            EXCEPT\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_operation_log_archive'\n          ) AND NOT EXISTS (\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_operation_log_archive'\n               AND column_name <> 'archived_at'\n            EXCEPT\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_operation_log'\n          )"
+  },
+  {
+    "name": "columns sys_login_info = archive",
+    "sql": "SELECT 1 WHERE NOT EXISTS (\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_login_info'\n            EXCEPT\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_login_info_archive'\n          ) AND NOT EXISTS (\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_login_info_archive'\n               AND column_name <> 'archived_at'\n            EXCEPT\n            SELECT column_name, data_type, is_nullable,\n                   COALESCE(character_maximum_length, -1),\n                   COALESCE(numeric_precision, -1),\n                   COALESCE(numeric_scale, -1),\n                   COALESCE(datetime_precision, -1)\n              FROM information_schema.columns\n             WHERE table_schema = 'public' AND table_name = 'sys_login_info'\n          )"
+  },
+  {
+    "name": "column sys_operation_log_archive.archived_at",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public' AND table_name = 'sys_operation_log_archive'\n            AND column_name = 'archived_at'"
+  },
+  {
+    "name": "column sys_login_info_archive.archived_at",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public' AND table_name = 'sys_login_info_archive'\n            AND column_name = 'archived_at'"
+  },
+  {
+    "name": "column sys_role.is_system",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public' AND table_name = 'sys_role'\n            AND column_name = 'is_system'"
+  },
+  {
+    "name": "citext sys_user.username",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_user'\n            AND column_name = 'username'\n            AND udt_name = 'citext'"
+  },
+  {
+    "name": "citext sys_role.role_key",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_role'\n            AND column_name = 'role_key'\n            AND udt_name = 'citext'"
+  },
+  {
+    "name": "generated column sys_user.username_search",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_user'\n            AND column_name = 'username_search'\n            AND is_generated = 'ALWAYS'\n            AND generation_expression LIKE '%username%'"
+  },
+  {
+    "name": "generated column sys_role.role_key_search",
+    "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_role'\n            AND column_name = 'role_key_search'\n            AND is_generated = 'ALWAYS'\n            AND generation_expression LIKE '%role_key%'"
+  }
+]
