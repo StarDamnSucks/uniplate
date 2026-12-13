@@ -2,6 +2,7 @@ name: 技术任务
 description: 重构、技术债、测试补齐、门禁与运维脚本
 title: "chore: "
 labels: ["chore"]
+projects: ["StarDamnSucks/6"]
 body:
   - type: markdown
     attributes:
