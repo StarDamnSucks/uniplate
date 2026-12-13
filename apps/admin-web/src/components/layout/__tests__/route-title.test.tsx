@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -83,7 +83,11 @@ describe("RouteTitle", () => {
     );
 
     await screen.findByTestId("menus-loaded");
-    expect(document.title).toBe("账号管理 · Uniplate");
+    // 菜单加载完成后的重渲染发生在 act 之外，RouteTitle 的 effect 可能还没跑；
+    // 断言必须等副作用落地，否则在慢机器上会读到空标题
+    await waitFor(() => {
+      expect(document.title).toBe("账号管理 · Uniplate");
+    });
   });
 
   it("应使用后端菜单标题更新 document.title", async () => {
@@ -113,6 +117,8 @@ describe("RouteTitle", () => {
     );
 
     await screen.findByTestId("menus-loaded");
-    expect(document.title).toBe("自定义页面 · Uniplate");
+    await waitFor(() => {
+      expect(document.title).toBe("自定义页面 · Uniplate");
+    });
   });
 });
