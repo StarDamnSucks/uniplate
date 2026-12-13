@@ -10,6 +10,13 @@
  *   3. add-constraint-not-valid    非 `NOT VALID` 的 `ADD CONSTRAINT`（全表校验）
  *   4. set-not-null                `ALTER COLUMN ... SET NOT NULL`（全表扫描）
  *   5. add-generated-stored-column `ADD COLUMN ... GENERATED ... STORED`（整表回填）
+ *   6. add-column-not-null-no-default `ADD COLUMN ... NOT NULL` 且无 `DEFAULT`（非空表必失败）
+ *   7. add-column-volatile-default `ADD COLUMN ... DEFAULT random()/gen_random_uuid()/nextval()`
+ *      （易变默认值会让整表重写；PG11+ 只对常量默认值免重写）
+ *   8. reindex-nonconcurrent      非 `CONCURRENTLY` 的 `REINDEX`（持锁重建）
+ *   9. cluster-or-vacuum-full     `CLUSTER` / `VACUUM FULL`（整表重写并持有排他锁）
+ *  10. lock-table                `LOCK TABLE`（显式排他锁）
+ *  11. truncate-table            `TRUNCATE`（不可回滚的数据清空）
  *
  * 只对 `LARGE_TABLES` 里的表判失败：配置级小表（sys_menu / sys_config /
  * sys_dept …）加索引、改列类型都只是毫秒级操作，一刀切会让正常迁移也过不去。
@@ -475,6 +482,48 @@ export function targetTables(statement) {
   )) {
     tables.add(normalizeTable(match[1]));
   }
+  // LOCK TABLE [ONLY] a [, b ...] [IN mode MODE] [NOWAIT]
+  for (const match of statement.matchAll(
+    /\bLOCK\s+TABLE\s+(?:ONLY\s+)?([\s\S]+?)(?:\s+IN\s+[\w\s]+?MODE|\s+NOWAIT|;|$)/gi,
+  )) {
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+/)[0];
+      if (name) tables.add(normalizeTable(name));
+    }
+  }
+  // TRUNCATE [TABLE] [ONLY] a [, b ...] [RESTART IDENTITY | CASCADE | RESTRICT]
+  for (const match of statement.matchAll(
+    /\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?([\s\S]+?)(?:\s+(?:RESTART|CONTINUE)\s+IDENTITY|\s+CASCADE|\s+RESTRICT|;|$)/gi,
+  )) {
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+/)[0];
+      if (name) tables.add(normalizeTable(name));
+    }
+  }
+  // REINDEX [(...)] TABLE [CONCURRENTLY] [schema.]tbl
+  for (const match of statement.matchAll(
+    new RegExp(
+      `\\bREINDEX\\b[\\s\\S]*?\\bTABLE\\s+(?:CONCURRENTLY\\s+)?${QUALIFIED}`,
+      "gi",
+    ),
+  )) {
+    tables.add(normalizeTable(match[1]));
+  }
+  // VACUUM [(...)] FULL [ANALYZE] [schema.]tbl
+  for (const match of statement.matchAll(
+    new RegExp(
+      `\\bVACUUM\\s+(?:\\([^)]*\\)\\s*)?FULL\\s+(?:ANALYZE\\s+)?${QUALIFIED}`,
+      "gi",
+    ),
+  )) {
+    tables.add(normalizeTable(match[1]));
+  }
+  // CLUSTER [VERBOSE] [schema.]tbl [USING index]
+  for (const match of statement.matchAll(
+    new RegExp(`\\bCLUSTER\\s+(?:VERBOSE\\s+)?${QUALIFIED}`, "gi"),
+  )) {
+    tables.add(normalizeTable(match[1]));
+  }
   return [...tables];
 }
 
@@ -545,6 +594,47 @@ function inspect(statement) {
     /\bSTORED\b/i.test(statement)
   ) {
     hits.push("add-generated-stored-column");
+  }
+
+  // 无 DEFAULT 的 NOT NULL 新列在非空表上必然失败（PG 需要 DEFAULT 才能瞬间加列）
+  if (/\bADD\s+COLUMN\b/i.test(statement)) {
+    for (const fragment of statement.split(/\bADD\s+COLUMN\b/i).slice(1)) {
+      const head = fragment.split(
+        /,\s*(?=(?:ADD|ALTER|DROP|RENAME|SET)\b)/i,
+      )[0];
+      // 生成列的 NOT NULL 由表达式决定，已由 add-generated-stored-column 覆盖
+      if (/\bGENERATED\b/i.test(head)) continue;
+      if (/\bNOT\s+NULL\b/i.test(head) && !/\bDEFAULT\b/i.test(head)) {
+        hits.push("add-column-not-null-no-default");
+        break;
+      }
+    }
+  }
+
+  // 易变默认值：PG11+ 只对常量默认值免重写，random()/gen_random_uuid() 等仍整表重写
+  if (
+    /\bADD\s+COLUMN\b/i.test(statement) &&
+    /\bDEFAULT\s+(?:\(?\s*)?(?:gen_random_uuid|uuid_generate_v\d|random|nextval|clock_timestamp)\s*\(/i.test(
+      statement,
+    )
+  ) {
+    hits.push("add-column-volatile-default");
+  }
+
+  if (/\bREINDEX\b/i.test(statement) && !/\bCONCURRENTLY\b/i.test(statement)) {
+    hits.push("reindex-nonconcurrent");
+  }
+
+  if (/\bVACUUM\s+FULL\b/i.test(statement) || /\bCLUSTER\b/i.test(statement)) {
+    hits.push("cluster-or-vacuum-full");
+  }
+
+  if (/\bLOCK\s+TABLE\b/i.test(statement)) {
+    hits.push("lock-table");
+  }
+
+  if (/\bTRUNCATE\b/i.test(statement)) {
+    hits.push("truncate-table");
   }
 
   return [...new Set(hits)];

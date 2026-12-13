@@ -372,3 +372,54 @@ test("WAIVERS 的 addedAt 不能是未来日期", () => {
   );
   assert.ok(errors.some((item) => item.includes("未来日期")));
 });
+
+test("新增规则：无 DEFAULT 的 NOT NULL 新列", () => {
+  expectViolation(
+    "ALTER TABLE sys_user ADD COLUMN flag boolean NOT NULL;",
+    "add-column-not-null-no-default",
+  );
+  expectClean(
+    "ALTER TABLE sys_user ADD COLUMN flag boolean NOT NULL DEFAULT false;",
+  );
+  // 生成列的 NOT NULL 由表达式决定，不算该规则
+  const generated = analyzeMigration(
+    'ALTER TABLE sys_user ADD COLUMN "name_search" text GENERATED ALWAYS AS ((username)::text) STORED NOT NULL;',
+  );
+  assert.ok(
+    !generated.violations.some(
+      (item) => item.rule === "add-column-not-null-no-default",
+    ),
+  );
+});
+
+test("新增规则：易变默认值整表重写", () => {
+  expectViolation(
+    "ALTER TABLE sys_user ADD COLUMN token uuid DEFAULT gen_random_uuid();",
+    "add-column-volatile-default",
+  );
+  expectClean(
+    "ALTER TABLE sys_user ADD COLUMN created_at timestamptz DEFAULT now();",
+  );
+});
+
+test("新增规则：REINDEX / LOCK TABLE / TRUNCATE", () => {
+  expectViolation("REINDEX TABLE sys_operation_log;", "reindex-nonconcurrent");
+  expectClean("REINDEX TABLE CONCURRENTLY sys_operation_log;");
+  expectViolation(
+    "LOCK TABLE sys_user IN ACCESS EXCLUSIVE MODE;",
+    "lock-table",
+  );
+  expectViolation("TRUNCATE sys_operation_log;", "truncate-table");
+});
+
+test("表名解析：LOCK / TRUNCATE / REINDEX", () => {
+  assert.deepEqual(targetTables("LOCK TABLE sys_user IN ACCESS EXCLUSIVE MODE"), [
+    "sys_user",
+  ]);
+  assert.deepEqual(targetTables("TRUNCATE TABLE ONLY sys_operation_log CASCADE"), [
+    "sys_operation_log",
+  ]);
+  assert.deepEqual(targetTables("REINDEX TABLE CONCURRENTLY public.sys_user"), [
+    "sys_user",
+  ]);
+});
