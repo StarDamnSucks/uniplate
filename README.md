@@ -1,6 +1,5 @@
 # Uniplate Admin
 
-[![CI](https://github.com/StarDamnSucks/uniplate/actions/workflows/ci.yml/badge.svg)](https://github.com/StarDamnSucks/uniplate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 基于 NestJS + React 的后台管理系统模板：RBAC、数据权限、审计日志、软删除与可测试的工程结构，开箱即可二次开发。
