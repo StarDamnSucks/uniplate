@@ -9,7 +9,7 @@
 
 | 登录 | 工作台 |
 | --- | --- |
-| ![登录页](docs/images/login.png) | ![工作台](docs/images/dashboard.png) |
+| ![登录页](assets/login.png) | ![工作台](assets/dashboard.png) |
 
 ## 特性
 
@@ -117,9 +117,6 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 
 ## 文档
 
-- [docs/architecture/](docs/architecture)：模块总览、API 端点、业务流程
-- [docs/database/](docs/database)：迁移与运维 runbook、数据完整性预检脚本
-- [docs/flowchart/](docs/flowchart)：认证、权限、菜单、部门等流程图
 - [CONTRIBUTING.md](CONTRIBUTING.md)：开发流程、提交规范与测试要求
 - [SECURITY.md](SECURITY.md)：安全策略与漏洞报告方式
 

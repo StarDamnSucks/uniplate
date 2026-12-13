@@ -13,7 +13,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const BASE_URL = process.env.SCREENSHOT_BASE_URL ?? "http://localhost:8081";
-const OUTPUT_DIR = "docs/images";
+const OUTPUT_DIR = "assets";
 const USERNAME = process.env.SCREENSHOT_USERNAME ?? "admin";
 const PASSWORD = process.env.SCREENSHOT_PASSWORD ?? "admin123";
 

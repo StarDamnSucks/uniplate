@@ -17,9 +17,9 @@
  *
  * 历史已 applied 的迁移不能改文件（会破坏 Prisma checksum），只能在
  * `WAIVERS` 里逐个登记「允许的规则 + 为什么」；新增迁移命中即失败，必须按
- * `docs/database/migration-runbook.md` 的「大表索引」流程改造后重试。
+ * 「大表索引」流程（先 CONCURRENTLY 预建、再提交迁移）改造后重试。
  *
- * 大表的实际行数/体积阈值见 `docs/database/preflight-data-integrity.sql` 第 4 节。
+ * 大表的实际行数/体积阈值见 `packages/database/prisma/preflight/preflight-data-integrity.sql` 第 4 节。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +37,7 @@ const IS_MAIN = isMainModule(import.meta.url);
  *
  * 新增业务表且预期会长大的，必须加到这里，否则它的索引/约束不受门禁保护。
  *
- * 这里必须与 `docs/database/preflight-data-integrity.sql` 第 4 节的目标表保持
+ * 这里必须与 `packages/database/prisma/preflight/preflight-data-integrity.sql` 第 4 节的目标表保持
  * 一致：预检把 `sys_role` 也按 20 万行 / 1 GB 判定是否需要维护窗口，
  * 门禁若不算它，就会出现「预检要求停机、门禁却放行」的矛盾。
  */
@@ -782,11 +782,11 @@ function main() {
     errors.push(
       `✖ 发现 ${violations.length} 处未登记的大表重型 DDL：\n${detail}\n\n` +
         "处理方式（任选其一）：\n" +
-        "  1) 按 docs/database/migration-runbook.md「大表索引」改造：先在事务外手工\n" +
+        "  1) 大表索引先拆后建：先在事务外手工\n" +
         "     CREATE INDEX CONCURRENTLY 预建索引，再提交 IF NOT EXISTS 迁移；\n" +
         "     约束改 NOT VALID + 单独 VALIDATE CONSTRAINT。\n" +
-        "  2) 若确实无法拆分（如 ALTER COLUMN TYPE 必须整表重写），先登记进 runbook 的\n" +
-        "     「大表迁移持锁清单」，再在本脚本 WAIVERS 中按规则精确豁免并写明原因。",
+        "  2) 若确实无法拆分（如 ALTER COLUMN TYPE 必须整表重写），先登记持锁清单，\n" +
+        "     再在本脚本 WAIVERS 中按规则精确豁免并写明原因。",
     );
   }
 

@@ -24,10 +24,7 @@ backups/
 AGENTS.md
 .agents/
 .superpowers/
-docs/superpowers/
-docs/plans/
-docs/prompts/
-docs/reports/
+docs/
 .mnemon/
 .dsh-kanban.json
 skills-lock.json

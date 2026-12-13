@@ -199,7 +199,7 @@ test("大表清单必须覆盖 preflight 第 4 节的全部目标表", () => {
   // 反向：清单里的每张表都应真的出现在 preflight 脚本中，避免两边漂移
   const preflightPath = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../docs/database/preflight-data-integrity.sql",
+    "../../packages/database/prisma/preflight/preflight-data-integrity.sql",
   );
   const sql = fs.readFileSync(preflightPath, "utf8");
   for (const table of LARGE_TABLES) {
