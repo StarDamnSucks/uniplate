@@ -21,7 +21,10 @@ import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
-import { SESSION_ABSOLUTE_TTL } from "./auth.constants";
+import {
+  ACCESS_TOKEN_EXPIRES_IN,
+  SESSION_ABSOLUTE_TTL,
+} from "./auth.constants";
 
 /** 用户信息接口，用于类型安全的 token 生成 */
 export interface UserInfo {
@@ -78,7 +81,9 @@ export class AuthTokenService {
       mustChangePassword: user.mustChangePassword ?? false,
       authVersion: user.authVersion ?? 0,
     };
-    const accessToken = this.jwtService.sign(payload, { expiresIn: "15m" });
+    const accessToken = this.jwtService.sign(payload, {
+      expiresIn: ACCESS_TOKEN_EXPIRES_IN,
+    });
     // Refresh Token 只需 sub（用户ID）+ jti（会话标识）+ tokenType；
     // jti 用于隔离同一用户的不同会话，tokenType 防止 Refresh Token 被当作 Access Token 使用。
     const refreshJti = randomUUID();

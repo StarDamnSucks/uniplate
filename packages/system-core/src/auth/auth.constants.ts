@@ -21,6 +21,12 @@ export const MAX_ACCOUNT_LOGIN_ATTEMPTS = 100;
 /** 账号维度登录锁定窗口（秒），60 分钟 */
 export const ACCOUNT_LOCKOUT_TTL = 3600;
 
+/** Access Token 有效期（秒），15 分钟 */
+export const ACCESS_TOKEN_TTL = 15 * 60;
+
+/** Access Token 的 JWT 有效期表达式（必须与 ACCESS_TOKEN_TTL 一致） */
+export const ACCESS_TOKEN_EXPIRES_IN = "15m";
+
 /** Refresh Token 有效期（秒），7 天 */
 export const REFRESH_TOKEN_TTL = 7 * 24 * 3600;
 
