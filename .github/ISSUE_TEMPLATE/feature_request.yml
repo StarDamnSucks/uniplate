@@ -2,6 +2,7 @@ name: 需求 / 改进
 description: 新功能、现有能力的增强或交互调整
 title: "feat: "
 labels: ["enhancement"]
+projects: ["StarDamnSucks/6"]
 body:
   - type: markdown
     attributes:

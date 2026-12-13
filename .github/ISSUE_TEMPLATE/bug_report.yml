@@ -2,6 +2,7 @@ name: Bug 报告
 description: 行为不符合预期、接口报错、UI 异常
 title: "fix: "
 labels: ["bug"]
+projects: ["StarDamnSucks/6"]
 body:
   - type: markdown
     attributes:
