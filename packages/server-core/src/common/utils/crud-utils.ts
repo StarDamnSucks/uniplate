@@ -132,6 +132,9 @@ export async function paginatedQuery<T>(
  * @param where - 目标记录条件（如 `{ userId }`）
  * @returns 实际恢复的记录数（0 表示记录不存在或未删除）
  *
+ * 注意：软删期间可能已创建占用同一唯一键的新记录，恢复会抛 P2002；
+ * 本函数不吞错，调用方需自行捕获并给出冲突提示。
+ *
  * @example
  * ```ts
  * const restored = await restoreSoftDeleted(

@@ -15,6 +15,7 @@ import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 import { RedisService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
   ACCOUNT_LOCKOUT_TTL,
   LOGIN_LOCKOUT_TTL,
@@ -154,7 +155,7 @@ export class AuthSecurityService {
       failCount >= MAX_LOGIN_ATTEMPTS ||
       accountFailCount >= MAX_ACCOUNT_LOGIN_ATTEMPTS
     ) {
-      throw new UnauthorizedException("登录失败次数过多，请稍后重试");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_ACCOUNT_LOCKED, message: "登录失败次数过多，请稍后重试" });
     }
   }
 
@@ -399,7 +400,7 @@ export class AuthSecurityService {
         this.logger.warn(
           `CSRF Token 不匹配，拒绝请求 (用户 ${userId}, 会话 ${jti ?? "legacy"})`,
         );
-        throw new UnauthorizedException("CSRF 验证失败，请重新登录");
+        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_CSRF_INVALID, message: "CSRF 验证失败，请重新登录" });
       }
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;

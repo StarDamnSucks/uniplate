@@ -81,6 +81,18 @@ export function transformPaginated<T, U = unknown>(
     }) as Omit<R, "rows"> & { rows: T[] };
 }
 
+/**
+ * 后端错误响应体。
+ *
+ * `code` 来自 @uniplate/contracts 的 ERROR_CODES（0 表示成功；错误码按域分段，
+ * 未迁移的异常按 HTTP 状态落入通用域），HTTP 状态码仍表示传输语义。
+ */
+export interface ApiErrorBody {
+  code: number;
+  message: string;
+  data: null;
+}
+
 /** API 请求超时（毫秒）；刷新租约必须长于该值 */
 export const API_TIMEOUT_MS = 30_000;
 

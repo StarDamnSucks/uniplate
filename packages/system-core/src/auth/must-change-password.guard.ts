@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { Request } from "express";
 import type { CurrentUser } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /** 强制改密期间允许访问的路径 */
 const ALLOWED_PATHS = new Set([
@@ -41,6 +42,6 @@ export class MustChangePasswordGuard implements CanActivate {
     if (!user?.mustChangePassword) return true;
     if (ALLOWED_PATHS.has(normalizePath(request.path))) return true;
 
-    throw new ForbiddenException("请先修改初始密码");
+    throw new ForbiddenException({ code: ERROR_CODES.AUTH_MUST_CHANGE_PASSWORD, message: "请先修改初始密码" });
   }
 }

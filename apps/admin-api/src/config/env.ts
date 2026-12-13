@@ -78,6 +78,40 @@ function isWeakSecret(value: string): boolean {
   return WEAK_SECRET_MARKERS.some((marker) => lower.includes(marker));
 }
 
+/**
+ * 低熵密钥启发式
+ *
+ * 长度与黑名单拦不住 `"a".repeat(32)` 这类密钥：再要求字符多样性与
+ * 至少两类字符，避免「长度达标但一猜就中」。
+ */
+function isLowEntropySecret(value: string): boolean {
+  const secret = value.trim();
+  const unique = new Set(secret).size;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
+    pattern.test(secret),
+  ).length;
+  return unique < 12 || classes < 2;
+}
+
+/** 从连接串取口令（解析失败返回空串，交给协议校验报错） */
+function databasePassword(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).password);
+  } catch {
+    return "";
+  }
+}
+
+/** 示例/占位口令：生产环境拒绝，避免把 .env.example 直接带上线 */
+function isPlaceholderDbPassword(password: string): boolean {
+  if (!password) return false;
+  const lower = password.toLowerCase();
+  if (["password", "secret", "admin", "123456", "postgres"].includes(lower)) {
+    return true;
+  }
+  return /(change-me|changeme|placeholder|your-password|example)/.test(lower);
+}
+
 /** Redis 本地默认地址：生产环境不允许静默回退到它 */
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
 
@@ -119,7 +153,13 @@ const envSchema = z
     /** HTTP 监听端口 */
     PORT: z.coerce.number().int().min(1).max(65535).default(8080),
     /** 数据库连接串 */
-    DATABASE_URL: z.string().min(1, "DATABASE_URL 不能为空"),
+    DATABASE_URL: z
+      .string()
+      .min(1, "DATABASE_URL 不能为空")
+      .refine(
+        (value) => /^postgres(ql)?:\/\//.test(value),
+        "DATABASE_URL 必须是 postgres:// 或 postgresql:// 连接串",
+      ),
     /** JWT 签名密钥 */
     JWT_SECRET: z
       .string()
@@ -176,6 +216,26 @@ const envSchema = z
         path: ["JWT_SECRET"],
         message:
           "生产环境 JWT_SECRET 至少 32 个字符，且不能使用示例/占位值（如 change-me）",
+      });
+    }
+    // 长度与黑名单之外再查熵：`"a".repeat(32)` 这类密钥长度达标但一猜就中
+    if (env.NODE_ENV === "production" && isLowEntropySecret(env.JWT_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["JWT_SECRET"],
+        message:
+          "生产环境 JWT_SECRET 字符多样性过低，请使用随机生成的高熵密钥",
+      });
+    }
+    // 连接串只校验非空时，把 .env.example 里的示例口令带上线也能启动
+    if (
+      env.NODE_ENV === "production" &&
+      isPlaceholderDbPassword(databasePassword(env.DATABASE_URL))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["DATABASE_URL"],
+        message: "生产环境 DATABASE_URL 不能使用示例/占位口令",
       });
     }
     // 生产环境不能静默回退 localhost：容器/多实例部署会连错 Redis，

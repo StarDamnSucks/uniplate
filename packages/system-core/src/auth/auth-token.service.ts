@@ -20,6 +20,7 @@ import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { SESSION_ABSOLUTE_TTL } from "./auth.constants";
 
 /** 用户信息接口，用于类型安全的 token 生成 */
@@ -117,7 +118,7 @@ export class AuthTokenService {
       };
       // 白名单：只接受显式签发的 refresh 令牌，且必须带 jti
       if (!payload.sub || payload.tokenType !== "refresh" || !payload.jti) {
-        throw new UnauthorizedException("刷新令牌无效或已过期");
+        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效或已过期" });
       }
 
       // 绝对会话上限：即使持续刷新，也不允许超过 SESSION_ABSOLUTE_TTL
@@ -127,7 +128,7 @@ export class AuthTokenService {
         sessionStart === undefined ||
         now - sessionStart > SESSION_ABSOLUTE_TTL
       ) {
-        throw new UnauthorizedException("会话已超过最长有效期，请重新登录");
+        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_SESSION_REVOKED, message: "会话已超过最长有效期，请重新登录" });
       }
 
       return payload as {
@@ -141,7 +142,7 @@ export class AuthTokenService {
       if (error instanceof UnauthorizedException) throw error;
       // jsonwebtoken 的 TokenExpiredError/JsonWebTokenError 是普通 Error，
       // 若不转换会被全局过滤器当作未知异常返回 500
-      throw new UnauthorizedException("刷新令牌无效或已过期");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效或已过期" });
     }
   }
 
@@ -205,12 +206,12 @@ export class AuthTokenService {
         payload.jti ||
         (payload.tokenType && payload.tokenType !== "access")
       ) {
-        throw new UnauthorizedException("访问令牌无效");
+        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "访问令牌无效" });
       }
       return { sub: payload.sub };
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
-      throw new UnauthorizedException("访问令牌无效或已过期");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_EXPIRED, message: "访问令牌无效或已过期" });
     }
   }
 

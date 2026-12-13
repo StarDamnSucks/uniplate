@@ -18,6 +18,7 @@ import {
 } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
 import { RefreshParams } from "./auth-http.service";
 import { AuthTokenService, UserInfo } from "./auth-token.service";
@@ -84,7 +85,7 @@ export class AuthService {
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
       await this.authSecurity.incrementLoginFailCount(failKey);
       await this.recordLoginLog(username, ip, 0, "用户不存在", userAgent);
-      throw new UnauthorizedException("用户名或密码错误");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     const passwordValid = await bcrypt.compare(password, user.password);
@@ -92,12 +93,12 @@ export class AuthService {
       await this.authSecurity.incrementLoginFailCount(failKey);
       await this.authSecurity.incrementAccountFailCount(accountFailKey);
       await this.recordLoginLog(username, ip, 0, "密码错误", userAgent);
-      throw new UnauthorizedException("用户名或密码错误");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     if (user.status !== 1) {
       await this.recordLoginLog(username, ip, 0, "账号已停用", userAgent);
-      throw new UnauthorizedException("用户名或密码错误");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     // 查询角色 ID 列表，编码进 JWT
@@ -126,7 +127,7 @@ export class AuthService {
     // 会话，与 refresh 路径保持一致：失败即 401。
     if (!stored.success) {
       await this.recordLoginLog(username, ip, 0, "会话创建失败", userAgent);
-      throw new UnauthorizedException("用户名或密码错误");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
     await this.authTokenRotation.storeRotationJti(user.userId, refreshToken);
 
@@ -168,9 +169,9 @@ export class AuthService {
     const { refreshToken, csrfToken, csrfHeader } = params;
 
     // ---- 输入校验 ----
-    if (!refreshToken) throw new UnauthorizedException("缺少刷新令牌");
+    if (!refreshToken) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "缺少刷新令牌" });
     if (!csrfToken || csrfToken !== csrfHeader)
-      throw new UnauthorizedException("CSRF 校验失败");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_CSRF_INVALID, message: "CSRF 校验失败" });
 
     // ---- 解密 Payload，获取用户标识 ----
     const payload = this.authToken.verifyRefreshToken(refreshToken);
@@ -186,20 +187,20 @@ export class AuthService {
 
     // ---- 查询用户 ----
     const user = await this.authUser.findById(payload.sub);
-    if (!user) throw new UnauthorizedException("用户不存在");
+    if (!user) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "用户不存在" });
     // 停用用户即使持有有效 Refresh Token 也不允许续期
     if (user.status !== 1)
-      throw new UnauthorizedException("账号已停用，请重新登录");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_ACCOUNT_DISABLED, message: "账号已停用，请重新登录" });
 
     // ---- 比对 Refresh Token 哈希 ----
     const storedHash = user.refreshTokenHash;
-    if (!storedHash) throw new UnauthorizedException("刷新令牌不存在");
+    if (!storedHash) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌不存在" });
 
     const tokenValid = await this.authToken.validateRefreshToken(
       refreshToken,
       storedHash,
     );
-    if (!tokenValid) throw new UnauthorizedException("刷新令牌无效");
+    if (!tokenValid) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效" });
 
     // ---- Rotation 检测 ----
     const rotation = await this.authTokenRotation.verifyRotation(
@@ -208,7 +209,7 @@ export class AuthService {
       storedHash,
     );
     if (!rotation.valid) {
-      throw new UnauthorizedException(rotation.reason);
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: rotation.reason });
     }
 
     // ---- 查询角色 ----
@@ -240,7 +241,7 @@ export class AuthService {
     // 单会话策略：条件更新失败说明另一个请求已经完成轮换。
     // 前端通过跨标签页刷新锁串行化刷新；服务端明确返回 401，不再做不安全的 token 复用。
     if (!storeResult.success) {
-      throw new UnauthorizedException("刷新令牌已失效，请重新登录");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌已失效，请重新登录" });
     }
 
     await this.authTokenRotation.storeRotationJti(
@@ -284,7 +285,7 @@ export class AuthService {
     accessToken?: string,
   ) {
     if (oldPassword === newPassword) {
-      throw new BadRequestException("新密码不能与原密码相同");
+      throw new BadRequestException({ code: ERROR_CODES.AUTH_PASSWORD_SAME, message: "新密码不能与原密码相同" });
     }
 
     const user = await this.prisma.sysUser.findFirst({
@@ -292,12 +293,12 @@ export class AuthService {
       select: { password: true, status: true },
     });
     if (!user || user.status !== 1) {
-      throw new UnauthorizedException("用户不存在或已停用");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_ACCOUNT_DISABLED, message: "用户不存在或已停用" });
     }
 
     const valid = await bcrypt.compare(oldPassword, user.password);
     if (!valid) {
-      throw new BadRequestException("原密码不正确");
+      throw new BadRequestException({ code: ERROR_CODES.AUTH_PASSWORD_INCORRECT, message: "原密码不正确" });
     }
 
     await this.prisma.sysUser.update({
