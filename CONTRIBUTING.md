@@ -33,6 +33,17 @@ fix(auth): 修复刷新令牌并发失效
 feat(web): 用户列表支持批量禁用
 ```
 
+## 密钥扫描
+
+仓库自带 gitleaks 配置（`.gitleaks.toml`）与 pre-commit 钩子（`.githooks/pre-commit`）：
+
+```bash
+brew install gitleaks                # 需要本机已安装
+git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次）
+```
+
+未安装 gitleaks 时钩子只提示、不阻塞提交。手动扫描全历史：`gitleaks git --redact`。
+
 ## 合并前检查
 
 一次性跑全套门禁（需要已安装依赖）：

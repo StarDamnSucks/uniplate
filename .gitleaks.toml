@@ -1,0 +1,17 @@
+# gitleaks 配置：继承默认规则，仅放行仓库中已知的占位值。
+#
+# 用法：
+#   gitleaks dir .                    # 扫描工作区
+#   gitleaks git --redact             # 扫描全历史
+#   gitleaks protect --staged --redact # 提交前（pre-commit 钩子）
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "文档与 .env.example 中的占位密钥（非真实凭据）"
+regexTarget = "match"
+regexes = [
+  '''dev-secret-please-change-me''',
+  '''change-me-to-a-long-random-string''',
+  '''0123456789abcdef0123456789abcdef''',
+]
