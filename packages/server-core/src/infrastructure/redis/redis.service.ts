@@ -133,7 +133,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   /** 设置值（支持 TTL） */
   async set(key: string, value: string, ttl?: number): Promise<void> {
-    if (ttl) {
+    // ttl 为 0/负数时视为不过期：SET EX 0 会被 Redis 拒绝，而负数更会直接报错
+    if (ttl !== undefined && ttl > 0) {
       await this.ensureClient().set(key, value, "EX", ttl);
     } else {
       await this.ensureClient().set(key, value);

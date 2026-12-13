@@ -21,8 +21,16 @@ export function createPinoHttpOptions(nodeEnv: string): Options {
     redact: [
       "req.headers.authorization",
       "req.headers.cookie",
+      "req.headers['x-csrf-token']",
       "res.headers['set-cookie']",
     ],
+    // 健康检查与指标抓取频率高、无排查价值，忽略以降低日志噪声
+    autoLogging: {
+      ignore: (req) => {
+        const path = (req.url ?? "").split("?")[0];
+        return path === "/health" || path === "/metrics";
+      },
+    },
     genReqId: (req, res) => {
       const incoming = req.headers["x-request-id"];
       const candidate = Array.isArray(incoming) ? incoming[0] : incoming;

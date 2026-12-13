@@ -14,6 +14,8 @@ COPY packages/server-core/package.json ./packages/server-core/package.json
 COPY packages/system-core/package.json ./packages/system-core/package.json
 COPY packages/database/package.json ./packages/database/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
+# 根 postinstall 会执行 prisma generate，schema 必须先于 install 就位
+COPY packages/database/prisma/schema.prisma ./packages/database/prisma/schema.prisma
 
 RUN pnpm install --frozen-lockfile
 
@@ -26,6 +28,15 @@ RUN pnpm -F admin-api build
 RUN CI=true pnpm install --prod --frozen-lockfile
 # 重新生成 Prisma Client，确保裁剪后仍包含运行时引擎
 RUN pnpm -F @uniplate/database generate
+
+# seed 专用入口：复用 builder 的依赖树执行 prisma/seed.ts，
+# api 运行镜像不再承担 seed 职责（也不再需要 ts-node 入口）。
+FROM builder AS seed
+
+RUN addgroup -S app && adduser -S app -G app
+USER app
+
+CMD ["packages/database/node_modules/.bin/ts-node", "packages/database/prisma/seed.ts"]
 
 FROM node:22-alpine AS runner
 

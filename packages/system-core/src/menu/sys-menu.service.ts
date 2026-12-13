@@ -358,33 +358,47 @@ export class SysMenuService {
       }
     }
 
-    // 检查是否有子菜单
-    const childMenuCount = await this.prisma.sysMenu.count({
-      where: { parentId: id },
-    });
-    if (childMenuCount > 0) {
-      throw new ConflictException(
-        `有 ${childMenuCount} 个子菜单，请先删除子菜单`,
-      );
-    }
+    const result = await this.prisma
+      .$transaction(async (tx) => {
+        // 与菜单树触发器的 advisory lock 一致：计数与删除在同一临界区内，
+        // 避免「计数为 0 → 并发插入子菜单/角色关联 → 删除父菜单」留下孤儿。
+        // 与 dept 一致：显式 lock_timeout，避免并发写树下无限等待；
+        // 包一层子查询是因为 pg_advisory_xact_lock 返回 void，Prisma 无法反序列化。
+        await tx.$queryRaw`SELECT set_config('lock_timeout', '5s', true) AS applied`;
+        await tx.$queryRaw`
+          SELECT 1 AS locked
+          FROM (SELECT pg_advisory_xact_lock(hashtext('sys_menu_tree')::bigint)) AS lock
+        `;
 
-    // 检查是否被角色关联
-    const roleMenuCount = await this.prisma.sysRoleMenu.count({
-      where: { menuId: id },
-    });
-    if (roleMenuCount > 0) {
-      throw new ConflictException(
-        `有 ${roleMenuCount} 个角色关联此菜单，无法删除`,
-      );
-    }
+        // 检查是否有子菜单
+        const childMenuCount = await tx.sysMenu.count({
+          where: { parentId: id },
+        });
+        if (childMenuCount > 0) {
+          throw new ConflictException(
+            `有 ${childMenuCount} 个子菜单，请先删除子菜单`,
+          );
+        }
 
-    const result = await softRemove(
-      (args) => this.prisma.sysMenu.update(args),
-      { menuId: id },
-      "菜单",
-    ).catch((e: unknown) =>
-      handlePrismaError(e, { notFoundMessage: "菜单不存在" }),
-    );
+        // 检查是否被角色关联
+        const roleMenuCount = await tx.sysRoleMenu.count({
+          where: { menuId: id },
+        });
+        if (roleMenuCount > 0) {
+          throw new ConflictException(
+            `有 ${roleMenuCount} 个角色关联此菜单，无法删除`,
+          );
+        }
+
+        return softRemove(
+          (args) => tx.sysMenu.update(args),
+          { menuId: id },
+          "菜单",
+        );
+      })
+      .catch((e: unknown) =>
+        handlePrismaError(e, { notFoundMessage: "菜单不存在" }),
+      );
     // H1: 先写库，成功后再清除缓存，避免 TOCTOU 竞态
     await this.rbacCache.invalidateFor({ entity: "menu", id, fields: ["tree"] });
 

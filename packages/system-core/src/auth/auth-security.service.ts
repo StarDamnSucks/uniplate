@@ -15,9 +15,8 @@ import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 import { RedisService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
-  ACCOUNT_LOCKOUT_TTL,
-  LOGIN_LOCKOUT_TTL,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
   REFRESH_TOKEN_TTL,
@@ -117,76 +116,39 @@ export class AuthSecurityService {
   }
 
   /**
-   * 检查账号是否被锁定
+   * 原子占用一次登录尝试
    *
-   * 同时检查「用户名 + IP」与账号维度计数器。
-   * 账号维度阈值更宽，只作为分布式撞库的兜底，降低定向锁号 DoS 风险。
+   * 先自增再判断，而不是「先读后写」：并发请求各自拿到不同的计数，
+   * 超过阈值的请求在 bcrypt 之前就被拒绝，避免并发爆破耗尽 CPU。
+   * 计数包含本次尝试；登录成功时由 clearLoginFailures 清除。
    *
-   * @param username - 用户名
-   * @throws UnauthorizedException 任一维度达到阈值时抛出
+   * @param key - 计数器 key（getFailKey / getAccountFailKey）
+   * @param ttlSeconds - 计数器有效期
+   * @param maxAttempts - 允许的最大失败次数
+   * @throws UnauthorizedException 超过阈值时抛出
    */
-  async checkLoginLocked(username: string, ip?: string): Promise<void> {
-    const failKey = this.getFailKey(username, ip);
-    const accountKey = this.getAccountFailKey(username);
-
-    let failCount = 0;
-    let accountFailCount = 0;
-    try {
-      const [ipValue, accountValue] = await Promise.all([
-        this.redis.get(failKey),
-        this.redis.get(accountKey),
-      ]);
-      failCount = ipValue ? parseInt(ipValue, 10) : 0;
-      accountFailCount = accountValue ? parseInt(accountValue, 10) : 0;
-    } catch {
-      // Redis 不可用时逐个读取内存后备计数器
-      failCount = await this.readFailCount(failKey);
-      accountFailCount = await this.readFailCount(accountKey);
-    }
-
-    if (accountFailCount >= MAX_ACCOUNT_LOGIN_ATTEMPTS) {
-      // 账号维度触发说明可能存在分布式撞库/口令喷洒，记录告警日志
-      this.logger.warn(
-        `账号级登录锁定触发: ${username.trim().toLowerCase()} (${accountFailCount} 次)`,
-      );
-    }
-    if (
-      failCount >= MAX_LOGIN_ATTEMPTS ||
-      accountFailCount >= MAX_ACCOUNT_LOGIN_ATTEMPTS
-    ) {
-      throw new UnauthorizedException("登录失败次数过多，请稍后重试");
+  async reserveLoginAttempt(
+    key: string,
+    ttlSeconds: number,
+    maxAttempts: number,
+  ): Promise<void> {
+    const count = await this.incrementFailKey(key, ttlSeconds);
+    if (count > maxAttempts) {
+      this.logger.warn(`登录尝试超限: ${key} (${count} 次)`);
+      throw new UnauthorizedException({
+        code: ERROR_CODES.AUTH_ACCOUNT_LOCKED,
+        message: "登录失败次数过多，请稍后重试",
+      });
     }
   }
 
-  /**
-   * 原子递增登录失败计数
-   *
-   * 使用 Lua 脚本保证 INCR + EXPIRE 的原子性，
-   * 避免并发请求下的竞态条件。
-   * Redis 不可用时降级到内存计数器。
-   *
-   * @param failKey - 由 getFailKey() 生成的 Redis key
-   */
-  async incrementLoginFailCount(failKey: string): Promise<void> {
-    await this.incrementFailKey(failKey, LOGIN_LOCKOUT_TTL);
-  }
-
-  /**
-   * 递增账号维度失败计数
-   *
-   * @param accountKey - 由 getAccountFailKey() 生成的 Redis key
-   */
-  async incrementAccountFailCount(accountKey: string): Promise<void> {
-    await this.incrementFailKey(accountKey, ACCOUNT_LOCKOUT_TTL);
-  }
-
-  /** 原子递增单个失败计数 key，并设置对应 TTL */
+  /** 原子递增单个失败计数 key，并设置对应 TTL；返回自增后的计数 */
   private async incrementFailKey(
     key: string,
     ttlSeconds: number,
-  ): Promise<void> {
+  ): Promise<number> {
     try {
-      await this.redis.getClient().eval(
+      const count = await this.redis.getClient().eval(
         `local count = redis.call('INCR', KEYS[1])
          if count == 1 then
            redis.call('EXPIRE', KEYS[1], ARGV[1])
@@ -196,6 +158,7 @@ export class AuthSecurityService {
         key,
         String(ttlSeconds),
       );
+      return Number(count);
     } catch {
       // Redis 不可用时使用内存计数器作为后备
       this.pruneMemoryFailCounts();
@@ -206,6 +169,7 @@ export class AuthSecurityService {
         count,
         expiresAt: Date.now() + ttlSeconds * 1000,
       });
+      return count;
     }
   }
 
@@ -399,7 +363,7 @@ export class AuthSecurityService {
         this.logger.warn(
           `CSRF Token 不匹配，拒绝请求 (用户 ${userId}, 会话 ${jti ?? "legacy"})`,
         );
-        throw new UnauthorizedException("CSRF 验证失败，请重新登录");
+        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_CSRF_INVALID, message: "CSRF 验证失败，请重新登录" });
       }
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;

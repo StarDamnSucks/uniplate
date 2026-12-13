@@ -8,7 +8,7 @@ import { IsOptional, IsInt, Min, Max } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
-import { MAX_PAGE_NUM } from '../utils/pagination';
+import { MAX_PAGE_NUM, MAX_PAGE_SIZE } from '../utils/pagination';
 
 /** 分页查询数据传输对象 */
 export class PaginationDto {
@@ -27,6 +27,6 @@ export class PaginationDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(MAX_PAGE_SIZE)
   pageSize?: number = 10;
 }

@@ -37,6 +37,8 @@ const normalUser: CurrentUser = {
 };
 
 const mockPrisma = {
+  $transaction: vi.fn((fn: any) => fn(mockPrisma)),
+  $queryRaw: vi.fn(),
   sysMenu: {
     findMany: vi.fn(),
     findUnique: vi.fn(),
@@ -590,6 +592,9 @@ describe("SysMenuService", () => {
       mockPrisma.sysRoleMenu.count.mockResolvedValue(0);
       mockPrisma.sysMenu.update.mockResolvedValue({});
       await service.remove(BigInt(1), adminUser);
+      // 计数与删除必须在同一事务、同一 advisory lock 临界区内
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
       expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
         where: { menuId: BigInt(1) },
         data: { deletedAt: expect.any(Date) },

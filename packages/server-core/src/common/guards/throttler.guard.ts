@@ -37,6 +37,10 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
   private readonly fallbackCounters = new Map<string, FallbackCounter>();
   /** 兜底计数器累计插入次数，用于摊薄全量清理开销 */
   private fallbackInsertions = 0;
+  /** 上次记录降级日志的时间（每窗口只记一条，避免 Redis 故障时刷屏） */
+  private lastFallbackLogAt = 0;
+  /** 降级日志的最小间隔 */
+  private static readonly FALLBACK_LOG_INTERVAL_MS = 60_000;
 
   /**
    * 限流存储（Redis）故障时降级为进程内限流，避免全站接口 500，
@@ -50,9 +54,16 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
       return await super.handleRequest(requestProps);
     } catch (error) {
       if (error instanceof ThrottlerException) throw error;
-      this.logger.error(
-        `限流存储不可用，降级为进程内限流: ${(error as Error).message}`,
-      );
+      const now = Date.now();
+      if (
+        now - this.lastFallbackLogAt >=
+        DevSkipThrottlerGuard.FALLBACK_LOG_INTERVAL_MS
+      ) {
+        this.lastFallbackLogAt = now;
+        this.logger.error(
+          `限流存储不可用，降级为进程内限流: ${(error as Error).message}`,
+        );
+      }
       return this.consumeFallbackQuota(requestProps);
     }
   }

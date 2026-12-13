@@ -9,6 +9,9 @@
 
 import { AllExceptionsFilter } from "../all-exceptions.filter";
 import { HttpException, HttpStatus } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
+
+import { BizException } from "../../exceptions/biz.exception";
 
 describe("AllExceptionsFilter", () => {
   let filter: AllExceptionsFilter;
@@ -40,7 +43,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(404);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 404,
+      code: 10004,
       message: "Not Found",
       data: null,
     });
@@ -55,7 +58,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(500);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 500,
+      code: 10000,
       message: "Unexpected error",
       data: null,
     });
@@ -68,7 +71,7 @@ describe("AllExceptionsFilter", () => {
     filter.catch(exception, mockHost);
 
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 500,
+      code: 10000,
       message: "服务器内部错误",
       data: null,
     });
@@ -83,7 +86,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(409);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 409,
+      code: 10006,
       message: "数据已存在",
       data: null,
     });
@@ -119,7 +122,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(413);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 413,
+      code: 10007,
       message: "请求体过大",
       data: null,
     });
@@ -147,7 +150,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(400);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 400,
+      code: 10001,
       message: "数据完整性约束校验失败",
       data: null,
     });
@@ -165,11 +168,28 @@ describe("AllExceptionsFilter", () => {
 
       expect(mockResponse.status).toHaveBeenCalledWith(409);
       expect(mockResponse.json).toHaveBeenCalledWith({
-        code: 409,
+        code: 10006,
         message: "并发冲突，请重试",
         data: null,
       });
     }
+  });
+
+  it("BizException 应使用自带业务错误码", () => {
+    const exception = new BizException(
+      ERROR_CODES.AUTH_INVALID_CREDENTIALS,
+      "用户名或密码错误",
+      401,
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(401);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: ERROR_CODES.AUTH_INVALID_CREDENTIALS,
+      message: "用户名或密码错误",
+      data: null,
+    });
   });
 
   it("UnauthorizedException 应返回 401", () => {
@@ -180,7 +200,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(401);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: 401,
+      code: 10002,
       message: "Invalid token",
       data: null,
     });

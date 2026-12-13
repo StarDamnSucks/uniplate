@@ -6,7 +6,7 @@
 --   20261101170000_tree_advisory_lock（advisory lock 串行化 + 软删除守卫）
 --
 -- 用法：
---   psql "$DATABASE_URL" -f docs/database/preflight-tree-integrity.sql
+--   psql "$DATABASE_URL" -f packages/database/prisma/preflight/preflight-tree-integrity.sql
 --
 -- 说明：
 --   1. 本脚本只执行 SELECT，不会修改任何数据。

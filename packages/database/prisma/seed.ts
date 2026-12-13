@@ -16,6 +16,7 @@ import { invalidateSeedCaches } from "./seed-cache";
 import { BUTTONS, MENUS } from "./seed-data";
 import {
   assertSeedAllowed,
+  buildSequenceSyncSql,
   cleanObsoleteMenus,
   upsertSeedMenu,
 } from "./seed-lib";
@@ -44,9 +45,7 @@ async function syncSequences(): Promise<void> {
   ] as const;
 
   for (const [table, column] of sequenceTargets) {
-    await prisma.$queryRawUnsafe(
-      `SELECT setval(pg_get_serial_sequence('${table}', '${column}'), COALESCE(MAX(${column}), 1)) FROM ${table}`,
-    );
+    await prisma.$queryRawUnsafe(buildSequenceSyncSql(table, column));
   }
 }
 

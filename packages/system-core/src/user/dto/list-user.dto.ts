@@ -45,7 +45,7 @@ export class ListUserDto extends PaginationDto {
   @MaxLength(128)
   email?: string;
 
-  @ApiPropertyOptional({ description: '部门ID（精确匹配）' })
+  @ApiPropertyOptional({ description: '部门ID（精确匹配；0 表示未分配部门）' })
   @IsOptional()
   @IsString()
   @IsBigIntId({ allowZero: true, message: "部门ID必须为非负整数字符串" })

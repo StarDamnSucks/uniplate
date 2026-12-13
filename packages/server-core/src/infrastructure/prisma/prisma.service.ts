@@ -28,6 +28,48 @@ import { auditFieldsExtension } from "./extensions/audit-fields.extension";
 /** 只有连接生命周期方法走基类 client，其余（含 $transaction/$queryRaw）全部代理到扩展客户端 */
 const LIFECYCLE_METHODS = new Set(["$connect", "$disconnect", "$on"]);
 
+/**
+ * 组装 Prisma 连接串：补齐连接池参数与语句超时。
+ *
+ * `statement_timeout` 通过 libpq 的 `options` 参数在建立连接时下发，
+ * 由 PostgreSQL 服务端取消超长语句并释放连接；它作用于每条连接、每条语句，
+ * 也覆盖事务内语句。已在连接串中显式配置的值优先，不被覆盖。
+ *
+ * @param rawUrl - 原始 DATABASE_URL
+ * @param env - 环境变量来源（便于测试）
+ * @returns 补齐参数后的连接串
+ */
+export function buildDatabaseUrl(
+  rawUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const dbUrl = new URL(rawUrl);
+  if (!dbUrl.searchParams.has("connection_limit")) {
+    dbUrl.searchParams.set(
+      "connection_limit",
+      env.DB_CONNECTION_LIMIT || "20",
+    );
+  }
+  if (!dbUrl.searchParams.has("pool_timeout")) {
+    dbUrl.searchParams.set("pool_timeout", env.DB_POOL_TIMEOUT || "10");
+  }
+  // 默认 30s：日志归档、菜单树重建等批量语句也不应无限期占用连接
+  const statementTimeout = env.DB_STATEMENT_TIMEOUT_MS || "30000";
+  const options = dbUrl.searchParams.get("options");
+  if (!options) {
+    dbUrl.searchParams.set(
+      "options",
+      `-c statement_timeout=${statementTimeout}`,
+    );
+  } else if (!options.includes("statement_timeout")) {
+    dbUrl.searchParams.set(
+      "options",
+      `${options} -c statement_timeout=${statementTimeout}`,
+    );
+  }
+  return dbUrl.toString();
+}
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
@@ -43,20 +85,11 @@ export class PrismaService
     }
 
     // 1. 创建基类客户端（配置连接池参数提升并发能力）
-    const dbUrl = new URL(process.env.DATABASE_URL);
-    if (!dbUrl.searchParams.has("connection_limit")) {
-      dbUrl.searchParams.set(
-        "connection_limit",
-        process.env.DB_CONNECTION_LIMIT || "20",
-      );
-    }
-    if (!dbUrl.searchParams.has("pool_timeout")) {
-      dbUrl.searchParams.set(
-        "pool_timeout",
-        process.env.DB_POOL_TIMEOUT || "10",
-      );
-    }
-    super({ datasources: { db: { url: dbUrl.toString() } } });
+    super({
+      datasources: {
+        db: { url: buildDatabaseUrl(process.env.DATABASE_URL) },
+      },
+    });
 
     // 2. 链式应用扩展：软删除 → 审计字段
     // Prisma 6 的 $extends 类型推断有限，as any as PrismaClient 确保运行时 Proxy 代理到正确的扩展客户端

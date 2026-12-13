@@ -157,6 +157,12 @@ describe("resolveAndApplyDataScope", () => {
     expect(where).toEqual({
       deptId: { in: [BigInt(10), BigInt(11)] },
     });
+    // 已软删部门的遗留关联不能继续被当成有效数据权限
+    expect(prisma.sysRoleDept.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ dept: { deletedAt: null } }),
+      }),
+    );
   });
 
   it("scope=3 与 scope=4 混合时应取并集（4 的子部门不能丢失）", async () => {
@@ -241,6 +247,21 @@ describe("resolveAndApplyDataScope", () => {
     expect(where).toEqual({
       deptId: { in: [BigInt(10)] },
     });
+  });
+
+  it("scope=5 与未配置部门的 scope=2 混合时应保留「仅本人」", async () => {
+    const where: Prisma.SysUserWhereInput = {};
+    await resolveAndApplyDataScope(
+      where,
+      USER,
+      cacheHelper as any,
+      createPrisma([
+        { roleId: BigInt(2), dataScope: 5 },
+        { roleId: BigInt(3), dataScope: 2 },
+      ]),
+    );
+
+    expect(where).toEqual({ userId: BigInt(1) });
   });
 
   it("角色 dataScope 缺失时应按最小权限（仅本人）处理", async () => {

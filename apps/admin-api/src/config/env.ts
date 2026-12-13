@@ -78,6 +78,43 @@ function isWeakSecret(value: string): boolean {
   return WEAK_SECRET_MARKERS.some((marker) => lower.includes(marker));
 }
 
+/**
+ * 低熵密钥启发式
+ *
+ * 长度与黑名单拦不住 `"a".repeat(32)` 这类密钥：再要求字符多样性与
+ * 至少两类字符，避免「长度达标但一猜就中」。
+ */
+function isLowEntropySecret(value: string): boolean {
+  const secret = value.trim();
+  const unique = new Set(secret).size;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
+    pattern.test(secret),
+  ).length;
+  return unique < 12 || classes < 2;
+}
+
+/** 从连接串取口令（解析失败返回空串，交给协议校验报错） */
+function databasePassword(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).password);
+  } catch {
+    return "";
+  }
+}
+
+/** 示例/占位口令：生产环境拒绝，避免把 .env.example 直接带上线 */
+function isPlaceholderDbPassword(password: string): boolean {
+  if (!password) return false;
+  const lower = password.toLowerCase();
+  if (["password", "secret", "admin", "123456", "postgres"].includes(lower)) {
+    return true;
+  }
+  return /(change-me|changeme|placeholder|your-password|example)/.test(lower);
+}
+
+/** Redis 本地默认地址：生产环境不允许静默回退到它 */
+const DEFAULT_REDIS_URL = "redis://localhost:6379";
+
 /** TRUST_PROXY：true / false / 跳数 / 命名预设 / IP 或 CIDR 列表 */
 const optionalTrustProxy = z.preprocess(
   emptyToUndefined,
@@ -115,8 +152,19 @@ const envSchema = z
     NODE_ENV: z.enum(["development", "test", "production"]),
     /** HTTP 监听端口 */
     PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+    /** PostgreSQL statement_timeout（毫秒，默认 30000；见 PrismaService） */
+    DB_STATEMENT_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1000).max(600000).optional(),
+    ),
     /** 数据库连接串 */
-    DATABASE_URL: z.string().min(1, "DATABASE_URL 不能为空"),
+    DATABASE_URL: z
+      .string()
+      .min(1, "DATABASE_URL 不能为空")
+      .refine(
+        (value) => /^postgres(ql)?:\/\//.test(value),
+        "DATABASE_URL 必须是 postgres:// 或 postgresql:// 连接串",
+      ),
     /** JWT 签名密钥 */
     JWT_SECRET: z
       .string()
@@ -126,7 +174,7 @@ const envSchema = z
         "JWT_SECRET 不能使用 dev-secret",
       ),
     /** Redis 连接串 */
-    REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+    REDIS_URL: z.string().min(1).default(DEFAULT_REDIS_URL),
     /** 允许的 CORS 源，支持逗号分隔的多个源 */
     CORS_ORIGIN: z.string().min(1).default("http://localhost:8081"),
     /** 受信代理配置 */
@@ -175,6 +223,37 @@ const envSchema = z
           "生产环境 JWT_SECRET 至少 32 个字符，且不能使用示例/占位值（如 change-me）",
       });
     }
+    // 长度与黑名单之外再查熵：`"a".repeat(32)` 这类密钥长度达标但一猜就中
+    if (env.NODE_ENV === "production" && isLowEntropySecret(env.JWT_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["JWT_SECRET"],
+        message:
+          "生产环境 JWT_SECRET 字符多样性过低，请使用随机生成的高熵密钥",
+      });
+    }
+    // 连接串只校验非空时，把 .env.example 里的示例口令带上线也能启动
+    if (
+      env.NODE_ENV === "production" &&
+      isPlaceholderDbPassword(databasePassword(env.DATABASE_URL))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["DATABASE_URL"],
+        message: "生产环境 DATABASE_URL 不能使用示例/占位口令",
+      });
+    }
+    // 生产环境不能静默回退 localhost：容器/多实例部署会连错 Redis，
+    // 缓存、限流、会话与分布式锁全部失效，而启动阶段毫无提示。
+    if (env.NODE_ENV === "production" && env.REDIS_URL === DEFAULT_REDIS_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["REDIS_URL"],
+        message:
+          "生产环境必须显式配置 REDIS_URL（不能使用默认 localhost；" +
+          "Redis 在本机时请写 redis://127.0.0.1:6379）",
+      });
+    }
     // Express 的 trust proxy=true 会信任任意跳数，XFF 可被客户端伪造，
     // 从而绕过 IP 白名单/限流并污染审计日志。生产环境只允许明确跳数或 IP/CIDR。
     if (env.NODE_ENV === "production" && env.TRUST_PROXY === "true") {
@@ -187,7 +266,13 @@ const envSchema = z
     }
     // 启用白名单时，跳数模式会让直连客户端自带 XFF 即可伪造来源 IP；
     // 必须使用明确的 IP/CIDR 列表（或 loopback 等命名预设）。
-    if (env.ADMIN_IP_ALLOWLIST && /^\d+$/.test(env.TRUST_PROXY ?? "")) {
+    // 例外：0 跳（TRUST_PROXY=false）表示完全不信任 XFF，req.ip 就是直连地址，
+    // 无法伪造来源，是允许的组合。
+    if (
+      env.ADMIN_IP_ALLOWLIST &&
+      /^\d+$/.test(env.TRUST_PROXY ?? "") &&
+      env.TRUST_PROXY !== "0"
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["TRUST_PROXY"],
@@ -217,16 +302,13 @@ const envSchema = z
         });
       }
     }
-    // 生产环境启用指标端点时必须配置访问令牌
-    if (
-      env.NODE_ENV === "production" &&
-      env.METRICS_ENABLED === "true" &&
-      !env.METRICS_TOKEN
-    ) {
+    // 启用指标端点时必须配置访问令牌：/metrics 暴露内部指标，
+    // 且服务默认监听所有网卡，非生产环境同样可能被局域网匿名访问。
+    if (env.METRICS_ENABLED === "true" && !env.METRICS_TOKEN) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["METRICS_TOKEN"],
-        message: "生产环境启用 METRICS_ENABLED 时必须设置 METRICS_TOKEN",
+        message: "启用 METRICS_ENABLED 时必须设置 METRICS_TOKEN",
       });
     }
     // 带 credentials 的 CORS 不能使用通配符，否则浏览器会直接拒绝

@@ -11,6 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { PrismaClient } from "@prisma/client";
 
+import { assertReadOnlySql } from "./lib/sql-readonly.mjs";
+
 const prisma = new PrismaClient();
 
 /** 原生对象清单（89 项） */
@@ -24,9 +26,7 @@ export const checks = JSON.parse(
 // 原生对象清单是数据文件，但每条 sql 会被 $queryRawUnsafe 执行；
 // 只允许单条只读 SELECT/WITH，防止误把写操作放进 JSON。
 for (const check of checks) {
-  if (!/^\s*(SELECT|WITH)\b/i.test(check.sql) || check.sql.includes(";")) {
-    throw new Error(`原生对象检查必须是单条只读 SQL：${check.name}`);
-  }
+  assertReadOnlySql(check.sql, check.name);
 }
 
 /**

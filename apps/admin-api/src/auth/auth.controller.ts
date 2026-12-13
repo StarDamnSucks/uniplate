@@ -212,10 +212,11 @@ export class AuthController {
 
   @Post("logout")
   @Public()
-  // 公开接口不能跳过限流：匿名客户端可无限速刷写操作日志（@BizLog）
+  // 公开接口不能跳过限流：登出会撤销会话/写黑名单，匿名客户端可无限速刷
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(200)
-  @BizLog({ businessType: 3, module: "认证" })
+  // 不挂 @BizLog：公开接口不会经过 JWT 守卫，OperationLogInterceptor 拿不到
+  // 操作者身份，挂了也永远不会写日志；登出审计由登录日志与黑名单记录承担。
   @ApiOperation({ summary: "登出" })
   @ApiOkResponse({ type: SuccessResponseDto })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {

@@ -4,7 +4,7 @@
 -- 适用迁移：20261108140000_menu_path_unique（部分唯一索引 sys_menu_path_active_key）
 --
 -- 用法：
---   psql "$DATABASE_URL" -f docs/database/preflight-menu-path.sql
+--   psql "$DATABASE_URL" -f packages/database/prisma/preflight/preflight-menu-path.sql
 --
 -- 说明：
 --   1. 本脚本只执行 SELECT，不会修改任何数据。

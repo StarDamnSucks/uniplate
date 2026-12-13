@@ -3,9 +3,12 @@ import { validateEnv } from "@/config/env";
 
 const base = {
   NODE_ENV: "development",
-  DATABASE_URL: "postgresql://user:password@localhost:5432/uniplate",
+  DATABASE_URL: "postgresql://app:dev-pass-9f3k@localhost:5432/uniplate",
   JWT_SECRET: "test-secret-key",
 };
+
+/** 通过长度/黑名单/熵校验的生产密钥 */
+const strongSecret = "aB3!dE6@gH9#jK2$mN5%pQ8&rS1*tU4(vW7";
 
 describe("validateEnv", () => {
   it("缺少 NODE_ENV 时应拒绝启动", () => {
@@ -39,11 +42,12 @@ describe("validateEnv", () => {
     const env = validateEnv({
       ...base,
       NODE_ENV: "production",
-      JWT_SECRET: "a".repeat(32),
+      JWT_SECRET: strongSecret,
       CORS_ORIGIN: "https://admin.example.com",
+      REDIS_URL: "redis://redis:6379",
     });
 
-    expect(env.JWT_SECRET).toHaveLength(32);
+    expect(env.JWT_SECRET).toBe(strongSecret);
   });
 
   it("生产环境拒绝带 credentials 的 CORS 通配符", () => {
@@ -51,7 +55,7 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         NODE_ENV: "production",
-        JWT_SECRET: "a".repeat(32),
+        JWT_SECRET: strongSecret,
         CORS_ORIGIN: "https://admin.example.com,*",
       }),
     ).toThrow(/CORS_ORIGIN/);
@@ -71,7 +75,7 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         NODE_ENV: "production",
-        JWT_SECRET: "a".repeat(32),
+        JWT_SECRET: strongSecret,
         CORS_ORIGIN: "http://localhost,http://127.0.0.1:8081",
       }),
     ).toThrow(/CORS_ORIGIN/);
@@ -81,8 +85,9 @@ describe("validateEnv", () => {
     const env = validateEnv({
       ...base,
       NODE_ENV: "production",
-      JWT_SECRET: "a".repeat(32),
+      JWT_SECRET: strongSecret,
       CORS_ORIGIN: "https://admin.example.com",
+      REDIS_URL: "redis://redis:6379",
     });
 
     expect(env.CORS_ORIGIN).toBe("https://admin.example.com");
@@ -124,10 +129,38 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         NODE_ENV: "production",
-        JWT_SECRET: "a".repeat(32),
+        JWT_SECRET: strongSecret,
         METRICS_ENABLED: "true",
       }),
     ).toThrow(/METRICS_TOKEN/);
+  });
+
+  it("非生产环境启用指标同样要求 Token（避免 /metrics 匿名暴露）", () => {
+    expect(() =>
+      validateEnv({ ...base, METRICS_ENABLED: "true" }),
+    ).toThrow(/METRICS_TOKEN/);
+  });
+
+  it("生产环境不能静默回退默认 REDIS_URL", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: strongSecret,
+        CORS_ORIGIN: "https://admin.example.com",
+      }),
+    ).toThrow(/REDIS_URL/);
+
+    // 显式配置后应通过
+    expect(
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: strongSecret,
+        CORS_ORIGIN: "https://admin.example.com",
+        REDIS_URL: "redis://redis:6379",
+      }).REDIS_URL,
+    ).toBe("redis://redis:6379");
   });
 
   it("拒绝非法的布尔开关", () => {
@@ -170,7 +203,7 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         NODE_ENV: "production",
-        JWT_SECRET: "a".repeat(32),
+        JWT_SECRET: strongSecret,
         TRUST_PROXY: "true",
       }),
     ).toThrow(/TRUST_PROXY/);
@@ -181,6 +214,24 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         TRUST_PROXY: "true",
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
+      }),
+    ).toThrow(/TRUST_PROXY/);
+  });
+
+  it("启用 ADMIN_IP_ALLOWLIST 时允许 TRUST_PROXY=false（0 跳无法伪造 XFF）", () => {
+    expect(
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "false",
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
+      }).TRUST_PROXY,
+    ).toBe("0");
+    // 跳数模式仍必须拒绝：直连客户端可自带 XFF 伪造来源
+    expect(() =>
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "2",
         ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
       }),
     ).toThrow(/TRUST_PROXY/);
@@ -234,5 +285,36 @@ describe("validateEnv", () => {
     expect(env.CORS_ORIGIN).toBe(
       "http://localhost:8081,https://admin.example.com",
     );
+  });
+
+  it("DATABASE_URL 必须是 postgres 连接串", () => {
+    expect(() =>
+      validateEnv({ ...base, DATABASE_URL: "mysql://app:pass@localhost:3306/db" }),
+    ).toThrow(/postgres/);
+  });
+
+  it("生产环境拒绝低熵 JWT_SECRET（长度达标但字符单一）", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        CORS_ORIGIN: "https://admin.example.com",
+        REDIS_URL: "redis://redis:6379",
+      }),
+    ).toThrow(/多样性/);
+  });
+
+  it("生产环境拒绝占位数据库口令", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: strongSecret,
+        DATABASE_URL: "postgresql://app:changeme@db:5432/uniplate",
+        CORS_ORIGIN: "https://admin.example.com",
+        REDIS_URL: "redis://redis:6379",
+      }),
+    ).toThrow(/占位口令/);
   });
 });

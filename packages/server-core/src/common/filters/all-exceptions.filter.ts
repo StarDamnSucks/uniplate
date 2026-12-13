@@ -24,6 +24,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import { Response } from "express";
+import { fallbackErrorCode, type ErrorCode } from "@uniplate/contracts";
 
 /** 将常见 Prisma 错误码映射为 HTTP 状态与通用消息 */
 function mapPrismaError(
@@ -101,6 +102,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       exception instanceof HttpException
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
+    // 业务异常（BizException）自带错误码；其余按 HTTP 状态映射到通用错误码，
+    // 保证响应体的 code 永远是注册表里的值，而不是裸 HTTP 状态。
+    let bizCode: ErrorCode | undefined;
 
     // 提取错误消息，统一为字符串格式
     let message: string;
@@ -111,6 +115,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = exceptionResponse;
       } else {
         const resp = exceptionResponse as Record<string, unknown>;
+        if (typeof resp.code === "number") {
+          bizCode = resp.code as ErrorCode;
+        }
         if (Array.isArray(resp.message)) {
           // class-validator 返回的多字段验证错误为数组格式，统一拼接为字符串
           message = (resp.message as string[]).join("; ");
@@ -187,7 +194,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // 返回统一格式的错误响应
     httpResponse.status(status).json({
-      code: status,
+      code: bizCode ?? fallbackErrorCode(status),
       message,
       data: null,
     });

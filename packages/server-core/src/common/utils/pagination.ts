@@ -53,7 +53,7 @@ export interface PaginationArgs {
 const DEFAULT_PAGE_NUM = 1;
 const DEFAULT_PAGE_SIZE = 10;
 /** 单页最大条数（与 PaginationDto 的 @Max(100) 保持一致） */
-const MAX_PAGE_SIZE = 100;
+export const MAX_PAGE_SIZE = 100;
 /**
  * 最大页码，避免深分页把数据库拖入大 OFFSET 扫描。
  *

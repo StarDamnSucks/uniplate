@@ -15,6 +15,7 @@ import {
 } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
 import { Reflector } from "@nestjs/core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { IS_PUBLIC_KEY } from "./public.decorator";
 
 @Injectable()
@@ -42,7 +43,7 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
     _info: unknown,
   ): TUser {
     if (err || !user) {
-      throw err || new UnauthorizedException("认证失败，请重新登录");
+      throw err || new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "认证失败，请重新登录" });
     }
     return user;
   }

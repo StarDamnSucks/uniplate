@@ -12,8 +12,13 @@ describe("PrismaOperationLogWriter", () => {
     sysDept: { findUnique },
   };
   const cache = {
-    getOrSet: vi.fn(
-      (_key: string, factory: () => Promise<unknown>, _ttl: number) =>
+    getOrSetVersioned: vi.fn(
+      (
+        _key: string,
+        _versionKey: string,
+        factory: () => Promise<unknown>,
+        _ttl: number,
+      ) =>
         factory(),
     ),
   };
@@ -24,8 +29,12 @@ describe("PrismaOperationLogWriter", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    cache.getOrSet.mockImplementation(
-      (_key: string, factory: () => Promise<unknown>) => factory(),
+    cache.getOrSetVersioned.mockImplementation(
+      (
+        _key: string,
+        _versionKey: string,
+        factory: () => Promise<unknown>,
+      ) => factory(),
     );
   });
 
@@ -37,8 +46,9 @@ describe("PrismaOperationLogWriter", () => {
 
   it("getDeptName 使用部门名缓存 key 与 300s TTL", async () => {
     await expect(writer.getDeptName("10")).resolves.toBe("研发部门");
-    expect(cache.getOrSet).toHaveBeenCalledWith(
+    expect(cache.getOrSetVersioned).toHaveBeenCalledWith(
       "cache:dept:name:10",
+      "cache:depts:ver",
       expect.any(Function),
       CACHE_TTL.DEPT_NAME,
     );
@@ -49,7 +59,7 @@ describe("PrismaOperationLogWriter", () => {
   });
 
   it("查询失败时返回空串", async () => {
-    cache.getOrSet.mockRejectedValueOnce(new Error("redis down"));
+    cache.getOrSetVersioned.mockRejectedValueOnce(new Error("redis down"));
     await expect(writer.getDeptName("10")).resolves.toBe("");
   });
 });
@@ -57,7 +67,11 @@ describe("PrismaOperationLogWriter", () => {
 describe("PrismaOperationLogWriter 边界", () => {
   it("部门不存在时返回空串", async () => {
     const cache = {
-      getOrSet: (_key: string, factory: () => Promise<unknown>) => factory(),
+      getOrSetVersioned: (
+        _key: string,
+        _versionKey: string,
+        factory: () => Promise<unknown>,
+      ) => factory(),
     };
     const prisma = {
       sysDept: { findUnique: vi.fn().mockResolvedValue(null) },

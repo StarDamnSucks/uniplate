@@ -62,6 +62,14 @@ describe("RedisService", () => {
     expect(mockClient.set).toHaveBeenCalledWith("key", "value", "EX", 60);
   });
 
+  it("set 的 TTL 为 0 或负数时应视为不过期，而不是 SET EX 0", async () => {
+    await service.set("key", "value", 0);
+    expect(mockClient.set).toHaveBeenLastCalledWith("key", "value");
+
+    await service.set("key", "value", -1);
+    expect(mockClient.set).toHaveBeenLastCalledWith("key", "value");
+  });
+
   it("get 应调用 client.get", async () => {
     mockClient.get.mockResolvedValue("value");
     const result = await service.get("key");

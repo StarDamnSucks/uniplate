@@ -19,6 +19,7 @@ import {
   Inject,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { PERMISSIONS_KEY } from "./require-permissions.decorator";
 import { ANY_PERMISSIONS_KEY } from "./require-any-permissions.decorator";
 import { PrismaService } from "@uniplate/server-core";
@@ -70,7 +71,7 @@ export class PermissionsGuard implements CanActivate {
     const { user } = context.switchToHttp().getRequest();
     if (!user) {
       // 有权限要求但无用户信息，说明认证未通过，返回 401 而非 403
-      throw new UnauthorizedException("未认证的请求");
+      throw new UnauthorizedException({ code: ERROR_CODES.UNAUTHORIZED, message: "未认证的请求" });
     }
 
     // 管理员用户跳过权限校验，直接放行

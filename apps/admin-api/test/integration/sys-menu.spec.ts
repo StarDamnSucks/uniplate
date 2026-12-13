@@ -313,7 +313,8 @@ describe("菜单管理集成测试", () => {
     it("删除不存在的菜单返回 404", async () => {
       const r = await request(app.getHttpServer()).delete("/sys-menus/99999999");
       expect(r.status).toBe(404);
-      expect(r.body.code).toBe(404);
+      // code 取自注册表：404 → ERROR_CODES.NOT_FOUND
+      expect(r.body.code).toBe(10004);
     });
   });
 

@@ -64,3 +64,23 @@ test("每条原生对象检查必须是单条只读 SQL", () => {
     assert.equal(check.sql.includes(";"), false, check.name);
   }
 });
+
+test("只读断言应拦截 CTE 写操作、setval 与 SELECT INTO", async () => {
+  const { assertReadOnlySql } = await import(
+    "../../packages/database/scripts/lib/sql-readonly.mjs"
+  );
+
+  assert.doesNotThrow(() =>
+    assertReadOnlySql(
+      "WITH x AS (SELECT 1 AS a) SELECT * FROM x WHERE a = 'UPDATE'",
+    ),
+  );
+  assert.throws(() =>
+    assertReadOnlySql("WITH d AS (DELETE FROM sys_user RETURNING *) SELECT * FROM d"),
+  );
+  assert.throws(() => assertReadOnlySql("SELECT setval('s', 1)"));
+  assert.throws(() => assertReadOnlySql("SELECT * INTO backup FROM sys_user"));
+  assert.throws(() =>
+    assertReadOnlySql("SELECT 1; DELETE FROM sys_user"),
+  );
+});

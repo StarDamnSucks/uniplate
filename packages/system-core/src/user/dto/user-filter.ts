@@ -27,8 +27,10 @@ export function buildUserFilters(query: {
     ...buildLikeFilter("usernameSearch", query.username),
     ...(query.status !== undefined ? { status: Number(query.status) } : {}),
     ...buildLikeFilter("email", query.email),
+    // deptId=0 表示「未分配部门」：sys_user.dept_id 为 NULL，
+    // 按字面 0 匹配永远查不到，必须转换成 IS NULL。
     ...(query.deptId !== undefined
-      ? { deptId: BigInt(query.deptId) }
+      ? { deptId: BigInt(query.deptId) === BigInt(0) ? null : BigInt(query.deptId) }
       : {}),
     ...(keyword
       ? {

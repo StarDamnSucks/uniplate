@@ -123,7 +123,7 @@ describe("日志管理集成测试", () => {
         "/sys-logs/operations/99999999",
       );
       expect(r.status).toBe(404);
-      expect(r.body.code).toBe(404);
+      expect(r.body.code).toBe(10004);
     });
 
     it("按用户名搜索", async () => {

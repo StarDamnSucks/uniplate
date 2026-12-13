@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
 import { buildDataScopeFilter, mergeRoleScopes } from "./data-scope";
-import { ACTIVE_ROLE_FILTER } from "./relation-filters";
+import { ACTIVE_ROLE_FILTER, NOT_DELETED_DEPT_FILTER } from "./relation-filters";
 import { normalizeAncestors } from "../dept/dept-utils";
 import { CurrentUser } from "@uniplate/server-core";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
@@ -282,7 +282,12 @@ async function resolveScopeFromDb(
   const [roleDepts, allDepts] = await Promise.all([
     customRoleIds.length > 0
       ? prisma.sysRoleDept.findMany({
-          where: { roleId: { in: customRoleIds } },
+          // 过滤历史遗留的已删除部门关联：与 getRoleDepts 的回显口径一致，
+          // 否则已删部门仍会被当成有效的数据权限。
+          where: {
+            roleId: { in: customRoleIds },
+            dept: NOT_DELETED_DEPT_FILTER,
+          },
           select: { deptId: true },
         })
       : Promise.resolve([] as Array<{ deptId: bigint }>),

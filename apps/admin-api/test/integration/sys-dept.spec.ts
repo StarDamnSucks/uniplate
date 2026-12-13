@@ -268,7 +268,7 @@ describe("部门管理集成测试", () => {
     it("删除不存在的部门返回 404", async () => {
       const r = await request(app.getHttpServer()).delete("/sys-depts/99999999");
       expect(r.status).toBe(404);
-      expect(r.body.code).toBe(404);
+      expect(r.body.code).toBe(10004);
     });
 
     it("有用户的部门删除返回 409", async () => {

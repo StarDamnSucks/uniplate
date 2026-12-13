@@ -29,6 +29,7 @@ function createTx(options: {
   const existingRoleIds = options.existingRoleIds ?? [];
 
   return {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     sysRole: {
       // 模拟软删除扩展：只返回传入 ID 中真实存在的行
       findMany: vi.fn(async ({ where }: any) => {
@@ -88,6 +89,24 @@ describe("validateRoleIds 停用角色校验", () => {
 });
 
 describe("UserRoleService.assignRoles 停用角色校验", () => {
+  it("应先锁定角色行再写关联表（与角色删除串行化）", async () => {
+    const order: string[] = [];
+    const tx = createTx({ roles: { "1": 1 } });
+    tx.$queryRaw.mockImplementation(async () => {
+      order.push("lock");
+      return [];
+    });
+    tx.sysUserRole.deleteMany.mockImplementation(async () => {
+      order.push("write");
+      return { count: 0 };
+    });
+    const service = new UserRoleService();
+
+    await service.assignRoles(tx, BigInt(9), ["1"]);
+
+    expect(order).toEqual(["lock", "write"]);
+  });
+
   it("应把用户当前关联传给校验，允许保留原有停用角色", async () => {
     const tx = createTx({ roles: { "1": 1, "3": 0 }, existingRoleIds: ["3"] });
     const service = new UserRoleService();

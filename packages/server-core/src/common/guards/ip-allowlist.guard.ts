@@ -49,13 +49,24 @@ function matches(ip: string, entry: string): boolean {
   }
 }
 
+/**
+ * 归一化请求路径
+ *
+ * Express 默认不区分大小写且忽略尾斜杠，`/Health/` 与 `/health` 会命中
+ * 同一个 health controller，白名单例外必须按同一路径处理。
+ */
+function normalizePath(path: string): string {
+  const trimmed = path.replace(/\/+$/, "");
+  return (trimmed.length > 0 ? trimmed : "/").toLowerCase();
+}
+
 @Injectable()
 export class IpAllowlistGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
 
     // 仅健康检查始终放行；/metrics 也受白名单约束
-    if (request.path === "/health") return true;
+    if (normalizePath(request.path) === "/health") return true;
 
     const allowlist = getAllowlist();
     if (allowlist.length === 0) return true;

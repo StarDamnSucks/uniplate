@@ -23,7 +23,7 @@
 --   3. 从旧备份恢复（db-restore）后核对数据是否完整。
 --
 -- 用法（由与 `prisma migrate` 相同的数据库角色执行，需要 CREATE SCHEMA 权限）：
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/database/preflight-legacy-authz.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f packages/database/prisma/preflight/preflight-legacy-authz.sql
 --
 -- 全新库（尚未 migrate）执行本脚本不会创建任何快照，也不会报错。
 -- 升级验证完成后可删除快照（含用户→角色映射，不宜长期保留）：

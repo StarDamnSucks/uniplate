@@ -96,12 +96,21 @@ export class LogRetentionService {
   private static readonly LOCK_KEY = "lock:log:retention";
   private static readonly LOCK_TTL_SECONDS = 600;
 
+  /** 锁续期间隔：TTL 的 1/3，最短 1 秒 */
+  private static renewIntervalMs(ttlSeconds: number): number {
+    return Math.max(1000, Math.floor((ttlSeconds * 1000) / 3));
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
   ) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  // 容器默认 UTC：不指定时区时 03:00 实际落在北京时间 11:00。
+  // 产品按东八区运营，允许用 LOG_RETENTION_TIMEZONE 覆盖。
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, {
+    timeZone: process.env.LOG_RETENTION_TIMEZONE?.trim() || "Asia/Shanghai",
+  })
   async handleCron(): Promise<void> {
     // 空字符串（compose 里的空默认值）视为未配置，使用默认保留天数
     const raw = process.env.LOG_RETENTION_DAYS?.trim();
@@ -180,6 +189,32 @@ export class LogRetentionService {
       };
     }
 
+    // Redis 不可用时默认仍降级执行（归档幂等，不能因缓存故障停掉保留策略）；
+    // 多实例部署可设 LOG_ARCHIVE_REQUIRE_LOCK=true，宁可不归档也不要并发重复扫描。
+    if (!lock.owner && process.env.LOG_ARCHIVE_REQUIRE_LOCK === "true") {
+      if (options?.throwOnBusy) {
+        throw new ConflictException("日志归档锁不可用，请稍后重试");
+      }
+      this.logger.warn(
+        "Redis 不可用且 LOG_ARCHIVE_REQUIRE_LOCK=true，跳过本次归档",
+      );
+      return {
+        operationLogs: 0,
+        loginLogs: 0,
+        truncated: false,
+        conflicted: false,
+      };
+    }
+
+    // 大批量归档可能超过锁 TTL：定期续期，避免锁过期后另一个实例并发归档
+    const renewTimer: ReturnType<typeof setInterval> | undefined = lock.owner
+      ? setInterval(
+          () => void this.renewLock(lock.owner, lockTtlSeconds),
+          LogRetentionService.renewIntervalMs(lockTtlSeconds),
+        )
+      : undefined;
+    renewTimer?.unref?.();
+
     try {
       let operations: DomainArchiveResult = {
         deleted: 0,
@@ -240,6 +275,7 @@ export class LogRetentionService {
         conflicted: operations.conflicted || logins.conflicted,
       };
     } finally {
+      if (renewTimer) clearInterval(renewTimer);
       await this.releaseLock(lock.owner);
     }
   }
@@ -412,6 +448,34 @@ export class LogRetentionService {
       );
     } catch {
       // 锁会在 TTL 后自动释放
+    }
+  }
+
+  /**
+   * 续期归档锁（仅当仍由本实例持有时）
+   *
+   * 大批量归档耗时可能超过锁 TTL；不续期会让锁提前过期，
+   * 另一个实例就可能同时归档。续期失败只记录日志，不中断归档。
+   */
+  private async renewLock(owner: string, ttlSeconds: number): Promise<void> {
+    if (!owner) return;
+    try {
+      const renewed = await this.redis.getClient().eval(
+        `if redis.call('GET', KEYS[1]) == ARGV[1] then
+           return redis.call('EXPIRE', KEYS[1], ARGV[2])
+         else
+           return 0
+         end`,
+        1,
+        LogRetentionService.LOCK_KEY,
+        owner,
+        ttlSeconds,
+      );
+      if (Number(renewed) === 0) {
+        this.logger.warn("归档锁已丢失（可能已过期），本实例仍在归档");
+      }
+    } catch (error) {
+      this.logger.warn(`归档锁续期失败: ${(error as Error).message}`);
     }
   }
 

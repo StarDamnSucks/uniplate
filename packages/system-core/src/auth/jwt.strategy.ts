@@ -24,6 +24,7 @@ import { CurrentUser } from "@uniplate/server-core";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
 import { CACHE_TTL, REDIS_KEYS } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
   getJwtSecret,
   JWT_ALGORITHM,
@@ -88,13 +89,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    */
   async validate(req: Request, payload: JwtPayload): Promise<CurrentUser> {
     if (!payload.sub) {
-      throw new UnauthorizedException("无效的令牌");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "无效的令牌" });
     }
 
     // Refresh Token 必须携带 jti；显式声明为 refresh 的 Token 同样拒绝。
     // 兼容升级前已签发、无 tokenType 的 Access Token（仅存的 15 分钟窗口）。
     if (payload.jti || (payload.tokenType && payload.tokenType !== "access")) {
-      throw new UnauthorizedException("无效的令牌");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "无效的令牌" });
     }
 
     // 检查 Token 是否在黑名单中（登出后立即失效）
@@ -109,7 +110,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
         );
         if (isBlacklisted) {
-          throw new UnauthorizedException("令牌已失效");
+          throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "令牌已失效" });
         }
       }
     } catch (error) {
@@ -200,12 +201,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     if (authState.status !== 1) {
-      throw new UnauthorizedException("用户已禁用或不存在");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_ACCOUNT_DISABLED, message: "用户已禁用或不存在" });
     }
 
     // 改密/停用会递增 authVersion，旧 Access Token 立即失效
     if ((payload.authVersion ?? 0) !== authState.authVersion) {
-      throw new UnauthorizedException("登录状态已失效，请重新登录");
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_SESSION_REVOKED, message: "登录状态已失效，请重新登录" });
     }
 
     return {

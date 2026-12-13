@@ -8,6 +8,14 @@ if [ -z "${REDIS_PASSWORD:-}" ]; then
   exit 1
 fi
 
+# 密码会被原样写入配置文件：拒绝空白字符，避免换行注入额外配置项
+case "$REDIS_PASSWORD" in
+  *[[:space:]]*)
+    echo "REDIS_PASSWORD 不能包含空白字符" >&2
+    exit 1
+    ;;
+esac
+
 conf="/tmp/redis.conf"
 umask 077
 cat > "$conf" <<EOF
