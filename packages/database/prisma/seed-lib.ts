@@ -173,6 +173,20 @@ export interface SeedMenuInput {
 }
 
 /**
+ * 生成序列同步 SQL
+ *
+ * 空表时 MAX(col) 为 NULL：两参数 setval 等价于 is_called=true，下一次
+ * nextval 会从 2 开始；三参数形式显式传 is_called=false，保证空表首次
+ * create 拿到 1。
+ *
+ * @param table - 表名（调用方传入字面量，不接受外部输入）
+ * @param column - 主键列名
+ */
+export function buildSequenceSyncSql(table: string, column: string): string {
+  return `SELECT setval(pg_get_serial_sequence('${table}', '${column}'), COALESCE(MAX(${column}), 1), MAX(${column}) IS NOT NULL) FROM ${table}`;
+}
+
+/**
  * 查找基线菜单在目标库中的实际记录
  *
  * 旧库可能因人工调整或历史版本导致 ID 与 seed 基线不一致：

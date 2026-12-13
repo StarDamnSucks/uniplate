@@ -163,7 +163,8 @@ services:
       DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
       REDIS_URL: redis://:${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 中设置 JWT_SECRET}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      # 必须显式配置：回环地址在 production 会被 env.ts 直接拒绝（fail fast）
+      CORS_ORIGIN: ${CORS_ORIGIN:?请在 .env.prod 中设置 CORS_ORIGIN（允许的前端来源，逗号分隔）}
       # Cookie Secure 标志：留空时由 API 按请求协议/NODE_ENV 判断。
       # 必须转发，否则 .env.prod 里的设置不会进入容器（静默失效）。
       COOKIE_SECURE: ${COOKIE_SECURE:-}

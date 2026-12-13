@@ -8,7 +8,7 @@
 --   20261112090000_citext_trgm_generated_column（生成列整表回填）
 --
 -- 用法：
---   psql "$DATABASE_URL" -f docs/database/preflight-data-integrity.sql
+--   psql "$DATABASE_URL" -f packages/database/prisma/preflight/preflight-data-integrity.sql
 --
 -- 说明：
 --   1. 本脚本只执行 SELECT，不会修改任何数据。

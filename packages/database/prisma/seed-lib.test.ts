@@ -12,6 +12,7 @@ import {
 import {
   assertAdminPasswordStrength,
   assertSeedAllowed,
+  buildSequenceSyncSql,
   cleanObsoleteMenus,
   findExistingMenuId,
 } from "./seed-lib";
@@ -237,5 +238,14 @@ describe("findExistingMenuId", () => {
       menuId: BigInt(10),
       deletedAt: null,
     });
+  });
+});
+
+describe("buildSequenceSyncSql", () => {
+  it("空表时应让 nextval 从 1 开始（三参数 setval）", () => {
+    const sql = buildSequenceSyncSql("sys_user", "user_id");
+    expect(sql).toContain("COALESCE(MAX(user_id), 1)");
+    expect(sql).toContain("MAX(user_id) IS NOT NULL");
+    expect(sql).toContain("sys_user");
   });
 });
