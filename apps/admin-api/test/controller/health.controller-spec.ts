@@ -75,7 +75,8 @@ describe("健康检查 (controller)", () => {
       .get("/health")
       .expect(503)
       .expect((res) => {
-        expect(res.body.code).toBe(503);
+        // HTTP 状态保持传输语义，code 取自注册表：503 → ERROR_CODES.SERVICE_UNAVAILABLE
+        expect(res.body.code).toBe(10010);
         expect(res.body.message).toContain("database");
       });
   });
@@ -89,7 +90,7 @@ describe("健康检查 (controller)", () => {
       .get("/health")
       .expect(503)
       .expect((res) => {
-        expect(res.body.code).toBe(503);
+        expect(res.body.code).toBe(10010);
         expect(res.body.message).toContain("redis");
       });
   });

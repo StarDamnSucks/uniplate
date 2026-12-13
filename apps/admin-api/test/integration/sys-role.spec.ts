@@ -256,7 +256,7 @@ describe("角色管理集成测试", () => {
     it("删除不存在的角色返回 404", async () => {
       const r = await request(app.getHttpServer()).delete("/sys-roles/99999999");
       expect(r.status).toBe(404);
-      expect(r.body.code).toBe(404);
+      expect(r.body.code).toBe(10004);
     });
   });
 

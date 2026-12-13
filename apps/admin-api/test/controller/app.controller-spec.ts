@@ -63,7 +63,8 @@ describe("应用全局行为 (controller)", () => {
         .get("/test/error")
         .expect(500)
         .expect((res) => {
-          expect(res.body).toHaveProperty("code", 500);
+          // 未迁移的异常按 HTTP 状态流入「通用」域，500 → ERROR_CODES.INTERNAL_ERROR
+          expect(res.body).toHaveProperty("code", 10000);
           expect(res.body).toHaveProperty("message");
           expect(res.body.data).toBeNull();
         });
