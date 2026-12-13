@@ -50,6 +50,9 @@ export class CacheHelper {
    *
    * 支持分布式锁机制，防止多个并发请求同时查库（thundering herd）。
    *
+   * 注意：无版本号的回写无法抵御「缓存失效后并发请求回填旧值」，
+   * 对可能被失效的数据请改用 {@link getOrSetVersioned}。
+   *
    * @param key - Redis 缓存 key
    * @param factory - 缓存未命中时的回退函数（通常为数据库查询）
    * @param ttl - 缓存过期时间（秒），不传则不设过期

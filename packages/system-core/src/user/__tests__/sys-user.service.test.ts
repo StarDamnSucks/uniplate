@@ -418,6 +418,25 @@ describe("SysUserService", () => {
       expect(result).toEqual({ success: true });
     });
 
+    it("并发删除导致 P2025 时应返回 404", async () => {
+      mockPrisma.sysUser.findUnique.mockResolvedValue({
+        userId: BigInt(2),
+        isAdmin: false,
+      });
+      mockPrisma.sysUser.update.mockRejectedValue(
+        Object.assign(new Error("Record not found"), { code: "P2025" }),
+      );
+      mockBcrypt.hash.mockResolvedValue("new-hashed");
+
+      await expect(
+        service.resetPassword(
+          BigInt(2),
+          { password: "Newpass123" },
+          adminUser,
+        ),
+      ).rejects.toThrow("用户不存在");
+    });
+
     it("不能通过重置接口修改自己的密码", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({
         userId: BigInt(1),
@@ -726,6 +745,48 @@ describe("SysUserService", () => {
         id: BigInt(1),
         fields: ["status"],
       });
+    });
+
+    it("应先锁定用户行再删除角色关联（与 update 统一加锁顺序）", async () => {
+      mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
+      const order: string[] = [];
+      const mockTx = {
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUser: {
+          update: vi.fn(async () => {
+            order.push("user");
+            return { userId: 1 };
+          }),
+        },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+      mockUserRoleService.removeByUserIds.mockImplementationOnce(async () => {
+        order.push("roles");
+        return 0;
+      });
+
+      await service.remove(BigInt(1), otherAdminUser);
+
+      expect(order).toEqual(["user", "roles"]);
+    });
+
+    it("并发删除导致 P2025 时应返回 404", async () => {
+      mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
+      const mockTx = {
+        sysUser: {
+          update: vi
+            .fn()
+            .mockRejectedValue(
+              Object.assign(new Error("Record not found"), { code: "P2025" }),
+            ),
+        },
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(service.remove(BigInt(1), otherAdminUser)).rejects.toThrow(
+        "用户不存在",
+      );
     });
 
     it("用户不存在时应抛出 NotFoundException", async () => {

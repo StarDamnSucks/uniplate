@@ -305,6 +305,70 @@ describe("LogRetentionService 归档", () => {
       // 空 owner 不释放锁，避免误删其他实例的锁
       expect(redis.eval).not.toHaveBeenCalled();
     });
+
+    it("LOG_ARCHIVE_REQUIRE_LOCK=true 时 Redis 故障应跳过归档", async () => {
+      vi.stubEnv("LOG_ARCHIVE_REQUIRE_LOCK", "true");
+      const failingSet = vi.fn().mockRejectedValue(new Error("redis down"));
+      redis = {
+        getClient: () => ({ set: failingSet, eval: vi.fn(), incr: vi.fn() }),
+        set: failingSet,
+        eval: vi.fn(),
+        incr: vi.fn(),
+      } as any;
+      service = new LogRetentionService(prisma as any, redis as any);
+      const warn = vi
+        .spyOn(Logger.prototype, "warn")
+        .mockImplementation(() => {});
+
+      const result = await service.cleanup(30);
+
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(result.operationLogs).toBe(0);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("LOG_ARCHIVE_REQUIRE_LOCK"),
+      );
+    });
+
+    it("归档耗时较长时应为锁续期", async () => {
+      vi.useFakeTimers();
+      try {
+        const evalMock = vi.fn().mockResolvedValue(1);
+        const setMock = vi.fn().mockResolvedValue("OK");
+        redis = {
+          getClient: () => ({ set: setMock, eval: evalMock, incr: vi.fn() }),
+          set: setMock,
+          eval: evalMock,
+          incr: vi.fn(),
+        } as any;
+        service = new LogRetentionService(prisma as any, redis as any);
+
+        // 让第一次批量查询挂起，给续期定时器触发机会
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const original = prisma.$queryRaw.getMockImplementation()!;
+        prisma.$queryRaw.mockImplementationOnce(async (...args: unknown[]) => {
+          await gate;
+          return original(...args);
+        });
+
+        const running = service.cleanup(30);
+        await vi.advanceTimersByTimeAsync(200_000); // 默认锁 TTL 600s 的 1/3
+        release();
+        await running;
+
+        expect(evalMock).toHaveBeenCalledWith(
+          expect.stringContaining("EXPIRE"),
+          1,
+          "lock:log:retention",
+          expect.any(String),
+          600,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("archiveSingleLog", () => {

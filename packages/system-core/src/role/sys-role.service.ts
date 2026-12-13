@@ -11,10 +11,13 @@ import {
   ConflictException,
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import { CacheHelper } from "@uniplate/server-core";
 import { RbacCacheService, type RoleCacheField } from "../rbac/rbac-cache.service";
+import { isDeptInDataScope } from "../rbac/data-scope-resolver";
 import { findOrThrow } from "@uniplate/server-core";
 import { handlePrismaError } from "@uniplate/server-core";
 import { paginatedQuery } from "@uniplate/server-core";
@@ -62,6 +65,7 @@ export class SysRoleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
+    private readonly cacheHelper: CacheHelper,
   ) {}
 
   /**
@@ -153,6 +157,33 @@ export class SysRoleService {
       LIMIT 1
     `;
     return rows.length > 0;
+  }
+
+  /**
+   * 查询操作者自身拥有的全部权限标识
+   *
+   * `system:role:grant` 是「委托授权」而不是「提权通道」：被授权人只能把
+   * 自己已经拥有的权限继续授予他人，否则可以借角色分配绕过权限边界。
+   */
+  private async getUserPermissions(
+    currentUser: CurrentUser,
+  ): Promise<Set<string>> {
+    if (currentUser.isAdmin) return new Set();
+    const rows = await this.prisma.$queryRaw<Array<{ permission: string }>>`
+      SELECT DISTINCT m.permission
+      FROM sys_user_role ur
+      INNER JOIN sys_role r ON ur.role_id = r.role_id
+      INNER JOIN sys_role_menu rm ON ur.role_id = rm.role_id
+      INNER JOIN sys_menu m ON rm.menu_id = m.menu_id
+      WHERE ur.user_id = ${BigInt(currentUser.id)}
+        AND r.status = 1
+        AND r.deleted_at IS NULL
+        AND m.status = 1
+        AND m.deleted_at IS NULL
+        AND m.permission IS NOT NULL
+        AND m.permission <> ''
+    `;
+    return new Set(rows.map((row) => row.permission));
   }
 
   /** 获取表单选项用的启用角色列表 */
@@ -331,7 +362,10 @@ export class SysRoleService {
 
       return result;
     } catch (e: unknown) {
-      handlePrismaError(e, { uniqueMessage: "角色标识已存在" });
+      handlePrismaError(e, {
+        uniqueMessage: "角色标识已存在",
+        notFoundMessage: "角色不存在",
+      });
     }
   }
 
@@ -349,18 +383,29 @@ export class SysRoleService {
       throw new ConflictException("系统内置角色不允许删除");
     }
 
-    // 检查是否有用户关联该角色
-    const userRoleCount = await this.prisma.sysUserRole.count({
-      where: { roleId: id },
-    });
-    if (userRoleCount > 0) {
-      throw new ConflictException(
-        `有 ${userRoleCount} 个用户关联此角色，无法删除`,
-      );
-    }
-
-    // 使用事务保证原子性：清除菜单/部门关联 + 标记删除
+    // 使用事务保证原子性：锁定角色行 → 统计成员 → 清除菜单/部门关联 → 标记删除。
+    // 角色行锁与 assignRoles 的 FOR SHARE 串行化，避免「统计为 0 后又被并发分配」。
     await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ role_id: bigint }>>`
+        SELECT role_id
+        FROM sys_role
+        WHERE role_id = ${id}
+          AND deleted_at IS NULL
+        FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new NotFoundException("角色不存在");
+      }
+
+      const userRoleCount = await tx.sysUserRole.count({
+        where: { roleId: id },
+      });
+      if (userRoleCount > 0) {
+        throw new ConflictException(
+          `有 ${userRoleCount} 个用户关联此角色，无法删除`,
+        );
+      }
+
       await tx.sysRoleMenu.deleteMany({ where: { roleId: id } });
       await tx.sysRoleDept.deleteMany({ where: { roleId: id } });
       await tx.sysRole.update({
@@ -417,6 +462,24 @@ export class SysRoleService {
     const uniqueDeptIds = this.normalizeDeptIds(deptIds);
 
     if (uniqueDeptIds.length > 0) {
+      // 先锁定部门行，再读写角色-部门关联：部门删除事务的顺序是
+      // 「advisory lock → 部门行 FOR UPDATE → 关联表」，这里必须保持
+      // 「部门行 → 关联表」的相同顺序，否则并发时会交叉等待形成死锁。
+      const locked = await tx.$queryRaw<Array<{ dept_id: bigint }>>(
+        Prisma.sql`
+          SELECT dept_id
+          FROM sys_dept
+          WHERE dept_id IN (${Prisma.join(
+            uniqueDeptIds.map((id) => BigInt(id)),
+          )})
+            AND deleted_at IS NULL
+          FOR SHARE
+        `,
+      );
+      if (locked.length !== uniqueDeptIds.length) {
+        throw new BadRequestException("部分部门不存在或已停用");
+      }
+
       // 软删除扩展会自动过滤已删除部门：查不到即视为不存在
       const depts = await tx.sysDept.findMany({
         where: { deptId: { in: uniqueDeptIds.map((id) => BigInt(id)) } },
@@ -539,6 +602,21 @@ export class SysRoleService {
       throw new BadRequestException("仅自定义数据权限可分配部门");
     }
 
+    // 非超管只能把部门授予到自己可见的数据范围内，避免借 grant 扩大数据边界
+    if (!currentUser.isAdmin && deptIds.length > 0) {
+      for (const deptId of this.normalizeDeptIds(deptIds)) {
+        const allowed = await isDeptInDataScope(
+          BigInt(deptId),
+          currentUser,
+          this.cacheHelper,
+          this.prisma,
+        );
+        if (!allowed) {
+          throw new ForbiddenException("不能分配超出自身数据权限范围的部门");
+        }
+      }
+    }
+
     await this.prisma.$transaction(async (tx) => {
       await this.replaceRoleDepts(tx, roleId, deptIds);
     });
@@ -581,7 +659,9 @@ export class SysRoleService {
     await this.prisma.$transaction(async (tx) => {
       // 在同一事务内锁定菜单行，防止校验通过后被并发软删产生脏授权
       if (uniqueMenuIds.length > 0) {
-        const rows = await tx.$queryRaw<Array<{ menu_id: bigint }>>(
+        const rows = await tx.$queryRaw<
+          Array<{ menu_id: bigint; permission: string | null }>
+        >(
           Prisma.sql`
             SELECT menu_id
             FROM sys_menu
@@ -594,6 +674,15 @@ export class SysRoleService {
         );
         if (rows.length !== uniqueMenuIds.length) {
           throw new BadRequestException("部分菜单不存在");
+        }
+        if (!currentUser.isAdmin) {
+          const owned = await this.getUserPermissions(currentUser);
+          const missing = rows.filter(
+            (row) => row.permission && !owned.has(row.permission),
+          );
+          if (missing.length > 0) {
+            throw new ForbiddenException("不能授予自身不具备的权限");
+          }
         }
       }
 

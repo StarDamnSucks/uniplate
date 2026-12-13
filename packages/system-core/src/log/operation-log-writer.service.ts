@@ -30,8 +30,10 @@ export class PrismaOperationLogWriter implements OperationLogWriter {
 
   async getDeptName(deptId: string): Promise<string> {
     try {
-      return await this.cache.getOrSet(
+      // 带版本号写回：部门改名/结构调整时版本号递增，避免并发读把旧名称写回
+      return await this.cache.getOrSetVersioned(
         `${REDIS_KEYS.CACHE_DEPT_NAME}${deptId}`,
+        REDIS_KEYS.CACHE_DEPTS_VERSION,
         async () => {
           const dept = await this.prisma.sysDept.findUnique({
             where: { deptId: BigInt(deptId) },

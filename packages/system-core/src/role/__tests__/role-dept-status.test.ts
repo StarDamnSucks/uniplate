@@ -58,6 +58,10 @@ function createPrisma(options: {
         return deptRows.filter((row) => wanted.has(String(row.deptId)));
       }),
     },
+    // 授权前的部门行锁：本文件的用例只会请求已存在的部门
+    $queryRaw: vi.fn(async () =>
+      deptRows.map((row) => ({ dept_id: row.deptId })),
+    ),
     $transaction: vi.fn(),
   } as any;
   prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
@@ -72,7 +76,7 @@ function createService(prisma: any) {
     clearUserPermissionCaches: vi.fn(),
     clearAllPermissionCache: vi.fn(),
   };
-  return new SysRoleService(prisma, cache as any);
+  return new SysRoleService(prisma, cache as any, cache as any);
 }
 
 describe("SysRoleService.assignDepts 停用部门校验", () => {

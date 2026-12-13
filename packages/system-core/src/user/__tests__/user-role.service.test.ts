@@ -12,6 +12,7 @@ function createTx(roles: Record<string, number> = { "1": 1 }) {
     status,
   }));
   return {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     sysRole: {
       findMany: vi.fn(async ({ where }: any) => {
         const wanted = new Set(

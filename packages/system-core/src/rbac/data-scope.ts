@@ -140,7 +140,9 @@ function subtreeDeptIds(
  *   集合，用 scope=2 的语义下发（集合已展开，不再依赖 deptId 字段）。
  *
  * 说明：5 与部门范围的并集在 SQL 上应为「本部门 OR 本人」。这里取更宽松的
- * 部门范围（本部门内本人创建的记录必然也在范围内），与单角色时的既有行为一致。
+ * 部门范围（本部门内本人创建的记录必然也在范围内），与单角色时的既有行为一致；
+ * 若合并后的部门集合为空（如 scope=2 未配置任何部门），则回退为 5，
+ * 避免空集合被下发给 buildDataScopeFilter 后解析成「拒绝全部」。
  *
  * @param roles - 用户所有启用角色的数据范围
  * @param ownDeptId - 用户所在部门
@@ -191,6 +193,12 @@ export function mergeRoleScopes(
     for (const deptId of subtreeDeptIds(ownDeptId, allDepts)) {
       merged.add(String(deptId));
     }
+  }
+
+  // 并集为空但存在「仅本人」角色：空部门集合会被 buildDataScopeFilter
+  // 解析为 denyAll，比原来的 5 更严格；此时回退到 scope=5。
+  if (merged.size === 0 && scopes.includes(5)) {
+    return { dataScope: 5, deptIds: [] };
   }
 
   return {

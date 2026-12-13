@@ -659,15 +659,20 @@ export class SysUserService {
 
     const password = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
 
-    await this.prisma.sysUser.update({
-      where: { userId: id },
-      data: {
-        password,
-        refreshTokenHash: null,
-        mustChangePassword: true,
-        authVersion: { increment: 1 },
-      },
-    });
+    try {
+      await this.prisma.sysUser.update({
+        where: { userId: id },
+        data: {
+          password,
+          refreshTokenHash: null,
+          mustChangePassword: true,
+          authVersion: { increment: 1 },
+        },
+      });
+    } catch (e: unknown) {
+      // 并发删除时 update 会抛 P2025：显式映射为 404，避免落到通用错误
+      handlePrismaError(e, { notFoundMessage: "用户不存在" });
+    }
 
     await this.invalidateUserStatusCache(id);
 
@@ -697,15 +702,21 @@ export class SysUserService {
     await this.assertCanManageTargetRoles(id, currentUser);
 
     await this.prisma.$transaction(async (tx) => {
+      // 先锁用户行再删除角色关联：与 update 事务保持相同加锁顺序，
+      // 避免「用户行 ↔ 用户角色表」交叉等待导致死锁。
+      try {
+        await tx.sysUser.update({
+          where: { userId: id },
+          data: {
+            deletedAt: new Date(),
+            refreshTokenHash: null,
+            authVersion: { increment: 1 },
+          },
+        });
+      } catch (e: unknown) {
+        handlePrismaError(e, { notFoundMessage: "用户不存在" });
+      }
       await this.userRoleService.removeByUserIds(tx, [id]);
-      await tx.sysUser.update({
-        where: { userId: id },
-        data: {
-          deletedAt: new Date(),
-          refreshTokenHash: null,
-          authVersion: { increment: 1 },
-        },
-      });
     });
 
     await this.invalidatePermissionCache(id);
@@ -748,8 +759,8 @@ export class SysUserService {
     await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      await this.userRoleService.removeByUserIds(tx, bigintIds);
-      return tx.sysUser.updateMany({
+      // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
+      const updated = await tx.sysUser.updateMany({
         where: { userId: { in: bigintIds } },
         data: {
           deletedAt: new Date(),
@@ -757,6 +768,8 @@ export class SysUserService {
           authVersion: { increment: 1 },
         },
       });
+      await this.userRoleService.removeByUserIds(tx, bigintIds);
+      return updated;
     });
 
     await this.rbacCache.invalidateFor({

@@ -45,6 +45,19 @@ export class UserRoleService {
     const uniqueRoleIds = [...new Set(roleIds.map((id) => String(BigInt(id))))];
 
     if (uniqueRoleIds.length) {
+      // 与角色删除串行化：删除侧会 FOR UPDATE 锁定角色行并统计成员，
+      // 这里先取 FOR SHARE，避免「统计为 0 → 并发分配 → 角色仍被删除」留下
+      // 指向已软删角色的关联（软删除不触发外键）。
+      await tx.$queryRaw(
+        Prisma.sql`
+          SELECT role_id
+          FROM sys_role
+          WHERE role_id IN (${Prisma.join(
+            uniqueRoleIds.map((id) => BigInt(id)),
+          )})
+          FOR SHARE
+        `,
+      );
       // 传入 userId：允许保留用户原有的停用角色关联
       await validateRoleIds(tx, uniqueRoleIds, userId);
     }

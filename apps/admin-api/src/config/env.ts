@@ -78,6 +78,9 @@ function isWeakSecret(value: string): boolean {
   return WEAK_SECRET_MARKERS.some((marker) => lower.includes(marker));
 }
 
+/** Redis 本地默认地址：生产环境不允许静默回退到它 */
+const DEFAULT_REDIS_URL = "redis://localhost:6379";
+
 /** TRUST_PROXY：true / false / 跳数 / 命名预设 / IP 或 CIDR 列表 */
 const optionalTrustProxy = z.preprocess(
   emptyToUndefined,
@@ -126,7 +129,7 @@ const envSchema = z
         "JWT_SECRET 不能使用 dev-secret",
       ),
     /** Redis 连接串 */
-    REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+    REDIS_URL: z.string().min(1).default(DEFAULT_REDIS_URL),
     /** 允许的 CORS 源，支持逗号分隔的多个源 */
     CORS_ORIGIN: z.string().min(1).default("http://localhost:8081"),
     /** 受信代理配置 */
@@ -175,6 +178,17 @@ const envSchema = z
           "生产环境 JWT_SECRET 至少 32 个字符，且不能使用示例/占位值（如 change-me）",
       });
     }
+    // 生产环境不能静默回退 localhost：容器/多实例部署会连错 Redis，
+    // 缓存、限流、会话与分布式锁全部失效，而启动阶段毫无提示。
+    if (env.NODE_ENV === "production" && env.REDIS_URL === DEFAULT_REDIS_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["REDIS_URL"],
+        message:
+          "生产环境必须显式配置 REDIS_URL（不能使用默认 localhost；" +
+          "Redis 在本机时请写 redis://127.0.0.1:6379）",
+      });
+    }
     // Express 的 trust proxy=true 会信任任意跳数，XFF 可被客户端伪造，
     // 从而绕过 IP 白名单/限流并污染审计日志。生产环境只允许明确跳数或 IP/CIDR。
     if (env.NODE_ENV === "production" && env.TRUST_PROXY === "true") {
@@ -187,7 +201,13 @@ const envSchema = z
     }
     // 启用白名单时，跳数模式会让直连客户端自带 XFF 即可伪造来源 IP；
     // 必须使用明确的 IP/CIDR 列表（或 loopback 等命名预设）。
-    if (env.ADMIN_IP_ALLOWLIST && /^\d+$/.test(env.TRUST_PROXY ?? "")) {
+    // 例外：0 跳（TRUST_PROXY=false）表示完全不信任 XFF，req.ip 就是直连地址，
+    // 无法伪造来源，是允许的组合。
+    if (
+      env.ADMIN_IP_ALLOWLIST &&
+      /^\d+$/.test(env.TRUST_PROXY ?? "") &&
+      env.TRUST_PROXY !== "0"
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["TRUST_PROXY"],
@@ -217,16 +237,13 @@ const envSchema = z
         });
       }
     }
-    // 生产环境启用指标端点时必须配置访问令牌
-    if (
-      env.NODE_ENV === "production" &&
-      env.METRICS_ENABLED === "true" &&
-      !env.METRICS_TOKEN
-    ) {
+    // 启用指标端点时必须配置访问令牌：/metrics 暴露内部指标，
+    // 且服务默认监听所有网卡，非生产环境同样可能被局域网匿名访问。
+    if (env.METRICS_ENABLED === "true" && !env.METRICS_TOKEN) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["METRICS_TOKEN"],
-        message: "生产环境启用 METRICS_ENABLED 时必须设置 METRICS_TOKEN",
+        message: "启用 METRICS_ENABLED 时必须设置 METRICS_TOKEN",
       });
     }
     // 带 credentials 的 CORS 不能使用通配符，否则浏览器会直接拒绝

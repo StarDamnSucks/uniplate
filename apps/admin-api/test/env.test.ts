@@ -41,6 +41,7 @@ describe("validateEnv", () => {
       NODE_ENV: "production",
       JWT_SECRET: "a".repeat(32),
       CORS_ORIGIN: "https://admin.example.com",
+      REDIS_URL: "redis://redis:6379",
     });
 
     expect(env.JWT_SECRET).toHaveLength(32);
@@ -83,6 +84,7 @@ describe("validateEnv", () => {
       NODE_ENV: "production",
       JWT_SECRET: "a".repeat(32),
       CORS_ORIGIN: "https://admin.example.com",
+      REDIS_URL: "redis://redis:6379",
     });
 
     expect(env.CORS_ORIGIN).toBe("https://admin.example.com");
@@ -128,6 +130,34 @@ describe("validateEnv", () => {
         METRICS_ENABLED: "true",
       }),
     ).toThrow(/METRICS_TOKEN/);
+  });
+
+  it("非生产环境启用指标同样要求 Token（避免 /metrics 匿名暴露）", () => {
+    expect(() =>
+      validateEnv({ ...base, METRICS_ENABLED: "true" }),
+    ).toThrow(/METRICS_TOKEN/);
+  });
+
+  it("生产环境不能静默回退默认 REDIS_URL", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        CORS_ORIGIN: "https://admin.example.com",
+      }),
+    ).toThrow(/REDIS_URL/);
+
+    // 显式配置后应通过
+    expect(
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "a".repeat(32),
+        CORS_ORIGIN: "https://admin.example.com",
+        REDIS_URL: "redis://redis:6379",
+      }).REDIS_URL,
+    ).toBe("redis://redis:6379");
   });
 
   it("拒绝非法的布尔开关", () => {
@@ -181,6 +211,24 @@ describe("validateEnv", () => {
       validateEnv({
         ...base,
         TRUST_PROXY: "true",
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
+      }),
+    ).toThrow(/TRUST_PROXY/);
+  });
+
+  it("启用 ADMIN_IP_ALLOWLIST 时允许 TRUST_PROXY=false（0 跳无法伪造 XFF）", () => {
+    expect(
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "false",
+        ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
+      }).TRUST_PROXY,
+    ).toBe("0");
+    // 跳数模式仍必须拒绝：直连客户端可自带 XFF 伪造来源
+    expect(() =>
+      validateEnv({
+        ...base,
+        TRUST_PROXY: "2",
         ADMIN_IP_ALLOWLIST: "10.0.0.0/8",
       }),
     ).toThrow(/TRUST_PROXY/);
