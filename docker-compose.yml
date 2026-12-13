@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine3.22
     container_name: uniplate-postgres
     restart: unless-stopped
     ports:
@@ -22,7 +22,7 @@ services:
       retries: 5
 
   pgadmin:
-    image: dpage/pgadmin4:latest
+    image: dpage/pgadmin4:9.20
     container_name: uniplate-pgadmin
     restart: unless-stopped
     ports:
@@ -37,7 +37,7 @@ services:
       - pgadmin_data:/var/lib/pgadmin
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: uniplate-redis
     restart: unless-stopped
     ports:

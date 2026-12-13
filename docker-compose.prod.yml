@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine3.22
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uniplate}
@@ -15,6 +15,18 @@ services:
     cpus: 2
     security_opt:
       - no-new-privileges:true
+    # 最小能力集：官方入口先以 root chown 数据目录，再用 gosu 降权到 postgres
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    pids_limit: 256
+    # 有流量的库收到 SIGTERM 后需要时间做完 fast shutdown，默认 10s 会被 SIGKILL
+    stop_grace_period: 60s
     logging:
       driver: json-file
       options:
@@ -31,7 +43,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     restart: unless-stopped
     # Redis 只允许内部网络访问，并强制密码认证。
     # 密码通过挂载的 redis.conf（600）传入而不是命令行参数：
@@ -48,6 +60,18 @@ services:
     cpus: 1
     security_opt:
       - no-new-privileges:true
+    # 入口脚本需要 chown /data 并用 su-exec 降权到 redis
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    pids_limit: 128
+    # AOF fsync 在退出时需要时间落盘
+    stop_grace_period: 30s
     logging:
       driver: json-file
       options:
@@ -98,11 +122,12 @@ services:
         max-file: "3"
 
   seed:
-    # 复用 api 镜像执行一次性 seed，避免在宿主机暴露数据库凭据
-    image: uniplate-admin-api
+    # seed 专用镜像：只包含执行 seed.ts 所需的依赖，不与 api 运行镜像混用
+    image: uniplate-admin-api-seed
     build:
       context: .
       dockerfile: docker/Dockerfile.api
+      target: seed
     # 默认不随 up 启动，需显式 `--profile seed` 或 `docker compose run --rm seed`
     profiles: ["seed"]
     environment:
