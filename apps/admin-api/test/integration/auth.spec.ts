@@ -126,7 +126,7 @@ describe("认证模块集成测试", () => {
       const r = await request(app.getHttpServer())
         .post("/auth/login")
         .send({ username: u.username, password: TEST_PW });
-      expect(r.status).toBe(201);
+      expect(r.status).toBe(200);
       expect(r.body.code).toBe(0);
       expect(typeof r.body.data?.accessToken).toBe("string");
       expect(r.body.data.accessToken.length).toBeGreaterThan(0);
@@ -190,7 +190,7 @@ describe("认证模块集成测试", () => {
         .post("/auth/login")
         .set("User-Agent", ua)
         .send({ username: u.username, password: TEST_PW });
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
 
       const log = await prisma.sysLoginInfo.findFirst({
         where: { username: u.username },
@@ -243,7 +243,7 @@ describe("认证模块集成测试", () => {
         const login = await request(realApp.getHttpServer())
           .post("/auth/login")
           .send({ username, password: TEST_PW });
-        expect(login.status).toBe(201);
+        expect(login.status).toBe(200);
         expect(login.body.data.mustChangePassword).toBe(true);
         const accessToken = login.body.data.accessToken as string;
 
@@ -262,7 +262,7 @@ describe("认证模块集成测试", () => {
         const relogin = await request(realApp.getHttpServer())
           .post("/auth/login")
           .send({ username, password: "NewStrong123" });
-        expect(relogin.status).toBe(201);
+        expect(relogin.status).toBe(200);
         expect(relogin.body.data.mustChangePassword).toBe(false);
 
         const allowed = await request(realApp.getHttpServer())
@@ -333,7 +333,7 @@ describe("认证模块集成测试", () => {
       const lr = await request(app.getHttpServer())
         .post("/auth/login")
         .send({ username: u.username, password: TEST_PW });
-      expect(lr.status).toBe(201);
+      expect(lr.status).toBe(200);
       expect(lr.body.code).toBe(0);
       const ck = cookies(lr);
       expect(ck.length).toBeGreaterThan(0);

@@ -65,7 +65,7 @@ describe("认证接口限流", () => {
     const payload = { username: "admin", password: "password123" };
 
     for (let i = 0; i < 5; i += 1) {
-      await request(server).post("/auth/login").send(payload).expect(201);
+      await request(server).post("/auth/login").send(payload).expect(200);
     }
     await request(server).post("/auth/login").send(payload).expect(429);
 

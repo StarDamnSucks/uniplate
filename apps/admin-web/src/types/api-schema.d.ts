@@ -1478,7 +1478,7 @@ export interface operations {
         };
         responses: {
             /** @description 登录成功 */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -99,7 +99,7 @@ function expectArrayResponseRef(
 
 describe("OpenAPI 响应契约", () => {
   it("认证接口包含响应 schema", () => {
-    expectResponseRef("/auth/login", "post", "LoginResponseDto", "201");
+    expectResponseRef("/auth/login", "post", "LoginResponseDto", "200");
     expectResponseRef("/auth/me", "get", "CurrentUserResponseDto");
   });
 

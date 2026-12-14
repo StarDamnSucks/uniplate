@@ -101,7 +101,7 @@ test.describe("用户管理易用性", () => {
     const login = await page.request.post("/api/auth/login", {
       data: { username: E2E_ADMIN_USERNAME, password: E2E_ADMIN_PASSWORD },
     });
-    expect(login.status()).toBe(201);
+    expect(login.status()).toBe(200);
     const token = (await login.json()).data.accessToken as string;
     const headers = { Authorization: `Bearer ${token}` };
 
