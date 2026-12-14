@@ -21,7 +21,6 @@ import {
   ApiTags,
   ApiOperation,
   ApiOkResponse,
-  ApiCreatedResponse,
 } from "@nestjs/swagger";
 import { Request, Response } from "express";
 import { Throttle } from "@nestjs/throttler";
@@ -90,8 +89,9 @@ export class AuthController {
   @Post("login")
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(200)
   @ApiOperation({ summary: "登录" })
-  @ApiCreatedResponse({ type: LoginResponseDto, description: "登录成功" })
+  @ApiOkResponse({ type: LoginResponseDto, description: "登录成功" })
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,

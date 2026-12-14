@@ -128,7 +128,7 @@ test.describe("认证会话与密码生命周期", () => {
         const loginA = await request.post(`${E2E_API_URL}/auth/login`, {
           data: { username, password: PASSWORD },
         });
-        expect(loginA.status()).toBe(201);
+        expect(loginA.status()).toBe(200);
         const csrfA = await getCsrfToken(request);
         const refreshA = await request.post(`${E2E_API_URL}/auth/refresh`, {
           headers: { "X-CSRF-Token": csrfA },
@@ -139,7 +139,7 @@ test.describe("认证会话与密码生命周期", () => {
         const loginB = await secondContext.post("/auth/login", {
           data: { username, password: PASSWORD },
         });
-        expect(loginB.status()).toBe(201);
+        expect(loginB.status()).toBe(200);
 
         const csrfA2 = await getCsrfToken(request);
         const refreshA2 = await request.post(`${E2E_API_URL}/auth/refresh`, {
@@ -208,7 +208,7 @@ test.describe("认证会话与密码生命周期", () => {
         const newLogin = await request.post(`${E2E_API_URL}/auth/login`, {
           data: { username, password: NEW_PASSWORD },
         });
-        expect(newLogin.status()).toBe(201);
+        expect(newLogin.status()).toBe(200);
 
         // authVersion 已递增，改密前的 access token 必须 401
         const meWithOldToken = await request.get(`${E2E_API_URL}/auth/me`, {

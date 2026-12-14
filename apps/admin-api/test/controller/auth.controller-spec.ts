@@ -53,7 +53,7 @@ describe("认证模块 (controller)", () => {
       return request(app.getHttpServer())
         .post("/auth/login")
         .send({ username: "admin", password: "123456" })
-        .expect(201)
+        .expect(200)
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.accessToken).toBe("test-token");
@@ -94,7 +94,7 @@ describe("认证模块 (controller)", () => {
         .post("/auth/login")
         .set("Origin", "http://localhost:8081")
         .send({ username: "admin", password: "123456" })
-        .expect(201);
+        .expect(200);
     });
 
     it("未配置 CORS_ORIGIN 时应回退到默认来源而不是静默放行", async () => {
@@ -107,7 +107,7 @@ describe("认证模块 (controller)", () => {
         .post("/auth/login")
         .set("Origin", "http://localhost:8081")
         .send({ username: "admin", password: "123456" })
-        .expect(201);
+        .expect(200);
 
       await request(app.getHttpServer())
         .post("/auth/login")
@@ -140,7 +140,7 @@ describe("认证模块 (controller)", () => {
         .set("Host", "localhost:8080")
         .set("Origin", "http://localhost:8080")
         .send({ username: "admin", password: "123456" })
-        .expect(201);
+        .expect(200);
     });
 
     it("Origin 为 null 字面量时应视为不可信", async () => {
