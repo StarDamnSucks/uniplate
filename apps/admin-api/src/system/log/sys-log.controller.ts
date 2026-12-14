@@ -15,15 +15,14 @@ import {
   ApiTags,
   ApiParam,
   ApiOperation,
-  ApiQuery,
   ApiBearerAuth,
   ApiOkResponse,
 } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { SysLogService } from "@uniplate/system-core";
 import {
+  CleanLogQueryDto,
   LoginLogListResponseDto,
-  LoginLogResponseDto,
   OperationLogListResponseDto,
   OperationLogResponseDto,
 } from "@uniplate/system-core";
@@ -31,7 +30,10 @@ import { ListOperationLogDto } from "@uniplate/system-core";
 import { ListLoginLogDto } from "@uniplate/system-core";
 import { RequirePermissions } from "@uniplate/system-core";
 import { BizLog } from "@uniplate/server-core";
-import { CountResponseDto } from "@uniplate/server-core";
+import {
+  CountResponseDto,
+  SuccessResponseDto,
+} from "@uniplate/server-core";
 
 @ApiTags("日志管理")
 @ApiBearerAuth()
@@ -77,14 +79,8 @@ export class SysLogController {
   @RequirePermissions("monitor:operlog:remove")
   @ApiOperation({ summary: "批量清理操作日志" })
   @ApiOkResponse({ type: CountResponseDto })
-  @ApiQuery({
-    name: "beforeDate",
-    description:
-      "清理此时间之前的日志，必须为带时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00），且至少保留 7 天",
-    required: true,
-  })
-  async batchDeleteOperationLogs(@Query("beforeDate") beforeDate: string) {
-    return this.sysLogService.batchDeleteOperationLogs(beforeDate);
+  async batchDeleteOperationLogs(@Query() query: CleanLogQueryDto) {
+    return this.sysLogService.batchDeleteOperationLogs(query.beforeDate);
   }
 
   /** 删除操作日志（物理删除） */
@@ -93,7 +89,7 @@ export class SysLogController {
   @BizLog({ businessType: 3, module: "日志管理" })
   @RequirePermissions("monitor:operlog:remove")
   @ApiOperation({ summary: "删除操作日志" })
-  @ApiOkResponse({ type: OperationLogResponseDto })
+  @ApiOkResponse({ type: SuccessResponseDto })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
   async deleteOperationLog(@Param("id", ParseBigIntPipe) id: bigint) {
     return this.sysLogService.deleteOperationLog(id);
@@ -124,14 +120,8 @@ export class SysLogController {
   @RequirePermissions("monitor:logininfor:remove")
   @ApiOperation({ summary: "批量清理登录日志" })
   @ApiOkResponse({ type: CountResponseDto })
-  @ApiQuery({
-    name: "beforeDate",
-    description:
-      "清理此时间之前的日志，必须为带时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00），且至少保留 7 天",
-    required: true,
-  })
-  async batchDeleteLoginLogs(@Query("beforeDate") beforeDate: string) {
-    return this.sysLogService.batchDeleteLoginLogs(beforeDate);
+  async batchDeleteLoginLogs(@Query() query: CleanLogQueryDto) {
+    return this.sysLogService.batchDeleteLoginLogs(query.beforeDate);
   }
 
   /** 删除登录日志（物理删除） */
@@ -140,7 +130,7 @@ export class SysLogController {
   @BizLog({ businessType: 3, module: "日志管理" })
   @RequirePermissions("monitor:logininfor:remove")
   @ApiOperation({ summary: "删除登录日志" })
-  @ApiOkResponse({ type: LoginLogResponseDto })
+  @ApiOkResponse({ type: SuccessResponseDto })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
   async deleteLoginLog(@Param("id", ParseBigIntPipe) id: bigint) {
     return this.sysLogService.deleteLoginLog(id);

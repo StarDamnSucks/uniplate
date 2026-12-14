@@ -24,7 +24,8 @@ import { NestFactory } from "@nestjs/core";
 import { AppModule } from "@/app.module";
 import { resolveCorsOrigins } from "@/config/cors";
 import { validateEnv } from "@/config/env";
-import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
+import { SwaggerModule } from "@nestjs/swagger";
+import { createOpenApiDocument } from "@/config/swagger";
 import { Logger } from "@nestjs/common";
 import { Logger as PinoLogger } from "nestjs-pino";
 import cookieParser from "cookie-parser";
@@ -110,16 +111,7 @@ async function bootstrap() {
 
   // 配置 Swagger API 文档（生产环境默认关闭，避免暴露接口与数据模型）
   if (swaggerEnabled) {
-    const config = new DocumentBuilder()
-      .setTitle("Admin API")
-      .setVersion("1.0")
-      .addBearerAuth(
-        { type: "http", scheme: "bearer", bearerFormat: "JWT" },
-        "access-token",
-      )
-      .build();
-    const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup("/swagger", app, document);
+    SwaggerModule.setup("/swagger", app, createOpenApiDocument(app));
   }
 
   // 限制请求体大小，防止恶意大 payload 攻击。

@@ -1,5 +1,6 @@
 import type {
   CreateDeptDto,
+  DeptOptionDto,
   DeptRemoveResponse,
   DeptResponse,
   UpdateDeptDto,
@@ -10,7 +11,6 @@ import {
   transformDeptOptionTree,
   transformDeptTree,
 } from "./transform/index";
-import type { DeptOptionResponse } from "@/types/models";
 
 /** 部门项 */
 export type { SysDept } from "@/types/models";
@@ -35,7 +35,7 @@ export function getDeptList(signal?: AbortSignal) {
 /** 获取表单选项用的部门树（权限要求更宽松） */
 export function getDeptOptions(signal?: AbortSignal) {
   return api
-    .get<DeptOptionResponse[]>("/sys-depts/options", { signal })
+    .get<DeptOptionDto[]>("/sys-depts/options", { signal })
     .then(unwrap)
     .then(transformDeptOptionTree);
 }

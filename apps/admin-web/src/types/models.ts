@@ -77,14 +77,10 @@ export interface TransformedMenu {
 }
 
 /**
- * 部门下拉选项原始响应
+ * 部门下拉选项契约映射
  *
- * 生成 DTO 只声明三字段，但后端 listOptions 实际返回 buildTree 后的
- * `children` 数组；这里补上递归 children，避免把树当扁平列表。
+ * children 由后端 DeptOptionDto 递归声明，前端不再手写扩展。
  */
-export interface DeptOptionResponse extends DeptOptionDto {
-  children?: DeptOptionResponse[];
-}
 
 /** 部门下拉选项（/sys-depts/options） */
 export interface TransformedDeptOption {
@@ -118,6 +114,7 @@ export const DEPT_OPTION_CONTRACT_MAP = {
   deptId: "id",
   deptName: "deptName",
   parentId: "parentId",
+  children: "children",
 } as const satisfies Record<keyof DeptOptionDto, keyof TransformedDeptOption>;
 
 /** 操作日志 */

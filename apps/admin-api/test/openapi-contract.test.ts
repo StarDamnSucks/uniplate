@@ -21,7 +21,7 @@ const document = JSON.parse(
           {
             content?: {
               "application/json"?: {
-                schema?: { $ref?: string; type?: string; items?: { $ref?: string } };
+                schema?: JsonSchema;
               };
             };
           }
@@ -32,6 +32,33 @@ const document = JSON.parse(
   components: { schemas: Record<string, unknown> };
 };
 
+/** OpenAPI schema 中本测试关心的字段 */
+interface JsonSchema {
+  $ref?: string;
+  type?: string;
+  items?: { $ref?: string; type?: string };
+  allOf?: Array<{
+    $ref?: string;
+    type?: string;
+    properties?: { data?: JsonSchema };
+  }>;
+}
+
+/** 取统一响应包装 `{ code, message, data }` 中的 data schema */
+function getDataSchema(
+  path: string,
+  method: string,
+  status = "200",
+): JsonSchema | undefined {
+  const schema = document.paths[path]?.[method]?.responses?.[status]?.content?.[
+    "application/json"
+  ]?.schema;
+
+  expect(schema, `${method.toUpperCase()} ${path} 缺少响应 schema`).toBeDefined();
+  expect(schema?.allOf?.[0]?.$ref).toBe("#/components/schemas/ApiResponse");
+  return schema?.allOf?.[1]?.properties?.data;
+}
+
 /** 断言路径响应引用指定 schema */
 function expectResponseRef(
   path: string,
@@ -39,11 +66,21 @@ function expectResponseRef(
   schemaName: string,
   status = "200",
 ): void {
-  const schema = document.paths[path]?.[method]?.responses?.[status]?.content?.[
+  const data = getDataSchema(path, method, status);
+  expect(data?.$ref).toBe(`#/components/schemas/${schemaName}`);
+  expect(document.components.schemas[schemaName]).toBeDefined();
+}
+
+/** 断言未包装的路径响应引用指定 schema（如 /health） */
+function expectRawResponseRef(
+  path: string,
+  method: string,
+  schemaName: string,
+): void {
+  const schema = document.paths[path]?.[method]?.responses?.["200"]?.content?.[
     "application/json"
   ]?.schema;
 
-  expect(schema, `${method.toUpperCase()} ${path} 缺少响应 schema`).toBeDefined();
   expect(schema?.$ref).toBe(`#/components/schemas/${schemaName}`);
   expect(document.components.schemas[schemaName]).toBeDefined();
 }
@@ -54,12 +91,9 @@ function expectArrayResponseRef(
   method: string,
   schemaName: string,
 ): void {
-  const schema = document.paths[path]?.[method]?.responses?.["200"]?.content?.[
-    "application/json"
-  ]?.schema;
-
-  expect(schema?.type).toBe("array");
-  expect(schema?.items?.$ref).toBe(`#/components/schemas/${schemaName}`);
+  const data = getDataSchema(path, method);
+  expect(data?.type).toBe("array");
+  expect(data?.items?.$ref).toBe(`#/components/schemas/${schemaName}`);
   expect(document.components.schemas[schemaName]).toBeDefined();
 }
 
@@ -139,10 +173,10 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("角色菜单 ID 响应应为字符串数组", () => {
-    const schema = document.paths["/sys-roles/{id}/menus"]?.get?.responses?.[
-      "200"
-    ]?.content?.["application/json"]?.schema;
-    expect(schema).toEqual({ type: "array", items: { type: "string" } });
+    expect(getDataSchema("/sys-roles/{id}/menus", "get")).toEqual({
+      type: "array",
+      items: { type: "string" },
+    });
   });
 
   it("BigInt 路径参数应声明为字符串", () => {
@@ -160,6 +194,6 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("健康检查包含响应 schema", () => {
-    expectResponseRef("/health", "get", "HealthResponseDto");
+    expectRawResponseRef("/health", "get", "HealthResponseDto");
   });
 });

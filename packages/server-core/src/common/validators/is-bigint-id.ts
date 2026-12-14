@@ -23,7 +23,8 @@ export class IsBigIntIdConstraint implements ValidatorConstraintInterface {
     if (typeof value !== "string") return false;
 
     const allowZero = Boolean(args.constraints[0]);
-    const pattern = allowZero ? /^\d+$/ : /^[1-9]\d*$/;
+    // 与 ParseBigIntPipe 保持一致：除单独的 "0" 外不接受前导零
+    const pattern = allowZero ? /^(0|[1-9]\d*)$/ : /^[1-9]\d*$/;
     if (!pattern.test(value)) return false;
 
     try {

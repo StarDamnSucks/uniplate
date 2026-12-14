@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  DeptOptionDto,
   DeptResponse,
   LoginLogResponse,
   MenuResponse,
@@ -18,7 +19,6 @@ import type {
 import {
   DEPT_CONTRACT_MAP,
   DEPT_OPTION_CONTRACT_MAP,
-  type DeptOptionResponse,
   LOGIN_LOG_CONTRACT_MAP,
   MENU_CONTRACT_MAP,
   OPERATION_LOG_CONTRACT_MAP,
@@ -127,7 +127,7 @@ const deptOptionFixture = {
   deptName: "研发部",
   parentId: "0",
   children: [{ deptId: "3", deptName: "前端组", parentId: "2" }],
-} satisfies DeptOptionResponse;
+} satisfies DeptOptionDto;
 
 const operationLogFixture = {
   operationId: "9",
@@ -334,6 +334,7 @@ describe("transform 契约覆盖", () => {
       parentId: "2",
     });
     expect(Object.keys(DEPT_OPTION_CONTRACT_MAP).sort()).toEqual([
+      "children",
       "deptId",
       "deptName",
       "parentId",
