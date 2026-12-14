@@ -22,8 +22,9 @@ import { isDeptInDataScope } from "../rbac/data-scope-resolver";
 import { findOrThrow } from "@uniplate/server-core";
 import { handlePrismaError } from "@uniplate/server-core";
 import { paginatedQuery } from "@uniplate/server-core";
+import { buildOrderBy } from "@uniplate/server-core";
 import type { PaginatedResult } from "@uniplate/server-core";
-import { buildRoleFilters } from "./dto/role-filter";
+import { buildRoleFilters, ROLE_SORT_WHITELIST } from "./dto/role-filter";
 import { NOT_DELETED_DEPT_FILTER, NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
 import { pickDefined } from "@uniplate/server-core";
 import { ListRoleDto } from "./dto/list-role.dto";
@@ -203,7 +204,12 @@ export class SysRoleService {
       (args) => this.prisma.sysRole.count(args),
       { ...buildRoleFilters(query ?? {}) },
       query,
-      [{ roleSort: "asc" }, { roleId: "asc" }],
+      buildOrderBy(
+        query,
+        ROLE_SORT_WHITELIST,
+        [{ roleSort: "asc" }, { roleId: "asc" }],
+        "roleId",
+      ),
     );
   }
 

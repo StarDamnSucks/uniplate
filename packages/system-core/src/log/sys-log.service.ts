@@ -17,6 +17,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "@uniplate/server-core";
 import { paginatedTimeQuery } from "@uniplate/server-core";
+import { buildOrderBy } from "@uniplate/server-core";
 import { validateDateParam } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
 import { sanitizeErrorText } from "@uniplate/server-core";
@@ -31,6 +32,8 @@ import { ListLoginLogDto } from "./dto/list-login-log.dto";
 import {
   buildOperationLogFilters,
   buildLoginLogFilters,
+  LOGIN_LOG_SORT_WHITELIST,
+  OPERATION_LOG_SORT_WHITELIST,
 } from "./dto/log-filter";
 
 /** 列表摘要字段，避免读取 TEXT 大字段 */
@@ -137,7 +140,12 @@ export class SysLogService {
       { ...buildOperationLogFilters(query) },
       query,
       "operationTime",
-      [{ operationTime: "desc" }, { operationId: "desc" }],
+      buildOrderBy(
+        query,
+        OPERATION_LOG_SORT_WHITELIST,
+        [{ operationTime: "desc" }, { operationId: "desc" }],
+        "operationId",
+      ),
     );
   }
 
@@ -179,7 +187,12 @@ export class SysLogService {
       { ...buildLoginLogFilters(query) },
       query,
       "loginTime",
-      [{ loginTime: "desc" }, { infoId: "desc" }],
+      buildOrderBy(
+        query,
+        LOGIN_LOG_SORT_WHITELIST,
+        [{ loginTime: "desc" }, { infoId: "desc" }],
+        "infoId",
+      ),
     );
   }
 

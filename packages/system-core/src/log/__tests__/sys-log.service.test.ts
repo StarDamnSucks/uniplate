@@ -135,6 +135,27 @@ describe("SysLogService", () => {
         { operationId: "desc" },
       ]);
     });
+    it("应按白名单字段排序并追加稳定排序键", async () => {
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.count.mockResolvedValue(0);
+
+      await service.getOperationLogs({
+        sortField: "username",
+        sortOrder: "asc",
+      });
+
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      expect(callArgs.orderBy).toEqual([
+        { username: "asc" },
+        { operationId: "asc" },
+      ]);
+    });
+
+    it("白名单外排序字段应返回 400", async () => {
+      await expect(
+        service.getOperationLogs({ sortField: "operationParam" }),
+      ).rejects.toThrow("不支持的排序字段：operationParam");
+    });
   });
 
   describe("getOperationLog", () => {
@@ -312,6 +333,25 @@ describe("SysLogService", () => {
         { loginTime: "desc" },
         { infoId: "desc" },
       ]);
+    });
+
+    it("应按白名单字段排序并追加稳定排序键", async () => {
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
+
+      await service.getLoginLogs({ sortField: "ipAddress", sortOrder: "desc" });
+
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      expect(callArgs.orderBy).toEqual([
+        { ipAddress: "desc" },
+        { infoId: "desc" },
+      ]);
+    });
+
+    it("白名单外排序字段应返回 400", async () => {
+      await expect(
+        service.getLoginLogs({ sortField: "userAgent" }),
+      ).rejects.toThrow("不支持的排序字段：userAgent");
     });
   });
 

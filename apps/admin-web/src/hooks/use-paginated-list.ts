@@ -11,6 +11,10 @@ interface PaginatedResponse<T> {
 export interface BaseListParams {
   pageNum?: number;
   pageSize?: number;
+  /** 服务端排序字段（需在该接口白名单内） */
+  sortField?: string;
+  /** 服务端排序方向 */
+  sortOrder?: "asc" | "desc";
 }
 
 interface UsePaginatedListOptions<T, P extends BaseListParams> {

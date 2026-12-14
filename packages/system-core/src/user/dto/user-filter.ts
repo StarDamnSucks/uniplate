@@ -8,6 +8,22 @@
 import { buildLikeFilter, escapeLike } from "@uniplate/server-core";
 
 /**
+ * 用户列表可排序字段白名单
+ *
+ * key 是接口字段名，value 是 Prisma 字段名；白名单外字段由 buildOrderBy 返回 400。
+ * 只收录标量列：关联字段（如 deptName）排序需要额外的 join 语义，暂不开放。
+ */
+export const USER_SORT_WHITELIST = {
+  username: "username",
+  nickname: "nickname",
+  email: "email",
+  phoneNumber: "phoneNumber",
+  status: "status",
+  createTime: "createTime",
+  loginDate: "loginDate",
+} as const;
+
+/**
  * 构建用户管理模块的筛选条件
  *
  * @param query - 包含 keyword/username/status/email 等筛选字段的查询对象

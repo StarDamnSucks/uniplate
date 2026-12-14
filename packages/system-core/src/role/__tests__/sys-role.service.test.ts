@@ -286,6 +286,25 @@ describe("SysRoleService", () => {
       ]);
     });
 
+    it("应按白名单字段排序并追加稳定排序键", async () => {
+      mockPrisma.sysRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysRole.count.mockResolvedValue(0);
+
+      await service.list({ sortField: "roleName", sortOrder: "desc" });
+
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      expect(callArgs.orderBy).toEqual([
+        { roleName: "desc" },
+        { roleId: "desc" },
+      ]);
+    });
+
+    it("白名单外排序字段应返回 400", async () => {
+      await expect(
+        service.list({ sortField: "roleKeySearch" }),
+      ).rejects.toThrow("不支持的排序字段：roleKeySearch");
+    });
+
     it("list 查询必须排除生成列 roleKeySearch", async () => {
       mockPrisma.sysRole.findMany.mockResolvedValue([]);
       mockPrisma.sysRole.count.mockResolvedValue(0);

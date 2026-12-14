@@ -18,6 +18,7 @@ export * from "./common/validators/max-byte-length";
 export * from "./common/validators/is-bigint-id";
 export * from "./common/utils/pagination";
 export * from "./common/utils/query-builder";
+export * from "./common/utils/sorting";
 export * from "./common/utils/update-builder";
 export * from "./common/utils/prisma-error";
 export * from "./common/utils/date-validation";

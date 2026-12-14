@@ -8,6 +8,20 @@
 import { buildLikeFilter } from "@uniplate/server-core";
 
 /**
+ * 角色列表可排序字段白名单
+ *
+ * key 是接口字段名，value 是 Prisma 字段名；白名单外字段由 buildOrderBy 返回 400。
+ * 不开放生成列 roleKeySearch：它是搜索用的内部列，不是 API 契约。
+ */
+export const ROLE_SORT_WHITELIST = {
+  roleName: "roleName",
+  roleKey: "roleKey",
+  roleSort: "roleSort",
+  status: "status",
+  createTime: "createTime",
+} as const;
+
+/**
  * 构建角色管理模块的筛选条件
  *
  * @param query - 包含 roleName/status/roleKey 等筛选字段的查询对象

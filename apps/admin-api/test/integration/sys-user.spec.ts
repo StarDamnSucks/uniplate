@@ -214,6 +214,33 @@ describe("用户管理集成测试", () => {
       expect(r.status).toBe(200);
       expect(r.body.data).toHaveProperty("rows");
     });
+
+    it("按白名单字段排序", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({
+          username: `itest_usr${sfix}`,
+          sortField: "username",
+          sortOrder: "asc",
+          pageNum: 1,
+          pageSize: 10,
+        });
+      expect(r.status).toBe(200);
+      const names: string[] = r.body.data.rows.map(
+        (row: { username: string }) => row.username,
+      );
+      expect(names.length).toBeGreaterThanOrEqual(5);
+      expect(names).toEqual([...names].sort());
+    });
+
+    it("白名单外排序字段→400", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ sortField: "password", pageNum: 1, pageSize: 10 });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ data: null });
+      expect(r.body.message).toContain("不支持的排序字段");
+    });
   });
 
   // ===================================================================
