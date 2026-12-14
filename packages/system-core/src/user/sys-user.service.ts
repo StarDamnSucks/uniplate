@@ -27,9 +27,10 @@ import {
   resolveAndApplyDataScope,
 } from "../rbac/data-scope-resolver";
 import { getPaginationArgs } from "@uniplate/server-core";
+import { buildOrderBy } from "@uniplate/server-core";
 import { handlePrismaError } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
-import { buildUserFilters } from "./dto/user-filter";
+import { buildUserFilters, USER_SORT_WHITELIST } from "./dto/user-filter";
 import { pickDefined } from "@uniplate/server-core";
 import type { CurrentUser } from "@uniplate/server-core";
 import { UserRoleService } from "./user-role.service";
@@ -359,11 +360,19 @@ export class SysUserService {
 
     const { skip, take, pageNum, pageSize } = getPaginationArgs(query);
 
+    // 白名单外排序字段在这里抛 400；userId 作为稳定键避免同值行跨页漂移
+    const orderBy = buildOrderBy(
+      query,
+      USER_SORT_WHITELIST,
+      [{ createTime: "desc" }, { userId: "desc" }],
+      "userId",
+    ) as Prisma.SysUserOrderByWithRelationInput[];
+
     const [rows, total] = await Promise.all([
       this.prisma.sysUser.findMany({
         where,
         select: USER_SELECT,
-        orderBy: [{ createTime: "desc" }, { userId: "desc" }],
+        orderBy,
         skip,
         take,
       }),

@@ -8,6 +8,32 @@
 import { buildLikeFilter } from "@uniplate/server-core";
 
 /**
+ * 操作日志可排序字段白名单
+ *
+ * key 是接口字段名，value 是 Prisma 字段名；白名单外字段由 buildOrderBy 返回 400。
+ */
+export const OPERATION_LOG_SORT_WHITELIST = {
+  operationTime: "operationTime",
+  username: "username",
+  status: "status",
+  businessType: "businessType",
+  requestModule: "requestModule",
+  costTime: "costTime",
+} as const;
+
+/**
+ * 登录日志可排序字段白名单
+ *
+ * key 是接口字段名，value 是 Prisma 字段名；白名单外字段由 buildOrderBy 返回 400。
+ */
+export const LOGIN_LOG_SORT_WHITELIST = {
+  loginTime: "loginTime",
+  username: "username",
+  ipAddress: "ipAddress",
+  status: "status",
+} as const;
+
+/**
  * 构建操作日志模块的筛选条件
  *
  * @param query - 包含 title/operName/status/businessType 的查询对象

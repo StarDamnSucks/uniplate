@@ -4,11 +4,20 @@
  * 通用分页查询参数，用于列表接口的分页请求
  */
 
-import { IsOptional, IsInt, Min, Max } from 'class-validator';
+import {
+  IsOptional,
+  IsInt,
+  IsIn,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
 import { MAX_PAGE_NUM, MAX_PAGE_SIZE } from '../utils/pagination';
+import { Trim } from '../decorators/trim.decorator';
 
 /** 分页查询数据传输对象 */
 export class PaginationDto {
@@ -29,4 +38,22 @@ export class PaginationDto {
   @Min(1)
   @Max(MAX_PAGE_SIZE)
   pageSize?: number = 10;
+
+  // 排序字段的取值白名单由各列表接口在服务层声明：DTO 只校验形状，
+  // 白名单外字段由 buildOrderBy 返回 400。
+  @ApiPropertyOptional({ description: "排序字段（需在接口白名单内）" })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(64)
+  sortField?: string;
+
+  @ApiPropertyOptional({
+    description: "排序方向",
+    enum: ["asc", "desc"],
+    default: "asc",
+  })
+  @IsOptional()
+  @IsIn(["asc", "desc"], { message: "排序方向必须为 asc 或 desc" })
+  sortOrder?: "asc" | "desc";
 }
