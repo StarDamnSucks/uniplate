@@ -17,6 +17,7 @@ import {
 } from "@nestjs/common";
 import { Request } from "express";
 import ipaddr from "ipaddr.js";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { getClientIp } from "../utils/get-client-ip";
 
 /** 缓存解析后的白名单，避免每个请求重复 split */
@@ -73,7 +74,7 @@ export class IpAllowlistGuard implements CanActivate {
 
     const ip = getClientIp(request);
     if (!ip || !allowlist.some((entry) => matches(ip, entry))) {
-      throw new ForbiddenException("当前 IP 不在允许访问范围内");
+      throw new ForbiddenException({ code: ERROR_CODES.FORBIDDEN, message: "当前 IP 不在允许访问范围内" });
     }
 
     return true;

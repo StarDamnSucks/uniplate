@@ -8,6 +8,7 @@
  */
 
 import { NotFoundException } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
   getPaginationArgs,
   type PaginationQuery,
@@ -73,9 +74,7 @@ export async function findOrThrow<T>(
 ): Promise<T> {
   const entity = await findUniqueFn({ where });
   if (!entity) {
-    throw new NotFoundException(
-      `${entityName} ${String(where[Object.keys(where)[0]])} 不存在`,
-    );
+    throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: `${entityName} ${String(where[Object.keys(where)[0]])} 不存在` });
   }
   return entity;
 }

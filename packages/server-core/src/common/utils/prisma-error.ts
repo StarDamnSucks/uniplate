@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "@uniplate/contracts";
 /**
  * @file Prisma 数据库错误处理工具
  *
@@ -137,33 +138,42 @@ export function handlePrismaError(
     options ?? {};
 
   if (isPrismaError(e, PRISMA_ERROR_CODES.VALUE_TOO_LONG)) {
-    throw new BadRequestException("字段长度超出限制");
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "字段长度超出限制" });
   }
   if (
     isPrismaError(e, PRISMA_ERROR_CODES.CONSTRAINT_FAILED) ||
     isCheckConstraintError(e)
   ) {
-    throw new BadRequestException("数据完整性约束校验失败");
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "数据完整性约束校验失败" });
   }
   if (isLockTimeoutError(e)) {
-    throw new ConflictException("并发冲突，请重试");
+    throw new ConflictException({ code: ERROR_CODES.CONFLICT, message: "并发冲突，请重试" });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.UNIQUE_CONSTRAINT)) {
     // L25: 事务内可能同时写入主表与关联表，按冲突目标给出准确文案
     const detail = uniqueMessageFor?.(getUniqueConflictTargets(e));
-    throw new ConflictException(detail ?? uniqueMessage ?? "数据已存在");
+    throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message: detail ?? uniqueMessage ?? "数据已存在",
+      });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.FOREIGN_KEY_CONSTRAINT)) {
-    throw new BadRequestException(foreignKeyMessage ?? "关联数据不存在");
+    throw new BadRequestException({
+        code: ERROR_CODES.BAD_REQUEST,
+        message: foreignKeyMessage ?? "关联数据不存在",
+      });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.WRITE_CONFLICT)) {
-    throw new ConflictException("并发冲突，请重试");
+    throw new ConflictException({ code: ERROR_CODES.CONFLICT, message: "并发冲突，请重试" });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.TRANSACTION_API_ERROR)) {
-    throw new ConflictException("并发冲突，请重试");
+    throw new ConflictException({ code: ERROR_CODES.CONFLICT, message: "并发冲突，请重试" });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.RECORD_NOT_FOUND)) {
-    throw new NotFoundException(notFoundMessage ?? "记录不存在");
+    throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: notFoundMessage ?? "记录不存在",
+      });
   }
   throw e;
 }

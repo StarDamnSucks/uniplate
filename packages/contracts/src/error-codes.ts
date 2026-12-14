@@ -44,6 +44,40 @@ export const ERROR_CODES = {
   AUTH_REFRESH_INVALID: 11010,
   AUTH_PASSWORD_SAME: 11011,
   AUTH_PASSWORD_INCORRECT: 11012,
+
+  // ── 用户 ────────────────────────────────────────────────
+  USER_NOT_FOUND: 12001,
+  USER_CONFLICT: 12002,
+  USER_FORBIDDEN: 12003,
+  USER_BAD_REQUEST: 12004,
+
+  // ── 角色 ────────────────────────────────────────────────
+  ROLE_NOT_FOUND: 13001,
+  ROLE_CONFLICT: 13002,
+  ROLE_FORBIDDEN: 13003,
+  ROLE_BAD_REQUEST: 13004,
+
+  // ── 菜单 ────────────────────────────────────────────────
+  MENU_NOT_FOUND: 14001,
+  MENU_CONFLICT: 14002,
+  MENU_FORBIDDEN: 14003,
+  MENU_BAD_REQUEST: 14004,
+
+  // ── 部门 ────────────────────────────────────────────────
+  DEPT_NOT_FOUND: 15001,
+  DEPT_CONFLICT: 15002,
+  DEPT_FORBIDDEN: 15003,
+  DEPT_BAD_REQUEST: 15004,
+
+  // ── 日志 ────────────────────────────────────────────────
+  LOG_NOT_FOUND: 16001,
+  LOG_CONFLICT: 16002,
+  LOG_FORBIDDEN: 16003,
+  LOG_BAD_REQUEST: 16004,
+
+  // ── RBAC ────────────────────────────────────────────────
+  RBAC_FORBIDDEN: 17001,
+  RBAC_BAD_REQUEST: 17002,
 } as const;
 
 /** 注册表中任意一个错误码 */

@@ -16,6 +16,7 @@
  */
 
 import { BadRequestException } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /** 分页查询通用 DTO 字段 */
 export interface PaginationQuery {
@@ -117,13 +118,11 @@ const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  */
 function parseTimeBound(value: string, fieldName: string): Date {
   if (DATE_ONLY_PATTERN.test(value.trim())) {
-    throw new BadRequestException(
-      `${fieldName} 必须包含时间部分（如 2026-01-01T00:00:00+08:00），避免按 UTC 零点解析造成时区偏移`,
-    );
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须包含时间部分（如 2026-01-01T00:00:00+08:00），避免按 UTC 零点解析造成时区偏移` });
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    throw new BadRequestException(`${fieldName} 必须为有效的 ISO 时间`);
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为有效的 ISO 时间` });
   }
   return date;
 }
@@ -182,7 +181,7 @@ export async function paginatedTimeQuery<T>(
     ? parseTimeBound(query.endTime, "结束时间")
     : undefined;
   if (start && end && start.getTime() > end.getTime()) {
-    throw new BadRequestException("开始时间不能晚于结束时间");
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "开始时间不能晚于结束时间" });
   }
   if (start || end) {
     // 与调用方已有条件合并而不是覆盖：旧实现直接赋值 {} 会丢掉 equals/not 等条件

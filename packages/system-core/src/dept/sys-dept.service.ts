@@ -21,6 +21,7 @@ import { handlePrismaError } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
 import { softRemove } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
 import { SysRoleService } from "../role/sys-role.service";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
@@ -97,7 +98,7 @@ export class SysDeptService {
       this.prisma,
     );
     if (!allowed) {
-      throw new ForbiddenException(`无权${action}数据权限范围外的部门`);
+      throw new ForbiddenException({ code: ERROR_CODES.DEPT_FORBIDDEN, message: `无权${action}数据权限范围外的部门` });
     }
   }
 
@@ -198,7 +199,7 @@ export class SysDeptService {
     const parentId = data.parentId ? BigInt(data.parentId) : BigInt(0);
     if (!currentUser.isAdmin) {
       if (parentId === BigInt(0)) {
-        throw new ForbiddenException("仅超级管理员可创建顶级部门");
+        throw new ForbiddenException({ code: ERROR_CODES.DEPT_FORBIDDEN, message: "仅超级管理员可创建顶级部门" });
       }
       await this.assertDeptInScope(parentId, currentUser, "创建");
     }
@@ -217,7 +218,7 @@ export class SysDeptService {
           },
         });
         if (existing) {
-          throw new BadRequestException("同级部门名称已存在");
+          throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "同级部门名称已存在" });
         }
 
         // 构建 ancestors 祖级列表：查询父部门的 ancestors 并追加父部门ID
@@ -228,10 +229,10 @@ export class SysDeptService {
             select: { ancestors: true, status: true },
           });
           if (!parentDept) {
-            throw new BadRequestException("父部门不存在");
+            throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "父部门不存在" });
           }
           if (parentDept.status !== 1) {
-            throw new BadRequestException("父部门已停用");
+            throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "父部门已停用" });
           }
           ancestors = `${normalizeAncestors(parentDept.ancestors)},${String(BigInt(data.parentId))}`;
         }
@@ -283,12 +284,12 @@ export class SysDeptService {
 
     if (data.parentId !== undefined) {
       if (data.parentId === null) {
-        throw new BadRequestException("父部门ID不能为 null");
+        throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "父部门ID不能为 null" });
       }
       const newParentId = BigInt(data.parentId);
       if (!currentUser.isAdmin) {
         if (newParentId === BigInt(0)) {
-          throw new ForbiddenException("仅超级管理员可将部门移动到顶级");
+          throw new ForbiddenException({ code: ERROR_CODES.DEPT_FORBIDDEN, message: "仅超级管理员可将部门移动到顶级" });
         }
         await this.assertDeptInScope(newParentId, currentUser, "更新");
       }
@@ -310,7 +311,7 @@ export class SysDeptService {
         select: { deptId: true },
       });
       if (duplicate && duplicate.deptId !== id) {
-        throw new ConflictException("同级部门名称已存在");
+        throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: "同级部门名称已存在" });
       }
     }
 
@@ -349,17 +350,13 @@ export class SysDeptService {
               where: { parentId: id },
             });
             if (childCount > 0) {
-              throw new ConflictException(
-                `有 ${childCount} 个子部门，不能停用该部门`,
-              );
+              throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${childCount} 个子部门，不能停用该部门` });
             }
             const userCount = await tx.sysUser.count({
               where: { deptId: id },
             });
             if (userCount > 0) {
-              throw new ConflictException(
-                `有 ${userCount} 个用户绑定此部门，不能停用该部门`,
-              );
+              throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${userCount} 个用户绑定此部门，不能停用该部门` });
             }
           }
 
@@ -444,7 +441,7 @@ export class SysDeptService {
           FOR UPDATE
         `;
         if (locked.length === 0) {
-          throw new NotFoundException("部门不存在");
+          throw new NotFoundException({ code: ERROR_CODES.DEPT_NOT_FOUND, message: "部门不存在" });
         }
 
         // 检查是否有子部门
@@ -452,9 +449,7 @@ export class SysDeptService {
           where: { parentId: id },
         });
         if (childDeptCount > 0) {
-          throw new ConflictException(
-            `有 ${childDeptCount} 个子部门，请先删除子部门`,
-          );
+          throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${childDeptCount} 个子部门，请先删除子部门` });
         }
 
         // 检查是否有用户绑定此部门
@@ -462,9 +457,7 @@ export class SysDeptService {
           where: { deptId: id },
         });
         if (userCount > 0) {
-          throw new ConflictException(
-            `有 ${userCount} 个用户绑定此部门，无法删除`,
-          );
+          throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${userCount} 个用户绑定此部门，无法删除` });
         }
 
         // L23: 删除部门会同步移除其他角色的自定义数据权限（缩小其数据范围），

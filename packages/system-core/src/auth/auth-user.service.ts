@@ -12,6 +12,7 @@
 
 import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import { PrismaService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
 
 /**
@@ -136,7 +137,7 @@ export class AuthUserService {
     });
 
     if (!user) {
-      throw new UnauthorizedException("用户不存在");
+      throw new UnauthorizedException({ code: ERROR_CODES.UNAUTHORIZED, message: "用户不存在" });
     }
 
     // 查询用户角色（仅启用且未删除的角色）
