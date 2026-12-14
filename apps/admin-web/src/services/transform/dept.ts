@@ -1,9 +1,5 @@
-import type { DeptResponse } from "@/types/api";
-import type {
-  DeptOptionResponse,
-  TransformedDept,
-  TransformedDeptOption,
-} from "@/types/models";
+import type { DeptOptionDto, DeptResponse } from "@/types/api";
+import type { TransformedDept, TransformedDeptOption } from "@/types/models";
 
 import { optString, reqString } from "./common";
 
@@ -39,9 +35,7 @@ export function transformDeptTree(raw: DeptResponse[]): TransformedDept[] {
 }
 
 /** 部门下拉选项转换 */
-export function transformDeptOption(
-  raw: DeptOptionResponse,
-): TransformedDeptOption {
+export function transformDeptOption(raw: DeptOptionDto): TransformedDeptOption {
   return {
     id: raw.deptId != null ? String(raw.deptId) : "",
     deptName: reqString(raw.deptName),
@@ -51,7 +45,7 @@ export function transformDeptOption(
 
 /** 部门下拉选项树转换（递归） */
 export function transformDeptOptionTree(
-  raw: DeptOptionResponse[],
+  raw: DeptOptionDto[],
 ): TransformedDeptOption[] {
   return raw.map((item) => {
     const dept = transformDeptOption(item);

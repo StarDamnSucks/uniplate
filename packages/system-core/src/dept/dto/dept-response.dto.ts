@@ -101,6 +101,13 @@ export class DeptOptionDto {
   /** 父部门 ID（0=顶级） */
   @ApiProperty({ description: "父部门 ID", example: "0" })
   parentId!: string;
+
+  /** 子部门（listOptions 返回树形结构） */
+  @ApiPropertyOptional({
+    description: "子部门",
+    type: () => [DeptOptionDto],
+  })
+  children?: DeptOptionDto[];
 }
 
 /** 删除部门响应（在部门详情基础上补充受影响的自定义数据权限角色） */

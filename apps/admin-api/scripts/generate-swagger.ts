@@ -18,25 +18,16 @@ const CLOSE_TIMEOUT_MS = 5_000;
 
 async function generateSwagger() {
   const { NestFactory } = await import("@nestjs/core");
-  const { SwaggerModule, DocumentBuilder } = await import("@nestjs/swagger");
   const { AppModule } = await import("../src/app.module");
   const { validateEnv } = await import("../src/config/env");
+  const { createOpenApiDocument } = await import("../src/config/swagger");
 
   validateEnv();
 
   const app = await NestFactory.create(AppModule, { logger: false });
 
   try {
-    const config = new DocumentBuilder()
-      .setTitle("Admin API")
-      .setVersion("1.0")
-      .addBearerAuth(
-        { type: "http", scheme: "bearer", bearerFormat: "JWT" },
-        "access-token",
-      )
-      .build();
-
-    const document = SwaggerModule.createDocument(app, config);
+    const document = createOpenApiDocument(app);
     const outputPath = path.resolve(__dirname, "../../../api-swagger.json");
 
     await writeFile(
