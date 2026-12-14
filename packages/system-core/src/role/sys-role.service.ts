@@ -16,6 +16,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService, type RoleCacheField } from "../rbac/rbac-cache.service";
 import { isDeptInDataScope } from "../rbac/data-scope-resolver";
 import { findOrThrow } from "@uniplate/server-core";
@@ -78,7 +79,7 @@ export class SysRoleService {
       select: { roleId: true },
     });
     if (owned.length > 0) {
-      throw new ForbiddenException("不能修改自己所属角色");
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能修改自己所属角色" });
     }
   }
 
@@ -117,7 +118,7 @@ export class SysRoleService {
       (item) => !operatorRoles.has(String(item.roleId)),
     );
     if (hasHigherRole) {
-      throw new ForbiddenException("无权操作拥有更高权限成员的角色");
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "无权操作拥有更高权限成员的角色" });
     }
   }
 
@@ -127,7 +128,7 @@ export class SysRoleService {
     currentUser: CurrentUser,
   ) {
     if (role.isSystem && !currentUser.isAdmin) {
-      throw new ForbiddenException("无权修改系统内置角色");
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "无权修改系统内置角色" });
     }
   }
 
@@ -222,7 +223,7 @@ export class SysRoleService {
       select: { roleId: true },
     });
     if (existing) {
-      throw new ConflictException("角色标识已存在");
+      throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "角色标识已存在" });
     }
 
     const dataScope = data.dataScope ?? 5;
@@ -231,12 +232,10 @@ export class SysRoleService {
     const needsGrant =
       dataScope === 1 || dataScope === 2 || (data.deptIds?.length ?? 0) > 0;
     if (needsGrant && !(await this.hasPermission(currentUser, "system:role:grant"))) {
-      throw new ForbiddenException(
-        "创建全部/自定义数据权限角色需要 system:role:grant 权限",
-      );
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "创建全部/自定义数据权限角色需要 system:role:grant 权限" });
     }
     if (data.deptIds?.length && dataScope !== 2) {
-      throw new BadRequestException("仅自定义数据权限可分配部门");
+      throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "仅自定义数据权限可分配部门" });
     }
 
     try {
@@ -289,19 +288,19 @@ export class SysRoleService {
 
     if (existing.isSystem) {
       if (data.roleKey !== undefined && data.roleKey !== existing.roleKey) {
-        throw new ConflictException("系统内置角色不允许修改权限标识");
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "系统内置角色不允许修改权限标识" });
       }
       if (data.status === 0) {
-        throw new ConflictException("系统内置角色不允许停用");
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "系统内置角色不允许停用" });
       }
       if (data.roleName !== undefined && data.roleName !== existing.roleName) {
-        throw new ConflictException("系统内置角色不允许修改名称");
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "系统内置角色不允许修改名称" });
       }
       if (
         data.dataScope !== undefined &&
         data.dataScope !== existing.dataScope
       ) {
-        throw new ConflictException("系统内置角色不允许修改数据权限范围");
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "系统内置角色不允许修改数据权限范围" });
       }
     }
 
@@ -311,7 +310,7 @@ export class SysRoleService {
         select: { roleId: true },
       });
       if (duplicate) {
-        throw new ConflictException("角色标识已存在");
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "角色标识已存在" });
       }
     }
 
@@ -321,9 +320,7 @@ export class SysRoleService {
       data.dataScope !== existing.dataScope &&
       !(await this.hasPermission(currentUser, "system:role:grant"))
     ) {
-      throw new ForbiddenException(
-        "修改数据权限范围需要 system:role:grant 权限",
-      );
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "修改数据权限范围需要 system:role:grant 权限" });
     }
 
     // 显式提取允许更新的字段，防止批量赋值攻击
@@ -380,7 +377,7 @@ export class SysRoleService {
 
     // 禁止删除系统内置角色
     if (role.isSystem) {
-      throw new ConflictException("系统内置角色不允许删除");
+      throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: "系统内置角色不允许删除" });
     }
 
     // 使用事务保证原子性：锁定角色行 → 统计成员 → 清除菜单/部门关联 → 标记删除。
@@ -394,16 +391,14 @@ export class SysRoleService {
         FOR UPDATE
       `;
       if (locked.length === 0) {
-        throw new NotFoundException("角色不存在");
+        throw new NotFoundException({ code: ERROR_CODES.ROLE_NOT_FOUND, message: "角色不存在" });
       }
 
       const userRoleCount = await tx.sysUserRole.count({
         where: { roleId: id },
       });
       if (userRoleCount > 0) {
-        throw new ConflictException(
-          `有 ${userRoleCount} 个用户关联此角色，无法删除`,
-        );
+        throw new ConflictException({ code: ERROR_CODES.ROLE_CONFLICT, message: `有 ${userRoleCount} 个用户关联此角色，无法删除` });
       }
 
       await tx.sysRoleMenu.deleteMany({ where: { roleId: id } });
@@ -477,7 +472,7 @@ export class SysRoleService {
         `,
       );
       if (locked.length !== uniqueDeptIds.length) {
-        throw new BadRequestException("部分部门不存在或已停用");
+        throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "部分部门不存在或已停用" });
       }
 
       // 软删除扩展会自动过滤已删除部门：查不到即视为不存在
@@ -513,7 +508,7 @@ export class SysRoleService {
         return !existingIds.has(key); // 停用部门：仅允许保留已有授权
       });
       if (illegal.length > 0) {
-        throw new BadRequestException("部分部门不存在或已停用");
+        throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "部分部门不存在或已停用" });
       }
     }
 
@@ -599,7 +594,7 @@ export class SysRoleService {
 
     // 与 update 规则保持一致：仅自定义数据权限允许分配非空部门，空数组用于清空
     if (deptIds.length > 0 && role.dataScope !== 2) {
-      throw new BadRequestException("仅自定义数据权限可分配部门");
+      throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "仅自定义数据权限可分配部门" });
     }
 
     // 非超管只能把部门授予到自己可见的数据范围内，避免借 grant 扩大数据边界
@@ -612,7 +607,7 @@ export class SysRoleService {
           this.prisma,
         );
         if (!allowed) {
-          throw new ForbiddenException("不能分配超出自身数据权限范围的部门");
+          throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配超出自身数据权限范围的部门" });
         }
       }
     }
@@ -673,7 +668,7 @@ export class SysRoleService {
           `,
         );
         if (rows.length !== uniqueMenuIds.length) {
-          throw new BadRequestException("部分菜单不存在");
+          throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "部分菜单不存在" });
         }
         if (!currentUser.isAdmin) {
           const owned = await this.getUserPermissions(currentUser);
@@ -681,7 +676,7 @@ export class SysRoleService {
             (row) => row.permission && !owned.has(row.permission),
           );
           if (missing.length > 0) {
-            throw new ForbiddenException("不能授予自身不具备的权限");
+            throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能授予自身不具备的权限" });
           }
         }
       }

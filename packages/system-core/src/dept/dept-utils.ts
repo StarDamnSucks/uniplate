@@ -8,6 +8,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /**
  * 规范化 ancestors 字符串
@@ -117,7 +118,7 @@ export async function calculateNewAncestors(
 ): Promise<string> {
   // 防止将部门设为自身的子部门
   if (newParentId === deptId) {
-    throw new BadRequestException("不能将部门设为自身的子部门");
+    throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "不能将部门设为自身的子部门" });
   }
 
   // 顶级部门直接返回 "0"
@@ -131,16 +132,16 @@ export async function calculateNewAncestors(
     select: { ancestors: true, status: true },
   });
   if (!parentDept) {
-    throw new BadRequestException("父部门不存在");
+    throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "父部门不存在" });
   }
   if (parentDept.status !== 1) {
-    throw new BadRequestException("父部门已停用");
+    throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "父部门已停用" });
   }
 
   // 防止将部门移到自己的子孙节点下（会导致循环引用）
   const parentAncestors = parentDept.ancestors || "";
   if (parentAncestors.split(",").includes(String(deptId))) {
-    throw new BadRequestException("不能将部门移到自己的子部门下");
+    throw new BadRequestException({ code: ERROR_CODES.DEPT_BAD_REQUEST, message: "不能将部门移到自己的子部门下" });
   }
 
   return `${normalizeAncestors(parentDept.ancestors)},${String(newParentId)}`;

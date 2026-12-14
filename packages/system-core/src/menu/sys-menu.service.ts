@@ -15,6 +15,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { buildTree } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService, type MenuCacheField } from "../rbac/rbac-cache.service";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
 import { pickDefined } from "@uniplate/server-core";
@@ -187,7 +188,7 @@ export class SysMenuService {
    */
   async create(data: CreateMenuDto, currentUser: CurrentUser) {
     if (!currentUser.isAdmin && data.permission) {
-      throw new ForbiddenException("仅超级管理员可设置菜单权限标识");
+      throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可设置菜单权限标识" });
     }
 
     // 校验父菜单是否存在（parentId 为 "0" 或 undefined 表示顶级菜单）
@@ -196,13 +197,13 @@ export class SysMenuService {
         where: { menuId: BigInt(data.parentId) },
       });
       if (!parent) {
-        throw new BadRequestException("父菜单不存在");
+        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
       }
       if (parent.menuType === 2) {
-        throw new BadRequestException("按钮类型菜单不能作为父节点");
+        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "按钮类型菜单不能作为父节点" });
       }
       if (parent.status !== 1) {
-        throw new BadRequestException("父菜单已停用，不能在其下创建子菜单");
+        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单已停用，不能在其下创建子菜单" });
       }
     }
 
@@ -275,9 +276,7 @@ export class SysMenuService {
           "parentId",
       ].filter((field): field is string => Boolean(field));
       if (changedSensitiveFields.length > 0) {
-        throw new ForbiddenException(
-          `仅超级管理员可修改菜单的 ${changedSensitiveFields.join("/")}`,
-        );
+        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: `仅超级管理员可修改菜单的 ${changedSensitiveFields.join("/")}` });
       }
     }
 
@@ -291,7 +290,7 @@ export class SysMenuService {
 
     if (data.parentId !== undefined) {
       if (data.parentId === null) {
-        throw new BadRequestException("父菜单ID不能为 null");
+        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单ID不能为 null" });
       }
       const newParentId = BigInt(data.parentId);
 
@@ -354,7 +353,7 @@ export class SysMenuService {
         String(existing.creatorId) === currentUser.id;
       const hasPermission = (existing.permission ?? "").trim() !== "";
       if (!createdBySelf || hasPermission) {
-        throw new ForbiddenException("仅超级管理员可删除该菜单");
+        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可删除该菜单" });
       }
     }
 
@@ -375,9 +374,7 @@ export class SysMenuService {
           where: { parentId: id },
         });
         if (childMenuCount > 0) {
-          throw new ConflictException(
-            `有 ${childMenuCount} 个子菜单，请先删除子菜单`,
-          );
+          throw new ConflictException({ code: ERROR_CODES.MENU_CONFLICT, message: `有 ${childMenuCount} 个子菜单，请先删除子菜单` });
         }
 
         // 检查是否被角色关联
@@ -385,9 +382,7 @@ export class SysMenuService {
           where: { menuId: id },
         });
         if (roleMenuCount > 0) {
-          throw new ConflictException(
-            `有 ${roleMenuCount} 个角色关联此菜单，无法删除`,
-          );
+          throw new ConflictException({ code: ERROR_CODES.MENU_CONFLICT, message: `有 ${roleMenuCount} 个角色关联此菜单，无法删除` });
         }
 
         return softRemove(
@@ -420,7 +415,7 @@ export class SysMenuService {
     newParentId: bigint,
   ): Promise<void> {
     if (newParentId === id) {
-      throw new BadRequestException("不能将菜单设为自身的子菜单");
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能将菜单设为自身的子菜单" });
     }
 
     // 根节点（0n）无循环引用问题
@@ -444,7 +439,7 @@ export class SysMenuService {
       if (!parent) {
         // 第一个节点即目标父菜单：必须存在
         if (isFirst) {
-          throw new BadRequestException("父菜单不存在");
+          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
         }
         break;
       }
@@ -452,14 +447,14 @@ export class SysMenuService {
         // 目标父节点必须是可挂载子节点的目录/菜单，且处于启用状态；
         // 前端会剪枝，但直接调 API 不能绕过。
         if (parent.menuType === 2) {
-          throw new BadRequestException("不能把菜单移动到按钮类型节点下");
+          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到按钮类型节点下" });
         }
         if (parent.status !== 1) {
-          throw new BadRequestException("不能把菜单移动到已停用的父菜单下");
+          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到已停用的父菜单下" });
         }
       }
       if (parent.parentId === id) {
-        throw new BadRequestException("不能将菜单移到自己的子孙菜单下");
+        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能将菜单移到自己的子孙菜单下" });
       }
       isFirst = false;
       currentId = parent.parentId;

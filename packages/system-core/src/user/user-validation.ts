@@ -7,6 +7,7 @@
 
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /**
  * 校验角色 ID 是否可以分配给用户（事务内调用）
@@ -52,7 +53,7 @@ export async function validateRoleIds(
   // 快速路径：全部启用且都存在，无需再查已有关系
   if (!needsExistingLink) {
     if (roleById.size !== roleIds.length) {
-      throw new BadRequestException("部分角色不存在或已停用");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "部分角色不存在或已停用" });
     }
     return;
   }
@@ -74,7 +75,7 @@ export async function validateRoleIds(
   });
 
   if (illegal.length > 0) {
-    throw new BadRequestException("部分角色不存在或已停用");
+    throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "部分角色不存在或已停用" });
   }
 }
 

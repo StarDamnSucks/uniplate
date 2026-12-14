@@ -6,6 +6,7 @@
  */
 
 import { PipeTransform, Injectable, BadRequestException } from '@nestjs/common';
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /**
  * BigInt 路由参数解析管道
@@ -21,18 +22,18 @@ import { PipeTransform, Injectable, BadRequestException } from '@nestjs/common';
 export class ParseBigIntPipe implements PipeTransform<string, bigint> {
   transform(value: string): bigint {
     if (!value || !/^[1-9]\d*$/.test(value.trim())) {
-      throw new BadRequestException(`无效的ID格式: "${value}"`);
+      throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `无效的ID格式: "${value}"` });
     }
     try {
       const parsed = BigInt(value);
       // PostgreSQL int8 上限；超出时 Prisma 会抛 P2023 并变成 500
       if (parsed > 9_223_372_036_854_775_807n) {
-        throw new BadRequestException(`ID 超出取值范围: "${value}"`);
+        throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `ID 超出取值范围: "${value}"` });
       }
       return parsed;
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      throw new BadRequestException(`无效的ID格式: "${value}"`);
+      throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `无效的ID格式: "${value}"` });
     }
   }
 }

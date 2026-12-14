@@ -6,6 +6,7 @@
  */
 
 import { BadRequestException } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /** 日期校验配置 */
 export interface DateValidationOptions {
@@ -48,32 +49,26 @@ export function validateDateParam(
       dateStr,
     )
   ) {
-    throw new BadRequestException(
-      `${fieldName} 必须为包含时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00）`,
-    );
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为包含时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00）` });
   }
 
   const date = new Date(dateStr);
   if (isNaN(date.getTime())) {
-    throw new BadRequestException(`${fieldName} 必须为有效的 ISO 日期格式`);
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为有效的 ISO 日期格式` });
   }
   if (date > new Date()) {
-    throw new BadRequestException(`${fieldName} 不能是未来日期`);
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 不能是未来日期` });
   }
   if (minRetentionDays > 0) {
     const retentionFloor = new Date(
       Date.now() - minRetentionDays * 24 * 60 * 60 * 1000,
     );
     if (date > retentionFloor) {
-      throw new BadRequestException(
-        `${fieldName} 不能晚于 ${minRetentionDays} 天前，日志保留期不足`,
-      );
+      throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 不能晚于 ${minRetentionDays} 天前，日志保留期不足` });
     }
   }
   if (date < minDate) {
-    throw new BadRequestException(
-      `${fieldName} 不能早于 ${minDate.toISOString().split("T")[0]}`,
-    );
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 不能早于 ${minDate.toISOString().split("T")[0]}` });
   }
 
   return date;

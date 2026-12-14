@@ -11,6 +11,7 @@ import { ConflictException, Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { Prisma } from "@prisma/client";
 import { PrismaService, RedisService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 /** 日志归档结果 */
 export interface LogCleanupResult {
@@ -178,7 +179,7 @@ export class LogRetentionService {
     const lock = await this.acquireLock(lockTtlSeconds);
     if (!lock) {
       if (options?.throwOnBusy) {
-        throw new ConflictException("日志归档任务正在运行，请稍后重试");
+        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档任务正在运行，请稍后重试" });
       }
       this.logger.warn("日志归档任务已在运行，跳过本次执行");
       return {
@@ -193,7 +194,7 @@ export class LogRetentionService {
     // 多实例部署可设 LOG_ARCHIVE_REQUIRE_LOCK=true，宁可不归档也不要并发重复扫描。
     if (!lock.owner && process.env.LOG_ARCHIVE_REQUIRE_LOCK === "true") {
       if (options?.throwOnBusy) {
-        throw new ConflictException("日志归档锁不可用，请稍后重试");
+        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档锁不可用，请稍后重试" });
       }
       this.logger.warn(
         "Redis 不可用且 LOG_ARCHIVE_REQUIRE_LOCK=true，跳过本次归档",

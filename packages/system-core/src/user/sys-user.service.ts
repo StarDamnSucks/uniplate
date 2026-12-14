@@ -18,6 +18,7 @@ import {
 import * as bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
 import { CacheHelper } from "@uniplate/server-core";
 import { RbacCacheService, type UserCacheField } from "../rbac/rbac-cache.service";
@@ -130,7 +131,7 @@ export class SysUserService {
       },
     });
     if (!user) {
-      throw new NotFoundException("用户不存在或无权操作");
+      throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "用户不存在或无权操作" });
     }
     return user;
   }
@@ -153,7 +154,7 @@ export class SysUserService {
     const allowed = new Set(operatorRoles.map((item) => String(item.roleId)));
     const illegal = roleIds.some((id) => !allowed.has(String(BigInt(id))));
     if (illegal) {
-      throw new ForbiddenException("不能授予自己未拥有的角色");
+      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "不能授予自己未拥有的角色" });
     }
   }
 
@@ -165,7 +166,7 @@ export class SysUserService {
     currentUser: CurrentUser,
   ) {
     if (target.isAdmin && !currentUser.isAdmin) {
-      throw new ForbiddenException("无权操作超级管理员账号");
+      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作超级管理员账号" });
     }
   }
 
@@ -198,7 +199,7 @@ export class SysUserService {
       (roleId) => !operatorRoles.has(roleId),
     );
     if (hasHigherRole) {
-      throw new ForbiddenException("无权操作角色权限高于自己的用户");
+      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作角色权限高于自己的用户" });
     }
   }
 
@@ -237,7 +238,7 @@ export class SysUserService {
         (roleId) => !operatorRoles.has(roleId),
       );
       if (hasHigherRole) {
-        throw new ForbiddenException("无权操作角色权限高于自己的用户");
+        throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作角色权限高于自己的用户" });
       }
     }
   }
@@ -257,10 +258,10 @@ export class SysUserService {
       select: { status: true },
     });
     if (!dept) {
-      throw new BadRequestException("部门不存在");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "部门不存在" });
     }
     if (dept.status !== 1) {
-      throw new BadRequestException("部门已停用");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "部门已停用" });
     }
 
     const allowed = await isDeptInDataScope(
@@ -270,7 +271,7 @@ export class SysUserService {
       this.prisma,
     );
     if (!allowed) {
-      throw new ForbiddenException("无权将用户分配到该部门");
+      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权将用户分配到该部门" });
     }
   }
 
@@ -295,7 +296,7 @@ export class SysUserService {
       FOR SHARE
     `;
     if (rows.length === 0) {
-      throw new BadRequestException("部门不存在或已停用");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "部门不存在或已停用" });
     }
   }
 
@@ -438,7 +439,7 @@ export class SysUserService {
       select: { userId: true },
     });
     if (existing) {
-      throw new ConflictException("用户名已存在");
+      throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "用户名已存在" });
     }
 
     await this.assertCanAssignRoles(currentUser, data.roleIds);
@@ -496,10 +497,10 @@ export class SysUserService {
 
     if (!currentUser.isAdmin && id === BigInt(currentUser.id)) {
       if (data.status !== undefined || data.roleIds !== undefined) {
-        throw new ForbiddenException("不能修改自己的状态或角色");
+        throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "不能修改自己的状态或角色" });
       }
       if (data.deptId !== undefined) {
-        throw new ForbiddenException("不能修改自己的部门");
+        throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "不能修改自己的部门" });
       }
     }
 
@@ -521,7 +522,7 @@ export class SysUserService {
       const nextDeptId = data.deptId === null ? null : String(data.deptId);
       if (nextDeptId !== currentDeptId) {
         if (nextDeptId === null && !currentUser.isAdmin) {
-          throw new ForbiddenException("仅超级管理员可将用户部门置空");
+          throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "仅超级管理员可将用户部门置空" });
         }
         await this.assertCanManageTargetRoles(id, currentUser);
       }
@@ -543,7 +544,7 @@ export class SysUserService {
    */
   async update(id: bigint, data: UpdateUserDto, currentUser: CurrentUser) {
     if (data.status === 0 && id === BigInt(currentUser.id)) {
-      throw new BadRequestException("不能停用当前登录用户");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "不能停用当前登录用户" });
     }
 
     const existing = await this.findUserInScopeOrThrow(id, currentUser);
@@ -555,7 +556,7 @@ export class SysUserService {
         select: { userId: true },
       });
       if (duplicate) {
-        throw new ConflictException("用户名已存在");
+        throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "用户名已存在" });
       }
     }
 
@@ -652,7 +653,7 @@ export class SysUserService {
     this.assertNotManagingAdmin(existing, currentUser);
 
     if (id === BigInt(currentUser.id)) {
-      throw new BadRequestException("请通过修改密码接口修改自己的密码");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "请通过修改密码接口修改自己的密码" });
     }
 
     await this.assertCanManageTargetRoles(id, currentUser);
@@ -692,11 +693,11 @@ export class SysUserService {
     const user = await this.findUserInScopeOrThrow(id, currentUser);
 
     if (user.userId === BigInt(currentUser.id)) {
-      throw new BadRequestException("不能删除当前登录用户");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "不能删除当前登录用户" });
     }
     if (user.isAdmin) {
       this.assertNotManagingAdmin(user, currentUser);
-      throw new ConflictException("超级管理员账号不允许删除");
+      throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "超级管理员账号不允许删除" });
     }
 
     await this.assertCanManageTargetRoles(id, currentUser);
@@ -736,7 +737,7 @@ export class SysUserService {
     const bigintIds = uniqueIds.map((id) => BigInt(id));
 
     if (uniqueIds.includes(String(currentUser.id))) {
-      throw new BadRequestException("不能删除当前登录用户");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "不能删除当前登录用户" });
     }
 
     const where: Prisma.SysUserWhereInput = {
@@ -750,10 +751,10 @@ export class SysUserService {
       select: { userId: true, isAdmin: true },
     });
     if (users.length !== uniqueIds.length) {
-      throw new NotFoundException("部分用户不存在");
+      throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "部分用户不存在" });
     }
     if (users.some((user) => user.isAdmin)) {
-      throw new ConflictException("超级管理员账号不允许删除");
+      throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "超级管理员账号不允许删除" });
     }
 
     await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
@@ -794,7 +795,7 @@ export class SysUserService {
     const bigintIds = uniqueIds.map((id) => BigInt(id));
 
     if (dto.status === 0 && uniqueIds.includes(String(currentUser.id))) {
-      throw new BadRequestException("不能停用当前登录用户");
+      throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "不能停用当前登录用户" });
     }
 
     const where: Prisma.SysUserWhereInput = {
@@ -808,10 +809,10 @@ export class SysUserService {
       select: { userId: true, isAdmin: true },
     });
     if (users.length !== uniqueIds.length) {
-      throw new NotFoundException("部分用户不存在或无权操作");
+      throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "部分用户不存在或无权操作" });
     }
     if (users.some((user) => user.isAdmin && !currentUser.isAdmin)) {
-      throw new ForbiddenException("无权操作超级管理员账号");
+      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作超级管理员账号" });
     }
 
     await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
@@ -829,7 +830,7 @@ export class SysUserService {
     // 检查与写入之间存在并发窗口：命中行数不足说明目标已变化，
     // 不能按「成功」返回，否则前端会显示已更新但实际未生效。
     if (result.count !== uniqueIds.length) {
-      throw new NotFoundException("部分用户不存在或无权操作");
+      throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "部分用户不存在或无权操作" });
     }
 
     await this.rbacCache.invalidateFor({

@@ -21,6 +21,7 @@ import { validateDateParam } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
 import { sanitizeErrorText } from "@uniplate/server-core";
 import { maskSensitiveFields } from "@uniplate/server-core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { ListOperationLogDto } from "./dto/list-operation-log.dto";
 import {
   DEFAULT_LOG_RETENTION_DAYS,
@@ -79,7 +80,7 @@ function assertOutsideRetention(time: Date | null | undefined, label: string) {
   const days = resolveMinDeleteAgeDays();
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   if (!time || time.getTime() > cutoff) {
-    throw new BadRequestException(`只能删除 ${days} 天前的${label}`);
+    throw new BadRequestException({ code: ERROR_CODES.LOG_BAD_REQUEST, message: `只能删除 ${days} 天前的${label}` });
   }
 }
 
@@ -194,9 +195,7 @@ export class SysLogService {
     // 可以永久删除历史证据而不留副本，与批量清理策略不一致。
     const outcome = await this.retention.archiveSingleLog("operation", id);
     if (outcome === "conflict") {
-      throw new ConflictException(
-        "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放",
-      );
+      throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放" });
     }
     // missing：定时归档/并发删除已抢先移除该行，删除目标已达成，按幂等成功返回
     return { success: true };
@@ -242,9 +241,7 @@ export class SysLogService {
     assertOutsideRetention(log.loginTime, "登录日志");
     const outcome = await this.retention.archiveSingleLog("login", id);
     if (outcome === "conflict") {
-      throw new ConflictException(
-        "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放",
-      );
+      throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放" });
     }
     return { success: true };
   }
