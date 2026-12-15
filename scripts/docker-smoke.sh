@@ -33,6 +33,7 @@ IMAGE="${SMOKE_IMAGE:-uniplate-admin-api:smoke}"
 PORT="${SMOKE_PORT:-18080}"
 CORS_ORIGIN="${SMOKE_CORS_ORIGIN:-https://admin.example.com}"
 JWT_SECRET="${SMOKE_JWT_SECRET:-0123456789abcdef0123456789abcdef}"
+DB_PASSWORD="${SMOKE_DB_PASSWORD:-smoke-db-pass-9f2c7e}"
 HEALTH_TIMEOUT="${SMOKE_HEALTH_TIMEOUT:-40}"
 
 NETWORK="uniplate-smoke-net"
@@ -40,7 +41,11 @@ PG_NAME="uniplate-smoke-pg"
 REDIS_NAME="uniplate-smoke-redis"
 API_NAME="uniplate-smoke-api"
 
-DATABASE_URL="postgresql://user:password@${PG_NAME}:5432/uniplate"
+# 依赖服务镜像：与 docker-compose.yml 保持同一 tag，固定 digest 防 tag 被上游重指向
+PG_IMAGE="postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6"
+REDIS_IMAGE="redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+
+DATABASE_URL="postgresql://user:${DB_PASSWORD}@${PG_NAME}:5432/uniplate"
 REDIS_URL="redis://${REDIS_NAME}:6379"
 
 log() { printf '\033[36m[smoke]\033[0m %s\n' "$*"; }
@@ -86,12 +91,12 @@ else
 fi
 
 # --- 2. 起依赖服务 -------------------------------------------------------
-log "启动 postgres:16-alpine / redis:7-alpine"
+log "启动 postgres:16-alpine / redis:7-alpine（digest 已固定）"
 docker network create "$NETWORK" >/dev/null
 docker run -d --name "$PG_NAME" --network "$NETWORK" \
-  -e POSTGRES_USER=user -e POSTGRES_PASSWORD=password -e POSTGRES_DB=uniplate \
-  postgres:16-alpine >/dev/null
-docker run -d --name "$REDIS_NAME" --network "$NETWORK" redis:7-alpine >/dev/null
+  -e POSTGRES_USER=user -e POSTGRES_PASSWORD="$DB_PASSWORD" -e POSTGRES_DB=uniplate \
+  "$PG_IMAGE" >/dev/null
+docker run -d --name "$REDIS_NAME" --network "$NETWORK" "$REDIS_IMAGE" >/dev/null
 
 log "等待 postgres 就绪"
 pg_ready=0

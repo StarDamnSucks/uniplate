@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine3.22
+    image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uniplate}
@@ -43,7 +43,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     # Redis 只允许内部网络访问，并强制密码认证。
     # 密码通过挂载的 redis.conf（600）传入而不是命令行参数：
