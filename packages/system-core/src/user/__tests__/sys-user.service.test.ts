@@ -631,7 +631,7 @@ describe("SysUserService", () => {
       ]);
       const mockTx = {
         sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
-        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -642,13 +642,28 @@ describe("SysUserService", () => {
         mockTx,
         [BigInt(2), BigInt(3)],
       );
-      expect(mockTx.sysUser.updateMany).toHaveBeenCalledWith({
-        where: { userId: { in: [BigInt(2), BigInt(3)] } },
-        data: {
+      // 用户名需要逐行随机生成，因此每行一条 updateMany
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalledTimes(2);
+      expect(mockTx.sysUser.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { userId: BigInt(2) },
+        data: expect.objectContaining({
+          username: expect.stringMatching(/^deleted_user_2_[0-9a-f]{12}$/),
+          nickname: "已注销用户",
+          email: null,
+          phoneNumber: null,
+          loginIp: null,
+          password: "",
+          status: 0,
           deletedAt: expect.any(Date),
           refreshTokenHash: null,
           authVersion: { increment: 1 },
-        },
+        }),
+      });
+      expect(mockTx.sysUser.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { userId: BigInt(3) },
+        data: expect.objectContaining({
+          username: expect.stringMatching(/^deleted_user_3_[0-9a-f]{12}$/),
+        }),
       });
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
@@ -681,6 +696,21 @@ describe("SysUserService", () => {
       ]);
       await expect(
         service.batchRemove({ ids: ["2", "999"] }, adminUser),
+      ).rejects.toThrow("部分用户不存在");
+    });
+
+    it("并发删除导致命中行数为 0 时应返回 404", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2), isAdmin: false },
+      ]);
+      const mockTx = {
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.batchRemove({ ids: ["2"] }, adminUser),
       ).rejects.toThrow("部分用户不存在");
     });
   });
@@ -748,7 +778,7 @@ describe("SysUserService", () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
       const mockTx = {
         sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 1 }) },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -758,13 +788,21 @@ describe("SysUserService", () => {
         mockTx,
         [BigInt(1)],
       );
-      expect(mockTx.sysUser.update).toHaveBeenCalledWith({
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(1) },
-        data: {
+        data: expect.objectContaining({
+          username: expect.stringMatching(/^deleted_user_1_[0-9a-f]{12}$/),
+          nickname: "已注销用户",
+          email: null,
+          phoneNumber: null,
+          avatar: "",
+          loginIp: null,
+          password: "",
+          status: 0,
           deletedAt: expect.any(Date),
           refreshTokenHash: null,
           authVersion: { increment: 1 },
-        },
+        }),
       });
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
@@ -784,9 +822,9 @@ describe("SysUserService", () => {
       const mockTx = {
         sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
         sysUser: {
-          update: vi.fn(async () => {
+          updateMany: vi.fn(async () => {
             order.push("user");
-            return { userId: 1 };
+            return { count: 1 };
           }),
         },
       };
@@ -801,15 +839,11 @@ describe("SysUserService", () => {
       expect(order).toEqual(["user", "roles"]);
     });
 
-    it("并发删除导致 P2025 时应返回 404", async () => {
+    it("并发删除导致命中行数为 0 时应返回 404", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
       const mockTx = {
         sysUser: {
-          update: vi
-            .fn()
-            .mockRejectedValue(
-              Object.assign(new Error("Record not found"), { code: "P2025" }),
-            ),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
         sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
       };

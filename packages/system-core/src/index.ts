@@ -19,6 +19,8 @@ export * from "./auth/ip-location";
 export * from "./auth/user-agent";
 export * from "./auth/dto/login.dto";
 export * from "./auth/dto/change-password.dto";
+export * from "./auth/dto/delete-account.dto";
+export * from "./auth/dto/account-data-export.dto";
 export * from "./auth/dto/auth-response.dto";
 export * from "./auth/dto/unlock-account.dto";
 export * from "./rbac/permissions.guard";

@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "@test/mocks/server";
-import { login, refreshToken, logout, getCurrentUser } from "../auth";
+import {
+  deleteAccount,
+  exportAccountData,
+  login,
+  refreshToken,
+  logout,
+  getCurrentUser,
+} from "../auth";
 
 const BASE = "/api";
 
@@ -134,6 +141,51 @@ describe("auth service", () => {
 
       const result = await logout();
       expect(result).toBeNull();
+    });
+  });
+
+  describe("exportAccountData", () => {
+    it("应 GET /auth/export-data 并返回结构化数据", async () => {
+      const mockExport = {
+        exportedAt: "2026-01-01T00:00:00.000Z",
+        formatVersion: 1,
+        account: { id: "1", username: "admin" },
+        roles: [],
+        loginHistory: [],
+        operationHistory: [],
+        notice: "说明",
+      };
+      server.use(
+        http.get(`${BASE}/auth/export-data`, () => {
+          return HttpResponse.json({
+            code: 0,
+            message: "ok",
+            data: mockExport,
+          });
+        }),
+      );
+
+      const result = await exportAccountData();
+      expect(result).toEqual(mockExport);
+    });
+  });
+
+  describe("deleteAccount", () => {
+    it("应 POST 密码并清空 CSRF 缓存", async () => {
+      document.cookie = "csrf_token=stale; path=/";
+      server.use(
+        http.post(`${BASE}/auth/delete-account`, async ({ request }) => {
+          expect(await request.json()).toEqual({ password: "Passw0rd!" });
+          return HttpResponse.json({
+            code: 0,
+            message: "ok",
+            data: { success: true },
+          });
+        }),
+      );
+
+      const result = await deleteAccount("Passw0rd!");
+      expect(result).toEqual({ success: true });
     });
   });
 });

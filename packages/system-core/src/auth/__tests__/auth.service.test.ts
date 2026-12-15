@@ -70,6 +70,10 @@ describe("AuthService", () => {
     updateLoginInfo: vi.fn(),
   };
 
+  const mockUserRole = {
+    removeByUserIds: vi.fn(),
+  };
+
   const mockCacheHelper = {
     invalidateFor: vi.fn(),
     clearUserStatusCache: vi.fn(),
@@ -80,6 +84,7 @@ describe("AuthService", () => {
   };
 
   const mockPrisma = {
+    $transaction: vi.fn(),
     sysUser: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -87,9 +92,23 @@ describe("AuthService", () => {
     },
     sysUserRole: {
       findMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
+    sysDept: {
+      findFirst: vi.fn(),
     },
     sysLoginInfo: {
       create: vi.fn(),
+      findMany: vi.fn(),
+    },
+    sysLoginInfoArchive: {
+      findMany: vi.fn(),
+    },
+    sysOperationLog: {
+      findMany: vi.fn(),
+    },
+    sysOperationLogArchive: {
+      findMany: vi.fn(),
     },
   };
 
@@ -116,10 +135,14 @@ describe("AuthService", () => {
     mockAuthSecurity.clearLoginFailures.mockResolvedValue(undefined);
     mockAuthSecurity.clearAccountFailures.mockResolvedValue(undefined);
     mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.$transaction.mockImplementation(async (fn: any) =>
+      fn(mockPrisma),
+    );
     mockAuthSecurity.validateRefreshCsrf.mockResolvedValue(undefined);
     mockAuthSecurity.clearCsrfToken.mockResolvedValue(undefined);
     mockAuthSecurity.unlockAccount.mockResolvedValue(2);
     mockAuthUser.getUserRoleIds.mockResolvedValue(["1"]);
+    mockUserRole.removeByUserIds.mockResolvedValue(undefined);
     mockPrivacyConsent.recordLoginConsent.mockResolvedValue(undefined);
 
     authService = new AuthService(
@@ -128,6 +151,7 @@ describe("AuthService", () => {
       mockAuthTokenRotation as any,
       mockAuthSecurity as any,
       mockAuthUser as any,
+      mockUserRole as any,
       mockPrisma as any,
       mockCacheHelper as any,
       mockPrivacyConsent as any,
@@ -944,6 +968,185 @@ describe("AuthService", () => {
       );
 
       await expect(authService.getCurrentUser(999)).rejects.toThrow(
+        "用户不存在",
+      );
+    });
+  });
+
+  // ──────────────────────────────────────────────
+  // 注销账号
+  // ──────────────────────────────────────────────
+
+  describe("deleteAccount", () => {
+    const activeUser = {
+      password: "hashed",
+      status: 1,
+      isAdmin: false,
+    };
+
+    it("密码正确时应匿名化账号、删除角色并清理会话", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(activeUser);
+      mockBcrypt.compare.mockResolvedValue(true);
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await authService.deleteAccount(
+        BigInt(7),
+        "Passw0rd!",
+        "access-token",
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(7) },
+        data: expect.objectContaining({
+          username: expect.stringMatching(/^deleted_user_7_[0-9a-f]{12}$/),
+          nickname: "已注销用户",
+          email: null,
+          phoneNumber: null,
+          password: "",
+          refreshTokenHash: null,
+          authVersion: { increment: 1 },
+          deletedAt: expect.any(Date),
+        }),
+      });
+      expect(mockUserRole.removeByUserIds).toHaveBeenCalledWith(
+        mockPrisma,
+        [BigInt(7)],
+      );
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "user",
+        id: BigInt(7),
+        fields: ["status", "permissions"],
+      });
+      expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(
+        BigInt(7),
+      );
+      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(BigInt(7));
+      expect(
+        mockAuthTokenBlacklist.blacklistAccessToken,
+      ).toHaveBeenCalledWith("access-token");
+    });
+
+    it("密码错误时应拒绝且不写库", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(activeUser);
+      mockBcrypt.compare.mockResolvedValue(false);
+
+      await expect(
+        authService.deleteAccount(BigInt(7), "wrong"),
+      ).rejects.toThrow("密码不正确");
+      expect(mockPrisma.sysUser.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("超级管理员不允许自助注销", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        ...activeUser,
+        isAdmin: true,
+      });
+
+      await expect(
+        authService.deleteAccount(BigInt(1), "Passw0rd!"),
+      ).rejects.toThrow("超级管理员账号不能注销");
+      expect(mockBcrypt.compare).not.toHaveBeenCalled();
+    });
+
+    it("并发注销导致命中行数为 0 时应报错", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(activeUser);
+      mockBcrypt.compare.mockResolvedValue(true);
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        authService.deleteAccount(BigInt(7), "Passw0rd!"),
+      ).rejects.toThrow("用户不存在");
+    });
+  });
+
+  // ──────────────────────────────────────────────
+  // 个人数据导出
+  // ──────────────────────────────────────────────
+
+  describe("exportAccountData", () => {
+    beforeEach(() => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(7),
+        username: "tester",
+        nickname: "测试员",
+        email: "t@example.com",
+        phoneNumber: null,
+        avatar: null,
+        status: 1,
+        deptId: BigInt(3),
+        loginIp: "127.0.0.1",
+        loginDate: new Date("2026-01-02T03:04:05.000Z"),
+        createTime: new Date("2025-01-01T00:00:00.000Z"),
+        updateTime: new Date("2026-01-01T00:00:00.000Z"),
+        remark: null,
+      });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        {
+          role: { roleId: BigInt(5), roleKey: "ops", roleName: "运维" },
+        },
+      ]);
+      mockPrisma.sysDept.findFirst.mockResolvedValue({
+        deptId: BigInt(3),
+        deptName: "研发部",
+      });
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([
+        {
+          loginTime: new Date("2026-01-02T03:04:05.000Z"),
+          ipAddress: "127.0.0.1",
+          loginLocation: "内网",
+          browser: "Chrome",
+          operationSystem: "macOS",
+          status: 1,
+          msg: "登录成功",
+        },
+      ]);
+      mockPrisma.sysLoginInfoArchive.findMany.mockResolvedValue([
+        {
+          loginTime: new Date("2025-12-01T00:00:00.000Z"),
+          ipAddress: "10.0.0.1",
+          loginLocation: "内网",
+          browser: "Safari",
+          operationSystem: "macOS",
+          status: 0,
+          msg: "密码错误",
+        },
+      ]);
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLogArchive.findMany.mockResolvedValue([]);
+    });
+
+    it("应汇总账号、角色与在线/归档日志并标记 archived", async () => {
+      const result = await authService.exportAccountData(BigInt(7));
+
+      expect(result.account).toEqual(
+        expect.objectContaining({
+          id: "7",
+          username: "tester",
+          deptId: "3",
+          deptName: "研发部",
+          loginDate: "2026-01-02T03:04:05.000Z",
+        }),
+      );
+      expect(result.roles).toEqual([
+        { id: "5", key: "ops", name: "运维" },
+      ]);
+      expect(result.loginHistory).toHaveLength(2);
+      expect(result.loginHistory[0]).toEqual(
+        expect.objectContaining({ ipAddress: "127.0.0.1", archived: false }),
+      );
+      expect(result.loginHistory[1]).toEqual(
+        expect.objectContaining({ ipAddress: "10.0.0.1", archived: true }),
+      );
+      // 不导出密码哈希 / Refresh Token 等凭据
+      expect(JSON.stringify(result)).not.toContain("password");
+      expect(JSON.stringify(result)).not.toContain("refreshToken");
+    });
+
+    it("用户不存在时应抛出异常", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(null);
+
+      await expect(authService.exportAccountData(BigInt(999))).rejects.toThrow(
         "用户不存在",
       );
     });

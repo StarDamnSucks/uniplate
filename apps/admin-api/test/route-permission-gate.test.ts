@@ -33,6 +33,8 @@ const ALLOWED_WITHOUT_PERMISSION: Record<string, string> = {
   "get /sys-menus/tree": "菜单树按当前用户角色过滤，仅需登录（服务端已裁剪）",
   "get /auth/me": "读取当前登录用户自身信息",
   "post /auth/change-password": "当前登录用户修改自己的密码",
+  "get /auth/export-data": "当前登录用户导出自己的个人数据",
+  "post /auth/delete-account": "当前登录用户注销自己的账号",
 };
 
 describe("路由权限门禁", () => {
