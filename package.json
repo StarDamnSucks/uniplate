@@ -38,6 +38,7 @@
     "check:docker": "bash scripts/docker-smoke.sh",
     "check:schema-drift": "node scripts/check-schema-drift.mjs",
     "check:migrations": "node scripts/check-migration-safety.mjs",
+    "check:pinning": "node scripts/check-supply-chain-pinning.mjs",
     "test:scripts": "node --test scripts/__tests__/*.test.mjs",
     "gen:swagger": "pnpm -F admin-api gen:swagger",
     "gen:api-types": "pnpm -F admin-web gen:api-types",
