@@ -24,6 +24,10 @@ describe("ParseBigIntPipe", () => {
     expect(() => pipe.transform("abc")).toThrow(BadRequestException);
   });
 
+  it("首尾空白应拒绝（与 IsBigIntId 保持一致）", () => {
+    expect(() => pipe.transform(" 1 ")).toThrow(BadRequestException);
+  });
+
   it("超出 int8 上限的 ID 应拒绝", () => {
     expect(() => pipe.transform("999999999999999999999999")).toThrow(
       BadRequestException,

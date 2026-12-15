@@ -21,7 +21,8 @@ import { ERROR_CODES } from "@uniplate/contracts";
 @Injectable()
 export class ParseBigIntPipe implements PipeTransform<string, bigint> {
   transform(value: string): bigint {
-    if (!value || !/^[1-9]\d*$/.test(value.trim())) {
+    // 与 IsBigIntId 保持一致：不做 trim，首尾空白一律视为非法
+    if (!value || !/^[1-9]\d*$/.test(value)) {
       throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `无效的ID格式: "${value}"` });
     }
     try {

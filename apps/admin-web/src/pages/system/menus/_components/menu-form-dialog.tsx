@@ -29,7 +29,7 @@ import { MENU_TREE_ACCESSORS, buildMenuParentOptions } from "./menu-form-utils";
 
 import {
   buildMenuPayload,
-  menuFormSchema,
+  createMenuFormSchema,
   type MenuFormValues,
 } from "./menu-form-payload";
 import { MENU_TYPE, STATUS } from "@uniplate/contracts";
@@ -76,8 +76,13 @@ export function MenuFormDialog({
 }: MenuFormDialogProps) {
   const isEdit = action === "edit";
 
+  const formSchema = useMemo(
+    () => createMenuFormSchema(isEdit ? selectedMenu?.metaInfo : null),
+    [isEdit, selectedMenu],
+  );
+
   const form = useForm<MenuFormValues>({
-    resolver: zodResolver(menuFormSchema),
+    resolver: zodResolver(formSchema),
     defaultValues: DEFAULT_VALUES,
   });
 
@@ -201,7 +206,7 @@ export function MenuFormDialog({
           />
         </FormField>
 
-        <FormField id="menu-icon" label="菜单图标">
+        <FormField id="menu-icon" label="菜单图标" error={errors.icon?.message}>
           <MenuIconPicker
             id="menu-icon"
             value={form.watch("icon")}

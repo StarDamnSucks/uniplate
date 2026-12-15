@@ -48,6 +48,10 @@ describe("createUserSchema", () => {
   it("邮箱与手机号允许为空，并对齐后端长度限制", () => {
     expect(messages(true, { email: "", phoneNumber: "" })).toEqual([]);
     expect(messages(true, { email: "bad-email" })).toContain("邮箱格式不正确");
+    // 后端 @IsEmail 不接受连续点/单字符 TLD；前端不能比后端宽松
+    expect(messages(true, { email: "a@b..c" })).toContain("邮箱格式不正确");
+    expect(messages(true, { email: "a@b.c" })).toContain("邮箱格式不正确");
+    expect(messages(true, { email: "a@b.co" })).toEqual([]);
     // 后端只限制 18 字符，历史座机/分机号应可在 UI 保存
     expect(messages(true, { phoneNumber: "010-88888888" })).toEqual([]);
     expect(messages(true, { phoneNumber: "1".repeat(19) })).toContain(

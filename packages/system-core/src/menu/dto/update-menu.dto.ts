@@ -13,13 +13,14 @@ import {
   IsIn,
   MaxLength,
   Max,
+  Min,
   Matches,
   Validate,
   ValidateIf,
 } from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { IsBigIntId, Trim } from "@uniplate/server-core";
-import { Transform, Type } from "class-transformer";
+import { Type } from "class-transformer";
 import { MENU_TYPE_VALUES, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 更新菜单请求数据传输对象 */
@@ -48,6 +49,7 @@ export class UpdateMenuDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
+  @Min(0, { message: "显示排序不能为负数" })
   @Max(2_147_483_647, { message: "显示排序超出允许范围" })
   orderNum?: number;
 
@@ -60,7 +62,6 @@ export class UpdateMenuDto {
   @ApiPropertyOptional({ description: "父菜单ID" })
   // 显式传入 null 时必须走类型校验返回 400，不能落到服务层 BigInt(null) 抛 500
   @ValidateIf((o: UpdateMenuDto) => o.parentId !== undefined)
-  @Transform(({ value }) => (value === null ? value : String(value)))
   @IsBigIntId({
     allowZero: true,
     message: "父菜单ID必须为非负整数字符串且不能超出 int8 范围",

@@ -22,8 +22,8 @@ describe("IsBigIntId", () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
-  it("应拒绝超过 int8 上限、0、前导零和非数字字符串", async () => {
-    for (const id of ["9223372036854775808", "0", "007", "abc", "-1"]) {
+  it("应拒绝超过 int8 上限、0、前导零、空白和非数字字符串", async () => {
+    for (const id of ["9223372036854775808", "0", "007", "abc", "-1", " 1 "]) {
       const dto = plainToInstance(IdDto, { id });
       const errors = await validate(dto);
       expect(errors).toHaveLength(1);
