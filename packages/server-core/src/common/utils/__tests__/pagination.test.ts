@@ -4,7 +4,12 @@
 
 import { BadRequestException } from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getPaginationArgs, paginatedTimeQuery } from "../pagination";
+import {
+  getPaginationArgs,
+  MAX_PAGE_NUM,
+  MAX_PAGE_SIZE,
+  paginatedTimeQuery,
+} from "../pagination";
 
 describe("getPaginationArgs", () => {
   it("缺省时应使用默认分页", () => {
@@ -16,25 +21,37 @@ describe("getPaginationArgs", () => {
     });
   });
 
-  it("应限制单页最大条数", () => {
-    const args = getPaginationArgs({ pageSize: "9999" });
-    expect(args.pageSize).toBe(100);
-    expect(args.take).toBe(100);
+  it("超过单页上限应拒绝，而不是静默钳制", () => {
+    expect(() => getPaginationArgs({ pageSize: "9999" })).toThrow(
+      BadRequestException,
+    );
   });
 
-  it("超大页码应被钳制，避免 skip 溢出", () => {
-    const args = getPaginationArgs({ pageNum: "9999999999999999" });
-    expect(args.pageNum).toBe(10_000);
-    expect(args.skip).toBe(99_990);
+  it("超大页码应拒绝，避免 skip 溢出", () => {
+    expect(() => getPaginationArgs({ pageNum: "9999999999999999" })).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it("上限本身仍应可解析", () => {
+    const args = getPaginationArgs({
+      pageNum: MAX_PAGE_NUM,
+      pageSize: MAX_PAGE_SIZE,
+    });
+    expect(args.pageNum).toBe(MAX_PAGE_NUM);
+    expect(args.pageSize).toBe(MAX_PAGE_SIZE);
     expect(Number.isSafeInteger(args.skip)).toBe(true);
   });
 
-  it("非法值应回退默认值", () => {
-    expect(getPaginationArgs({ pageNum: "abc", pageSize: "0" })).toMatchObject({
-      pageNum: 1,
-      pageSize: 10,
-    });
-    expect(getPaginationArgs({ pageNum: "-5" }).pageNum).toBe(1);
+  it("非法值应与 DTO 一致地拒绝", () => {
+    for (const query of [
+      { pageNum: "abc" },
+      { pageSize: "0" },
+      { pageNum: "-5" },
+      { pageNum: 1.5 },
+    ]) {
+      expect(() => getPaginationArgs(query)).toThrow(BadRequestException);
+    }
   });
 });
 

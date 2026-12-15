@@ -16,7 +16,7 @@ import {
   ParseBigIntPipe,
 } from "@uniplate/server-core";
 import { Reflector } from "@nestjs/core";
-import { ExecutionContext } from "@nestjs/common";
+import { BadRequestException, ExecutionContext } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 
@@ -412,32 +412,24 @@ describe("边界场景测试", () => {
 
 
   describe("大数据量分页性能", () => {
-    it("分页参数应走真实 getPaginationArgs 并夹紧边界", () => {
-      const cases: Array<{
-        query: { pageNum?: number | string; pageSize?: number | string };
-        pageNum: number;
-        pageSize: number;
-        skip: number;
-      }> = [
-        { query: { pageNum: 0, pageSize: 10 }, pageNum: 1, pageSize: 10, skip: 0 },
-        { query: { pageNum: 2, pageSize: 10 }, pageNum: 2, pageSize: 10, skip: 10 },
-        { query: { pageNum: -1, pageSize: 10 }, pageNum: 1, pageSize: 10, skip: 0 },
-        { query: { pageNum: 1, pageSize: 0 }, pageNum: 1, pageSize: 10, skip: 0 },
-      ];
+    it("分页参数应走真实 getPaginationArgs：合法值保留、非法值拒绝", () => {
+      expect(
+        getPaginationArgs({ pageNum: 2, pageSize: 10 }),
+      ).toMatchObject({ pageNum: 2, pageSize: 10, skip: 10, take: 10 });
 
-      for (const item of cases) {
-        const args = getPaginationArgs(item.query);
-        expect(args).toMatchObject({
-          pageNum: item.pageNum,
-          pageSize: item.pageSize,
-          skip: item.skip,
-          take: item.pageSize,
-        });
+      for (const query of [
+        { pageNum: 0, pageSize: 10 },
+        { pageNum: -1, pageSize: 10 },
+        { pageNum: 1, pageSize: 0 },
+      ]) {
+        expect(() => getPaginationArgs(query)).toThrow(BadRequestException);
       }
     });
 
-    it("pageSize 超过上限时应夹紧到 100", () => {
-      expect(getPaginationArgs({ pageSize: 1000 }).pageSize).toBe(100);
+    it("pageSize 超过上限时应拒绝", () => {
+      expect(() => getPaginationArgs({ pageSize: 1000 })).toThrow(
+        BadRequestException,
+      );
       expect(getPaginationArgs({ pageSize: "50" }).pageSize).toBe(50);
       expect(getPaginationArgs({}).pageSize).toBe(10);
     });
