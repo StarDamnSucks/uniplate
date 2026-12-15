@@ -25,6 +25,7 @@ import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
 import { AuthHttpService } from "./auth-http.service";
 import { JwtStrategy } from "./jwt.strategy";
+import { SysUserModule } from "../user/sys-user.module";
 import {
   getJwtSecret,
   JWT_ALGORITHM,
@@ -35,6 +36,7 @@ import {
 @Module({
   imports: [
     PassportModule, // Passport 身份验证框架
+    SysUserModule, // 注销账号时需要删除用户角色关联
     // 使用异步工厂，避免 esbuild 在 dotenv 加载前就读取 JWT 密钥
     JwtModule.registerAsync({
       useFactory: () => ({

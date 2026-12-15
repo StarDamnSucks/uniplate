@@ -16,6 +16,8 @@ export type LoginResponse = Schemas["LoginResponseDto"];
 export type CurrentUserResponse = Schemas["CurrentUserResponseDto"];
 export type SuccessResponse = Schemas["SuccessResponseDto"];
 export type CountResponse = Schemas["CountResponseDto"];
+export type DeleteAccountDto = Schemas["DeleteAccountDto"];
+export type AccountDataExport = Schemas["AccountDataExportDto"];
 
 // ─── 用户 ────────────────────────────────────────────────────
 export type CreateUserDto = Schemas["CreateUserDto"];

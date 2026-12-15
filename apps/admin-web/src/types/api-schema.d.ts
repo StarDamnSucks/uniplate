@@ -72,6 +72,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/export-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出个人数据 */
+        get: operations["AuthController_exportData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/delete-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 注销账号 */
+        post: operations["AuthController_deleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/unlock": {
         parameters: {
             query?: never;
@@ -582,6 +616,98 @@ export interface components {
              * @example true
              */
             success: boolean;
+        };
+        AccountExportProfileDto: {
+            /** @description 用户 ID */
+            id: string;
+            /** @description 用户名 */
+            username: string;
+            /** @description 昵称 */
+            nickname: string;
+            /** @description 邮箱 */
+            email: string;
+            /** @description 手机号 */
+            phoneNumber: string;
+            /** @description 头像地址 */
+            avatar: string;
+            /** @description 状态（0=停用 1=正常） */
+            status: number;
+            /** @description 部门 ID */
+            deptId?: Record<string, never> | null;
+            /** @description 部门名称 */
+            deptName?: Record<string, never> | null;
+            /** @description 最近登录 IP */
+            loginIp: string;
+            /** @description 最近登录时间（ISO 8601） */
+            loginDate?: Record<string, never> | null;
+            /** @description 创建时间（ISO 8601） */
+            createTime: string;
+            /** @description 更新时间（ISO 8601） */
+            updateTime: string;
+            /** @description 备注 */
+            remark?: Record<string, never> | null;
+        };
+        AccountExportRoleDto: {
+            /** @description 角色 ID */
+            id: string;
+            /** @description 角色标识 */
+            key: string;
+            /** @description 角色名称 */
+            name: string;
+        };
+        AccountExportLoginDto: {
+            /** @description 登录时间（ISO 8601） */
+            loginTime: string;
+            /** @description 登录 IP */
+            ipAddress: string;
+            /** @description 登录地点 */
+            loginLocation: string;
+            /** @description 浏览器 */
+            browser: string;
+            /** @description 操作系统 */
+            operationSystem: string;
+            /** @description 状态（0=失败 1=成功） */
+            status: number;
+            /** @description 提示消息 */
+            msg: string;
+            /** @description 是否来自归档表 */
+            archived: boolean;
+        };
+        AccountExportOperationDto: {
+            /** @description 操作时间（ISO 8601） */
+            operationTime: string;
+            /** @description 业务模块 */
+            requestModule: string;
+            /** @description 请求 URL */
+            requestUrl: string;
+            /** @description 操作 IP */
+            operatorIp: string;
+            /** @description 操作状态（0=失败 1=成功） */
+            status: number;
+            /** @description 耗时（毫秒） */
+            costTime: number;
+            /** @description 是否来自归档表 */
+            archived: boolean;
+        };
+        AccountDataExportDto: {
+            /** @description 导出时间（ISO 8601） */
+            exportedAt: string;
+            /** @description 导出格式版本 */
+            formatVersion: number;
+            /** @description 账户资料 */
+            account: components["schemas"]["AccountExportProfileDto"];
+            /** @description 角色关联 */
+            roles: components["schemas"]["AccountExportRoleDto"][];
+            /** @description 登录记录 */
+            loginHistory: components["schemas"]["AccountExportLoginDto"][];
+            /** @description 操作记录 */
+            operationHistory: components["schemas"]["AccountExportOperationDto"][];
+            /** @description 数据范围与保留期说明 */
+            notice: string;
+        };
+        DeleteAccountDto: {
+            /** @description 当前登录密码 */
+            password: string;
         };
         UnlockAccountDto: {
             /**
@@ -1740,6 +1866,133 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChangePasswordDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"] & {
+                        data?: components["schemas"]["SuccessResponseDto"];
+                    };
+                };
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 未认证或凭证已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 资源冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AuthController_exportData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"] & {
+                        data?: components["schemas"]["AccountDataExportDto"];
+                    };
+                };
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 未认证或凭证已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AuthController_deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountDto"];
             };
         };
         responses: {
