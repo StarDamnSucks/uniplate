@@ -18,9 +18,11 @@ import {
   Body,
   Param,
   Query,
+  Req,
   HttpCode,
 } from "@nestjs/common";
 import { ParseBigIntPipe } from "@uniplate/server-core";
+import type { AuthenticatedRequest } from "@uniplate/server-core";
 import {
   ApiTags,
   ApiParam,
@@ -59,18 +61,27 @@ export class SysLogController {
    * 获取操作日志列表
    *
    * 支持按用户名、状态、业务类型筛选
+   *
+   * @param query - 查询参数
+   * @param req - 请求对象，包含当前登录用户信息
    */
   @Get("operations")
   @Throttle({ default: { limit: 30, ttl: 60000 } }) // 日志查询限流：每分钟30次
   @RequirePermissions("monitor:operlog:list")
   @ApiOperation({ summary: "获取操作日志列表" })
   @ApiOkResponse({ type: OperationLogListResponseDto })
-  async getOperationLogs(@Query() query: ListOperationLogDto) {
-    return this.sysLogService.getOperationLogs(query);
+  async getOperationLogs(
+    @Query() query: ListOperationLogDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.getOperationLogs(query, req.user!);
   }
 
   /**
    * 获取操作日志详情
+   *
+   * @param id - 日志 ID
+   * @param req - 请求对象，包含当前登录用户信息
    */
   @Get("operations/:id")
   @Throttle({ default: { limit: 30, ttl: 60000 } })
@@ -78,14 +89,20 @@ export class SysLogController {
   @ApiOperation({ summary: "获取操作日志详情" })
   @ApiOkResponse({ type: OperationLogResponseDto })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
-  async getOperationLog(@Param("id", ParseBigIntPipe) id: bigint) {
-    return this.sysLogService.getOperationLog(id);
+  async getOperationLog(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.getOperationLog(id, req.user!);
   }
 
   /**
    * 批量清理操作日志
    *
    * 清理指定日期之前的操作日志（物理删除）
+   *
+   * @param query - 清理参数
+   * @param req - 请求对象，包含当前登录用户信息
    */
   @Delete("operations/batch")
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 批量清理限流：每分钟5次
@@ -93,11 +110,22 @@ export class SysLogController {
   @RequirePermissions("monitor:operlog:remove")
   @ApiOperation({ summary: "批量清理操作日志" })
   @ApiOkResponse({ type: CountResponseDto })
-  async batchDeleteOperationLogs(@Query() query: CleanLogQueryDto) {
-    return this.sysLogService.batchDeleteOperationLogs(query.beforeDate);
+  async batchDeleteOperationLogs(
+    @Query() query: CleanLogQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.batchDeleteOperationLogs(
+      query.beforeDate,
+      req.user!,
+    );
   }
 
-  /** 删除操作日志（物理删除） */
+  /**
+   * 删除操作日志（物理删除）
+   *
+   * @param id - 日志 ID
+   * @param req - 请求对象，包含当前登录用户信息
+   */
   @Delete("operations/:id")
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 3, module: "日志管理" })
@@ -105,28 +133,40 @@ export class SysLogController {
   @ApiOperation({ summary: "删除操作日志" })
   @ApiOkResponse({ type: SuccessResponseDto })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
-  async deleteOperationLog(@Param("id", ParseBigIntPipe) id: bigint) {
-    return this.sysLogService.deleteOperationLog(id);
+  async deleteOperationLog(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.deleteOperationLog(id, req.user!);
   }
 
   /**
    * 获取登录日志列表
    *
    * 支持按用户名、状态筛选
+   *
+   * @param query - 查询参数
+   * @param req - 请求对象，包含当前登录用户信息
    */
   @Get("logins")
   @Throttle({ default: { limit: 30, ttl: 60000 } }) // 日志查询限流：每分钟30次
   @RequirePermissions("monitor:logininfor:list")
   @ApiOperation({ summary: "获取登录日志列表" })
   @ApiOkResponse({ type: LoginLogListResponseDto })
-  async getLoginLogs(@Query() query: ListLoginLogDto) {
-    return this.sysLogService.getLoginLogs(query);
+  async getLoginLogs(
+    @Query() query: ListLoginLogDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.getLoginLogs(query, req.user!);
   }
 
   /**
    * 批量清理登录日志
    *
    * 清理指定日期之前的登录日志（物理删除）
+   *
+   * @param query - 清理参数
+   * @param req - 请求对象，包含当前登录用户信息
    */
   @Delete("logins/batch")
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 批量清理限流：每分钟5次
@@ -134,11 +174,22 @@ export class SysLogController {
   @RequirePermissions("monitor:logininfor:remove")
   @ApiOperation({ summary: "批量清理登录日志" })
   @ApiOkResponse({ type: CountResponseDto })
-  async batchDeleteLoginLogs(@Query() query: CleanLogQueryDto) {
-    return this.sysLogService.batchDeleteLoginLogs(query.beforeDate);
+  async batchDeleteLoginLogs(
+    @Query() query: CleanLogQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.batchDeleteLoginLogs(
+      query.beforeDate,
+      req.user!,
+    );
   }
 
-  /** 删除登录日志（物理删除） */
+  /**
+   * 删除登录日志（物理删除）
+   *
+   * @param id - 日志 ID
+   * @param req - 请求对象，包含当前登录用户信息
+   */
   @Delete("logins/:id")
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 3, module: "日志管理" })
@@ -146,8 +197,11 @@ export class SysLogController {
   @ApiOperation({ summary: "删除登录日志" })
   @ApiOkResponse({ type: SuccessResponseDto })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
-  async deleteLoginLog(@Param("id", ParseBigIntPipe) id: bigint) {
-    return this.sysLogService.deleteLoginLog(id);
+  async deleteLoginLog(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.deleteLoginLog(id, req.user!);
   }
 
   /**

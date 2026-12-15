@@ -83,7 +83,7 @@ describe("resolveAndApplyDataScope", () => {
       cacheHelper as any,
       createPrisma([]),
     );
-    expect(where).toEqual({ userId: { in: [] } });
+    expect(where).toEqual({ deptId: { in: [] } });
   });
 
   it("应使用数据库角色，而不是 JWT 中过期的 roleIds", async () => {
@@ -105,7 +105,7 @@ describe("resolveAndApplyDataScope", () => {
       cacheHelper as any,
       createPrisma([]),
     );
-    expect(where).toEqual({ userId: { in: [] } });
+    expect(where).toEqual({ deptId: { in: [] } });
   });
 
   it("缓存命中时 scope=2 的部门 ID 应还原为 BigInt", async () => {
@@ -317,7 +317,7 @@ describe("resolveAndApplyDataScope", () => {
   });
 
   it("无角色且已有目标条件时应使用 AND 拒绝全部数据", async () => {
-    const where: Prisma.SysUserWhereInput = { userId: BigInt(99) };
+    const where: Prisma.SysUserWhereInput = { deptId: BigInt(99) };
     await resolveAndApplyDataScope(
       where,
       USER,
@@ -326,7 +326,7 @@ describe("resolveAndApplyDataScope", () => {
     );
 
     expect(where).toEqual({
-      AND: [{ userId: BigInt(99) }, { userId: { in: [] } }],
+      AND: [{ deptId: BigInt(99) }, { deptId: { in: [] } }],
     });
   });
 });
