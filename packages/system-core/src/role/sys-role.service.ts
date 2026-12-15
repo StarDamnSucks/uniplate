@@ -243,6 +243,11 @@ export class SysRoleService {
     if (data.deptIds?.length && dataScope !== 2) {
       throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "仅自定义数据权限可分配部门" });
     }
+    // 与 assignDepts 保持一致：create 携带部门同样属于数据授权，
+    // 非超管不能借 role:add 创建覆盖自己不可见部门的角色。
+    if (data.deptIds?.length) {
+      await this.assertDeptIdsInDataScope(data.deptIds, currentUser);
+    }
 
     try {
       // 角色与部门关联在同一事务内写入，避免出现“角色已建但部门分配失败”
@@ -446,6 +451,33 @@ export class SysRoleService {
   }
 
   /**
+   * 校验部门 ID 均在操作者的数据权限范围内
+   *
+   * create 与 assignDepts 共用：非超管只能把部门授予到自己可见的数据范围，
+   * 否则可绕过 role:grant 的授权边界扩大自定义数据权限。
+   *
+   * @param deptIds - 待校验的部门 ID 数组
+   * @param currentUser - 当前登录用户
+   */
+  private async assertDeptIdsInDataScope(
+    deptIds: string[],
+    currentUser: CurrentUser,
+  ): Promise<void> {
+    if (currentUser.isAdmin || deptIds.length === 0) return;
+    for (const deptId of this.normalizeDeptIds(deptIds)) {
+      const allowed = await isDeptInDataScope(
+        BigInt(deptId),
+        currentUser,
+        this.cacheHelper,
+        this.prisma,
+      );
+      if (!allowed) {
+        throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配超出自身数据权限范围的部门" });
+      }
+    }
+  }
+
+  /**
    * 在事务内校验并全量替换角色的自定义部门
    *
    * 校验规则：「停用部门只允许保留已有授权，不允许新增」。
@@ -604,19 +636,7 @@ export class SysRoleService {
     }
 
     // 非超管只能把部门授予到自己可见的数据范围内，避免借 grant 扩大数据边界
-    if (!currentUser.isAdmin && deptIds.length > 0) {
-      for (const deptId of this.normalizeDeptIds(deptIds)) {
-        const allowed = await isDeptInDataScope(
-          BigInt(deptId),
-          currentUser,
-          this.cacheHelper,
-          this.prisma,
-        );
-        if (!allowed) {
-          throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配超出自身数据权限范围的部门" });
-        }
-      }
-    }
+    await this.assertDeptIdsInDataScope(deptIds, currentUser);
 
     await this.prisma.$transaction(async (tx) => {
       await this.replaceRoleDepts(tx, roleId, deptIds);
