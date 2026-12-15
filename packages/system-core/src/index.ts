@@ -6,6 +6,7 @@ export * from "./auth/auth-token-blacklist.service";
 export * from "./auth/auth-token-rotation.service";
 export * from "./auth/auth-security.service";
 export * from "./auth/auth-user.service";
+export * from "./auth/privacy-consent.service";
 export * from "./auth/auth-http.service";
 export * from "./auth/auth.constants";
 export * from "./auth/jwt.strategy";

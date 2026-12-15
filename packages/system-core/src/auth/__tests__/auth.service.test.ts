@@ -75,6 +75,10 @@ describe("AuthService", () => {
     clearUserStatusCache: vi.fn(),
   };
 
+  const mockPrivacyConsent = {
+    recordLoginConsent: vi.fn(),
+  };
+
   const mockPrisma = {
     sysUser: {
       findFirst: vi.fn(),
@@ -116,6 +120,7 @@ describe("AuthService", () => {
     mockAuthSecurity.clearCsrfToken.mockResolvedValue(undefined);
     mockAuthSecurity.unlockAccount.mockResolvedValue(2);
     mockAuthUser.getUserRoleIds.mockResolvedValue(["1"]);
+    mockPrivacyConsent.recordLoginConsent.mockResolvedValue(undefined);
 
     authService = new AuthService(
       mockAuthToken as any,
@@ -125,6 +130,7 @@ describe("AuthService", () => {
       mockAuthUser as any,
       mockPrisma as any,
       mockCacheHelper as any,
+      mockPrivacyConsent as any,
     );
   });
 
@@ -205,6 +211,11 @@ describe("AuthService", () => {
         csrfToken: "mock-csrf",
         mustChangePassword: false,
       });
+      expect(mockPrivacyConsent.recordLoginConsent).toHaveBeenCalledWith(
+        mockUser.userId,
+        undefined,
+        undefined,
+      );
     });
 
     it("登录成功时应清除失败计数", async () => {

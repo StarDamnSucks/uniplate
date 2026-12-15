@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 
-import { Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { Separator } from "@/components/ui/separator";
 import {
@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { RouteTitle } from "@/components/layout/route-title";
 import { MenusProvider } from "@/hooks/use-menus";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { APP_CONFIG } from "@/config/app-config";
 
 const SearchDialog = lazy(() =>
   import("@/components/layout/sidebar/search-dialog").then((module) => ({
@@ -63,6 +64,16 @@ export function DashboardLayout() {
               <Outlet />
             </ErrorBoundary>
           </div>
+          <footer className="shrink-0 border-t px-4 py-3 text-center text-xs text-muted-foreground md:px-6">
+            <Link
+              to="/privacy"
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              隐私政策
+            </Link>
+            <span className="mx-2">·</span>
+            {APP_CONFIG.copyright}
+          </footer>
         </SidebarInset>
       </SidebarProvider>
     </MenusProvider>
