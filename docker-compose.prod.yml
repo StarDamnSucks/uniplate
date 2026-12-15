@@ -207,7 +207,7 @@ services:
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # 管理员 IP 白名单（逗号分隔，支持 CIDR；为空不限制）
       ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
-      # 登录地点查询 API（为空不查询）
+      # 登录地点查询 API（为空不查询；配置后客户端 IP 会发送给该第三方）
       IP_GEO_API_URL: ${IP_GEO_API_URL:-}
       # 在线日志表保留天数，0 表示不归档
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}

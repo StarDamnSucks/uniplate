@@ -114,6 +114,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 
+## 隐私与第三方请求
+
+- API 默认不向任何第三方发送数据；登录地点查询（`IP_GEO_API_URL`）默认关闭。
+- 一旦配置 `IP_GEO_API_URL`，每次公网登录都会把客户端 IP 发送给该服务以查询归属地。启用前请确认接收方、用途与跨境传输要求，并在自己的隐私政策中向用户披露。
+- 更推荐自建或本地 GeoIP 库/服务，把 `IP_GEO_API_URL` 指向自己可控的地址；保留地址、内网与非法 IP 不会外发。
+
 ## 文档
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)：开发流程、提交规范与测试要求

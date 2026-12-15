@@ -210,7 +210,7 @@ const envSchema = z
     METRICS_TOKEN: optionalString,
     /** 管理员 IP 白名单（逗号分隔，支持 CIDR；为空表示不限制） */
     ADMIN_IP_ALLOWLIST: optionalString,
-    /** 登录 IP 归属地查询 API（可选，URL 中用 {ip} 占位） */
+    /** 登录 IP 归属地查询 API（可选，URL 中用 {ip} 占位；配置后客户端 IP 会发送给该第三方） */
     IP_GEO_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   })
   .superRefine((env, ctx) => {
