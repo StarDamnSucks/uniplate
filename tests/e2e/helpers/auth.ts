@@ -72,7 +72,9 @@ export async function loginViaApi(
     data: { username, password },
   });
 
-  if (resp.status() !== 201) {
+  // 登录接口返回 200（见 auth.controller.ts 的 @HttpCode(200)），
+  // 用 ok() 同时兼容成功状态码的变化，避免再次写死单个状态码。
+  if (!resp.ok()) {
     // 收集诊断信息：响应体、状态码、当前页面 cookies
     let responseBody: string | undefined;
     try {

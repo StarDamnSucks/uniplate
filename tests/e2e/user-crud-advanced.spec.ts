@@ -261,7 +261,7 @@ test.describe("用户管理 - 高级操作", () => {
         const newLogin = await request.post(`${E2E_API_URL}/auth/login`, {
           data: { username, password: "newPassword456" },
         });
-        expect(newLogin.status()).toBe(201);
+        expect(newLogin.status()).toBe(200);
         const newLoginBody = await newLogin.json();
         expect(newLoginBody.data.mustChangePassword).toBe(true);
 

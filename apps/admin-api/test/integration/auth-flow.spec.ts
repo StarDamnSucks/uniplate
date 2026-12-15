@@ -91,7 +91,7 @@ describe("认证流程集成测试", () => {
         .post("/auth/login")
         .send({ username: user.username, password: TEST_PW });
 
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       expect(res.body.code).toBe(0);
       expect(res.body.data.accessToken).toBeDefined();
 

@@ -116,7 +116,7 @@ describe("审查整改集成测试（真实权限守卫）", () => {
     const response = await request(app.getHttpServer())
       .post("/auth/login")
       .send({ username, password: PASSWORD });
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(200);
     return response.body.data.accessToken as string;
   }
 
@@ -590,7 +590,7 @@ describe("审查整改集成测试（真实权限守卫）", () => {
     const loginResponse = await request(app.getHttpServer())
       .post("/auth/login")
       .send({ username: user.username, password: PASSWORD });
-    expect(loginResponse.status).toBe(201);
+    expect(loginResponse.status).toBe(200);
 
     const setCookie = loginResponse.headers["set-cookie"] as unknown as
       string[] | undefined;

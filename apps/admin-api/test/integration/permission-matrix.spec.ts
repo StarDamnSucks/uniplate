@@ -434,7 +434,7 @@ describe("路由 × 权限点矩阵（真实权限守卫）", () => {
     const response = await request(app.getHttpServer())
       .post("/auth/login")
       .send({ username, password: PASSWORD });
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(200);
     const token = response.body.data.accessToken as string;
     tokenByPermission.set(permission, token);
     return token;
