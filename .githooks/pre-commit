@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# 提交前密钥扫描。
+# 提交前密钥扫描（fail-closed：未安装 gitleaks 时阻止提交）。
 # 启用：git config core.hooksPath .githooks
-# 依赖：gitleaks（brew install gitleaks）；未安装时只提示，不阻塞提交。
+# 依赖：gitleaks（brew install gitleaks 或 https://github.com/gitleaks/gitleaks#installing）
+# 应急跳过：git commit --no-verify（CI 仍会扫描）
 set -euo pipefail
 
 if ! command -v gitleaks >/dev/null 2>&1; then
-  echo "[pre-commit] 未安装 gitleaks，跳过密钥扫描（brew install gitleaks）" >&2
-  exit 0
+  echo "[pre-commit] 未安装 gitleaks，无法扫描暂存区密钥，已阻止提交（fail-closed）。" >&2
+  echo "[pre-commit] 请先安装 gitleaks（例如 brew install gitleaks）后重试；确需跳过请使用 git commit --no-verify（CI 仍会扫描）。" >&2
+  exit 1
 fi
 
 root="$(git rev-parse --show-toplevel)"
-exec gitleaks protect --staged --redact --config "$root/.gitleaks.toml"
+exec gitleaks git --pre-commit --staged --redact --config "$root/.gitleaks.toml"
