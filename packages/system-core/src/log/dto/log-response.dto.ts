@@ -152,13 +152,9 @@ export class LoginLogResponseDto {
   @ApiProperty({ description: "提示消息", example: "登录成功" })
   msg!: string;
 
-  /** 登录时间 */
-  @ApiPropertyOptional({
-    description: "登录时间",
-    type: String,
-    nullable: true,
-  })
-  loginTime?: string | null;
+  /** 登录时间（数据库非空列，响应中必定存在） */
+  @ApiProperty({ description: "登录时间", type: String })
+  loginTime!: string;
 }
 
 /** 操作日志分页列表响应 */

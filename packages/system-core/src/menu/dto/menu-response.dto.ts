@@ -65,25 +65,17 @@ export class MenuResponseDto {
   @ApiPropertyOptional({ description: "创建人 ID", type: String, nullable: true })
   creatorId?: string | null;
 
-  /** 创建时间 */
-  @ApiPropertyOptional({
-    description: "创建时间",
-    type: String,
-    nullable: true,
-  })
-  createTime?: string | null;
+  /** 创建时间（数据库非空列，响应中必定存在） */
+  @ApiProperty({ description: "创建时间", type: String })
+  createTime!: string;
 
   /** 更新人 ID */
   @ApiPropertyOptional({ description: "更新人 ID", type: String, nullable: true })
   updaterId?: string | null;
 
-  /** 更新时间 */
-  @ApiPropertyOptional({
-    description: "更新时间",
-    type: String,
-    nullable: true,
-  })
-  updateTime?: string | null;
+  /** 更新时间（数据库非空列，响应中必定存在） */
+  @ApiProperty({ description: "更新时间", type: String })
+  updateTime!: string;
 
   /** 软删除时间 */
   @ApiPropertyOptional({
