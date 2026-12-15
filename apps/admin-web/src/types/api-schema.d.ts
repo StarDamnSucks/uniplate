@@ -640,8 +640,9 @@ export interface components {
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 是否超级管理员
              * @example false
@@ -701,8 +702,11 @@ export interface components {
              * @default false
              */
             mustChangePassword?: boolean;
-            /** @description 状态(1正常 0停用) */
-            status?: number;
+            /**
+             * @description 状态(1正常 0停用)
+             * @enum {number}
+             */
+            status?: 0 | 1;
             /** @description 部门ID */
             deptId?: string;
             /** @description 角色ID列表 */
@@ -727,8 +731,9 @@ export interface components {
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 是否超级管理员
              * @example false
@@ -776,8 +781,11 @@ export interface components {
             email?: string | null;
             /** @description 手机号 */
             phoneNumber?: string | null;
-            /** @description 状态(1正常 0停用) */
-            status?: number;
+            /**
+             * @description 状态(1正常 0停用)
+             * @enum {number}
+             */
+            status?: 0 | 1;
             /** @description 部门ID */
             deptId?: string | null;
             /** @description 角色ID列表 */
@@ -828,13 +836,15 @@ export interface components {
             /**
              * @description 数据权限范围（1-5）
              * @example 1
+             * @enum {number}
              */
-            dataScope: number;
+            dataScope: 1 | 2 | 3 | 4 | 5;
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 是否系统内置角色
              * @example false
@@ -885,13 +895,15 @@ export interface components {
             /**
              * @description 数据权限范围(1-5)
              * @default 5
+             * @enum {number}
              */
-            dataScope?: number;
+            dataScope?: 1 | 2 | 3 | 4 | 5;
             /**
              * @description 状态(1正常 0停用)
              * @default 1
+             * @enum {number}
              */
-            status?: number;
+            status?: 0 | 1;
             /** @description 备注 */
             remark?: string | null;
             /** @description 自定义数据权限部门ID列表 */
@@ -904,10 +916,16 @@ export interface components {
             roleKey?: string;
             /** @description 显示顺序 */
             roleSort?: number;
-            /** @description 数据权限范围(1-5) */
-            dataScope?: number;
-            /** @description 状态(1正常 0停用) */
-            status?: number;
+            /**
+             * @description 数据权限范围(1-5)
+             * @enum {number}
+             */
+            dataScope?: 1 | 2 | 3 | 4 | 5;
+            /**
+             * @description 状态(1正常 0停用)
+             * @enum {number}
+             */
+            status?: 0 | 1;
             /** @description 备注 */
             remark?: string | null;
         };
@@ -933,8 +951,9 @@ export interface components {
             /**
              * @description 菜单类型（0 目录 1 菜单 2 按钮）
              * @example 0
+             * @enum {number}
              */
-            menuType: number;
+            menuType: 0 | 1 | 2;
             /**
              * @description 显示排序
              * @example 1
@@ -959,8 +978,9 @@ export interface components {
             /**
              * @description 状态（1 启用 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /** @description 备注 */
             remark?: string | null;
             /** @description 创建人 ID */
@@ -982,8 +1002,9 @@ export interface components {
             /**
              * @description 菜单类型(0目录 1菜单 2按钮)
              * @default 0
+             * @enum {number}
              */
-            menuType?: number;
+            menuType?: 0 | 1 | 2;
             /**
              * @description 显示排序
              * @default 0
@@ -1008,16 +1029,20 @@ export interface components {
             /**
              * @description 状态(1启用 0停用)
              * @default 1
+             * @enum {number}
              */
-            status?: number;
+            status?: 0 | 1;
             /** @description 备注 */
             remark?: string | null;
         };
         UpdateMenuDto: {
             /** @description 菜单名称 */
             menuName?: string;
-            /** @description 菜单类型(0目录 1菜单 2按钮) */
-            menuType?: number;
+            /**
+             * @description 菜单类型(0目录 1菜单 2按钮)
+             * @enum {number}
+             */
+            menuType?: 0 | 1 | 2;
             /** @description 显示排序 */
             orderNum?: number;
             /** @description 路由名称 */
@@ -1030,8 +1055,11 @@ export interface components {
             permission?: string | null;
             /** @description 元信息(JSON字符串) */
             metaInfo?: string;
-            /** @description 状态(1启用 0停用) */
-            status?: number;
+            /**
+             * @description 状态(1启用 0停用)
+             * @enum {number}
+             */
+            status?: 0 | 1;
             /** @description 备注 */
             remark?: string | null;
         };
@@ -1089,8 +1117,9 @@ export interface components {
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
@@ -1126,8 +1155,9 @@ export interface components {
             /**
              * @description 状态(1启用 0停用)
              * @default 1
+             * @enum {number}
              */
-            status?: number;
+            status?: 0 | 1;
         };
         UpdateDeptDto: {
             /** @description 部门名称 */
@@ -1142,8 +1172,11 @@ export interface components {
             phone?: string | null;
             /** @description 邮箱 */
             email?: string | null;
-            /** @description 状态(1正常 0停用) */
-            status?: number;
+            /**
+             * @description 状态(1正常 0停用)
+             * @enum {number}
+             */
+            status?: 0 | 1;
         };
         DeptRemoveResponseDto: {
             /**
@@ -1180,8 +1213,9 @@ export interface components {
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
@@ -1259,8 +1293,9 @@ export interface components {
             /**
              * @description 操作状态（1 成功 0 失败）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 请求耗时（毫秒）
              * @example 45
@@ -1345,8 +1380,9 @@ export interface components {
             /**
              * @description 操作状态（1 成功 0 失败）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 请求耗时（毫秒）
              * @example 45
@@ -1398,8 +1434,9 @@ export interface components {
             /**
              * @description 登录状态（1 成功 0 失败）
              * @example 1
+             * @enum {number}
              */
-            status: number;
+            status: 0 | 1;
             /**
              * @description 提示消息
              * @example 登录成功
@@ -1896,7 +1933,7 @@ export interface operations {
                 /** @description 用户名（模糊查询） */
                 username?: string;
                 /** @description 状态(1正常 0停用) */
-                status?: number;
+                status?: 0 | 1;
                 /** @description 邮箱（模糊查询） */
                 email?: string;
                 /** @description 部门ID（精确匹配；0 表示未分配部门） */
@@ -2549,7 +2586,7 @@ export interface operations {
                 /** @description 角色标识（模糊查询） */
                 roleKey?: string;
                 /** @description 状态(1正常 0停用) */
-                status?: number;
+                status?: 0 | 1;
             };
             header?: never;
             path?: never;
@@ -4004,7 +4041,7 @@ export interface operations {
                 /** @description 操作人用户名（兼容旧参数名，模糊查询） */
                 username?: string;
                 /** @description 操作状态(1成功 0失败) */
-                status?: number;
+                status?: 0 | 1;
                 /** @description 业务类型 */
                 businessType?: number;
                 /** @description 开始时间 */
@@ -4330,7 +4367,7 @@ export interface operations {
                 /** @description IP 地址（模糊查询） */
                 ipaddr?: string;
                 /** @description 登录状态(1成功 0失败) */
-                status?: number;
+                status?: 0 | 1;
                 /** @description 开始时间 */
                 startTime?: string;
                 /** @description 结束时间 */

@@ -1,6 +1,7 @@
 import type { SysMenu } from "@/services/menu";
 import { flattenTree, pruneTree, type FlatTreeNode } from "@/lib/tree";
 import { MENU_TREE_ACCESSORS } from "@/lib/tree-accessors";
+import { MENU_TYPE } from "@uniplate/contracts";
 
 export type FlatMenuOption = FlatTreeNode<SysMenu>;
 
@@ -31,7 +32,7 @@ export function buildMenuParentOptions(
   // 按钮不能作为父菜单
   const parents = pruneTree(
     visible,
-    (menu) => menu.menuType === 2,
+    (menu) => menu.menuType === MENU_TYPE.BUTTON,
     MENU_TREE_ACCESSORS,
   );
   return flattenMenus(parents);

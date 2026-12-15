@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { getDeptOptions, type SysDeptOption } from "@/services/dept";
 import { getRoleDepts, type SysRole } from "@/services/role";
+import { DATA_SCOPE } from "@uniplate/contracts";
 
 interface UseRoleDeptScopeOptions {
   open: boolean;
@@ -58,7 +59,7 @@ export function useRoleDeptScope({
 
   // 仅当数据权限为“自定义”时才需要加载部门树
   useEffect(() => {
-    if (!open || dataScope !== "2") {
+    if (!open || dataScope !== String(DATA_SCOPE.CUSTOM)) {
       setLoadingDepts(false);
       setDeptsError(false);
       return;
@@ -97,7 +98,7 @@ export function useRoleDeptScope({
     }
 
     // 非自定义范围只隐藏选择区，保留已加载的基线与用户勾选
-    if (dataScope !== "2") {
+    if (dataScope !== String(DATA_SCOPE.CUSTOM)) {
       setLoadingRoleDepts(false);
       setRoleDeptsError(false);
       return;

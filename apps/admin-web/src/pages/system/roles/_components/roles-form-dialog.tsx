@@ -21,6 +21,8 @@ import {
 import { RoleDeptScope } from "./role-dept-scope";
 import { RoleFormFields } from "./role-form-fields";
 import { useRoleDeptScope } from "./use-role-dept-scope";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
+import { parseDataScope, parseStatus } from "@/lib/enum-values";
 
 /** 判断两个部门 ID 集合内容是否一致 */
 function sameIdSets(a: Set<string>, b: Set<string>): boolean {
@@ -35,8 +37,8 @@ const DEFAULT_VALUES: RoleFormValues = {
   roleName: "",
   roleKey: "",
   roleSort: "0",
-  dataScope: "5",
-  status: "1",
+  dataScope: String(DATA_SCOPE.SELF),
+  status: String(STATUS.ENABLED),
   remark: "",
 };
 
@@ -86,7 +88,8 @@ export function RolesFormDialog({
 
   // 自定义部门选择不在 RHF 内，必须单独计入 dirty，否则关闭弹窗会静默丢失授权改动
   const deptSelectionDirty =
-    dataScope === "2" && !sameIdSets(selectedDeptIds, initialDeptIds);
+    dataScope === String(DATA_SCOPE.CUSTOM) &&
+    !sameIdSets(selectedDeptIds, initialDeptIds);
 
   useEffect(() => {
     if (!open) return;
@@ -96,8 +99,8 @@ export function RolesFormDialog({
             roleName: selectedRole.roleName ?? "",
             roleKey: selectedRole.roleKey ?? "",
             roleSort: `${selectedRole.roleSort ?? 0}`,
-            dataScope: `${selectedRole.dataScope ?? 5}`,
-            status: `${selectedRole.status ?? 1}`,
+            dataScope: `${selectedRole.dataScope ?? DATA_SCOPE.SELF}`,
+            status: `${selectedRole.status ?? STATUS.ENABLED}`,
             remark: selectedRole.remark ?? "",
           }
         : DEFAULT_VALUES,
@@ -113,7 +116,8 @@ export function RolesFormDialog({
     onSuccess,
     errorMessage: "保存角色失败",
     submit: async (values) => {
-      const isCustomScope = Number(values.dataScope) === 2;
+      const isCustomScope =
+        parseDataScope(values.dataScope) === DATA_SCOPE.CUSTOM;
       if (isCustomScope && selectedDeptIds.size === 0) {
         toast.error("请选择自定义数据权限部门");
         return false;
@@ -134,8 +138,8 @@ export function RolesFormDialog({
           ...payload,
           roleName: values.roleName.trim(),
           roleKey: values.roleKey.trim(),
-          dataScope: Number(values.dataScope),
-          status: Number(values.status),
+          dataScope: parseDataScope(values.dataScope),
+          status: parseStatus(values.status),
           // 创建与部门授权在同一事务内完成，避免第二步失败留下零部门角色
           ...(isCustomScope ? { deptIds } : {}),
         });
@@ -159,7 +163,7 @@ export function RolesFormDialog({
   const submitDisabled =
     !roleName.trim() ||
     !roleKey.trim() ||
-    (dataScope === "2" && (deptsLoading || deptsFailure));
+    (dataScope === String(DATA_SCOPE.CUSTOM) && (deptsLoading || deptsFailure));
 
   return (
     <CrudFormDialog
@@ -177,7 +181,7 @@ export function RolesFormDialog({
         form={form}
         isSystemRole={isSystemRole}
         deptScope={
-          dataScope === "2" ? (
+          dataScope === String(DATA_SCOPE.CUSTOM) ? (
             <RoleDeptScope
               deptTree={deptTree}
               selectedDeptIds={selectedDeptIds}

@@ -17,6 +17,12 @@ import type {
   UserDetailResponse,
   UserListItemResponse,
 } from "./api";
+import type {
+  DataScope,
+  LogStatus,
+  MenuType,
+  Status,
+} from "@uniplate/contracts";
 
 /** 用户 */
 export interface TransformedUser {
@@ -26,7 +32,7 @@ export interface TransformedUser {
   email?: string;
   phoneNumber?: string;
   avatar?: string;
-  status: number;
+  status: Status;
   isAdmin?: boolean;
   deptId?: string;
   deptName?: string;
@@ -44,8 +50,8 @@ export interface TransformedRole {
   roleName: string;
   roleKey: string;
   roleSort: number;
-  dataScope: number;
-  status: number;
+  dataScope: DataScope;
+  status: Status;
   isSystem: boolean;
   remark?: string;
   creatorId?: string;
@@ -59,13 +65,13 @@ export interface TransformedRole {
 export interface TransformedMenu {
   menuId: string;
   menuName: string;
-  menuType: number;
+  menuType: MenuType;
   routerName?: string;
   parentId: string;
   path?: string;
   permission?: string;
   metaInfo: string;
-  status: number;
+  status: Status;
   orderNum: number;
   remark?: string;
   creatorId?: string;
@@ -100,7 +106,7 @@ export interface TransformedDept {
   leader?: string;
   phone?: string;
   email?: string;
-  status: number;
+  status: Status;
   creatorId?: string;
   createTime: string;
   updaterId?: string;
@@ -134,7 +140,7 @@ export interface TransformedOperationLog {
   operLocation: string;
   operParam: string;
   jsonResult: string;
-  status: number;
+  status: LogStatus;
   errorMsg?: string;
   operTime: string;
   costTime: number;
@@ -148,7 +154,7 @@ export interface TransformedLoginLog {
   loginLocation: string;
   browser: string;
   os: string;
-  status: number;
+  status: LogStatus;
   msg: string;
   loginTime: string;
 }

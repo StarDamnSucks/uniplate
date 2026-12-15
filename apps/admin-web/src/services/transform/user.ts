@@ -1,5 +1,6 @@
 import type { UserDetailResponse, UserListItemResponse } from "@/types/api";
 import type { TransformedUser } from "@/types/models";
+import { STATUS } from "@uniplate/contracts";
 
 import { optString, reqString } from "./common";
 
@@ -17,7 +18,7 @@ export function transformUser(raw: UserResponse): TransformedUser {
     email: optString(raw.email),
     phoneNumber: optString(raw.phoneNumber),
     avatar: optString(raw.avatar),
-    status: raw.status != null ? Number(raw.status) : 1,
+    status: raw.status ?? STATUS.ENABLED,
     isAdmin: Boolean(raw.isAdmin),
     deptId: raw.deptId != null ? String(raw.deptId) : undefined,
     deptName:

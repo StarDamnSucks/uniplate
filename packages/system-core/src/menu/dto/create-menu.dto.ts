@@ -20,6 +20,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsBigIntId, Trim } from "@uniplate/server-core";
 import { Transform, Type } from "class-transformer";
+import { MENU_TYPE, MENU_TYPE_VALUES, STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 创建菜单请求数据传输对象 */
 export class CreateMenuDto {
@@ -32,12 +33,15 @@ export class CreateMenuDto {
 
   @ApiPropertyOptional({
     description: "菜单类型(0目录 1菜单 2按钮)",
-    default: 0,
+    enum: [...MENU_TYPE_VALUES],
+    default: MENU_TYPE.DIRECTORY,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @IsIn([0, 1, 2], { message: "菜单类型必须为 0(目录)、1(菜单) 或 2(按钮)" })
+  @IsIn(MENU_TYPE_VALUES, {
+    message: "菜单类型必须为 0(目录)、1(菜单) 或 2(按钮)",
+  })
   menuType?: number;
 
   @ApiPropertyOptional({ description: "显示排序", default: 0 })
@@ -113,11 +117,15 @@ export class CreateMenuDto {
   )
   metaInfo?: string;
 
-  @ApiPropertyOptional({ description: "状态(1启用 0停用)", default: 1 })
+  @ApiPropertyOptional({
+    description: "状态(1启用 0停用)",
+    enum: [...STATUS_VALUES],
+    default: STATUS.ENABLED,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(启用)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
 
   @ApiPropertyOptional({ description: "备注", type: String, nullable: true })

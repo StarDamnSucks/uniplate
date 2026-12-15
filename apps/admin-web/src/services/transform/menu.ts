@@ -1,5 +1,6 @@
 import type { MenuResponse } from "@/types/api";
 import type { TransformedMenu } from "@/types/models";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts";
 
 import { optString, reqString } from "./common";
 
@@ -8,13 +9,13 @@ export function transformMenu(raw: MenuResponse): TransformedMenu {
   return {
     menuId: raw.menuId != null ? String(raw.menuId) : "",
     menuName: reqString(raw.menuName),
-    menuType: raw.menuType != null ? Number(raw.menuType) : 0,
+    menuType: raw.menuType ?? MENU_TYPE.DIRECTORY,
     routerName: optString(raw.routerName),
     parentId: raw.parentId != null ? String(raw.parentId) : "0",
     path: optString(raw.path),
     permission: optString(raw.permission),
     metaInfo: reqString(raw.metaInfo),
-    status: raw.status != null ? Number(raw.status) : 1,
+    status: raw.status ?? STATUS.ENABLED,
     orderNum: raw.orderNum != null ? Number(raw.orderNum) : 0,
     remark: optString(raw.remark),
     creatorId: optString(raw.creatorId),

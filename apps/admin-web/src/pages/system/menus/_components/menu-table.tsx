@@ -22,6 +22,7 @@ import { useCrudDialog } from "@/hooks/use-crud-dialog";
 import { useDeleteHandler } from "@/hooks/use-delete-handler";
 import { deleteMenu, type SysMenu } from "@/services/menu";
 import { filterTree } from "@/lib/tree";
+import { MENU_TYPE } from "@uniplate/contracts";
 
 import { MENU_TREE_ACCESSORS } from "./menu-form-utils";
 import { MenuFormDialog } from "./menu-form-dialog";
@@ -34,7 +35,11 @@ interface MenuTableProps {
 }
 
 function formatMenuType(menuType: number) {
-  return menuType === 0 ? "目录" : menuType === 1 ? "菜单" : "按钮";
+  return menuType === MENU_TYPE.DIRECTORY
+    ? "目录"
+    : menuType === MENU_TYPE.MENU
+      ? "菜单"
+      : "按钮";
 }
 
 /** 递归过滤菜单树，保留命中节点的祖先 */

@@ -19,6 +19,7 @@ import { collectSubtreeIds } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { assignRoleMenus, getRoleMenus, type SysRole } from "@/services/role";
 import { getAllMenus, type SysMenu } from "@/services/menu";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts";
 
 import {
   collectAncestorIds,
@@ -234,13 +235,13 @@ export function RolesMenuDialog({
             >
               <span className="font-medium">{item.menuName}</span>
               <span className="ml-2 text-muted-foreground text-xs">
-                {item.menuType === 0
+                {item.menuType === MENU_TYPE.DIRECTORY
                   ? "目录"
-                  : item.menuType === 1
+                  : item.menuType === MENU_TYPE.MENU
                     ? "菜单"
                     : "按钮"}
                 {item.permission ? ` (${item.permission})` : ""}
-                {item.status !== 1 && (
+                {item.status !== STATUS.ENABLED && (
                   <span className="text-destructive">（已停用）</span>
                 )}
               </span>

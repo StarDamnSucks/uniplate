@@ -6,6 +6,7 @@
 
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { PaginationResponseDto } from "@uniplate/server-core";
+import { DATA_SCOPE_VALUES, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 角色响应 */
 export class RoleResponseDto {
@@ -26,11 +27,19 @@ export class RoleResponseDto {
   roleSort!: number;
 
   /** 数据权限范围（1-5） */
-  @ApiProperty({ description: "数据权限范围（1-5）", example: 1 })
+  @ApiProperty({
+    description: "数据权限范围（1-5）",
+    enum: [...DATA_SCOPE_VALUES],
+    example: 1,
+  })
   dataScope!: number;
 
   /** 状态（1 正常 0 停用） */
-  @ApiProperty({ description: "状态（1 正常 0 停用）", example: 1 })
+  @ApiProperty({
+    description: "状态（1 正常 0 停用）",
+    enum: [...STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 是否系统内置角色 */

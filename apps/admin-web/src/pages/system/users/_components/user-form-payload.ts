@@ -10,6 +10,7 @@ import type {
   SysUser,
   UpdateUserParams,
 } from "@/services/user";
+import { parseStatus } from "@/lib/enum-values";
 
 /** 用户表单值 */
 export interface UserFormValues {
@@ -27,7 +28,7 @@ function buildBase(values: UserFormValues) {
   return {
     username: values.username.trim(),
     nickname: values.nickname.trim(),
-    status: Number(values.status),
+    status: parseStatus(values.status),
   };
 }
 
@@ -83,7 +84,7 @@ export function buildUpdateUserPayload(
     payload.deptId = nextDeptId;
   }
 
-  const status = Number(values.status);
+  const status = parseStatus(values.status);
   if (!original || original.status !== status) {
     payload.status = status;
   }

@@ -5,6 +5,7 @@
  */
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { STATUS, type Status } from "@uniplate/contracts";
 
 import { getErrorMessage, logError } from "@/lib/api-error";
 import {
@@ -18,7 +19,7 @@ import {
 export interface UserStatusConfirmState {
   mode: "single" | "batch";
   ids: string[];
-  status: 0 | 1;
+  status: Status;
   title: string;
   description: string;
 }
@@ -45,11 +46,11 @@ export function useUserBatchActions({
     useState<UserStatusConfirmState | null>(null);
 
   const applySingleStatus = useCallback(
-    async (user: SysUser, status: 0 | 1) => {
+    async (user: SysUser, status: Status) => {
       setTogglingUserId(user.id);
       try {
         await updateUser(user.id, { status });
-        toast.success(status === 1 ? "账户已启用" : "账户已停用");
+        toast.success(status === STATUS.ENABLED ? "账户已启用" : "账户已停用");
         onRefresh();
       } catch (error) {
         logError("更新用户状态失败", error);
@@ -66,29 +67,29 @@ export function useUserBatchActions({
     (user: SysUser) => {
       if (togglingUserId != null) return;
 
-      if (user.status === 1) {
+      if (user.status === STATUS.ENABLED) {
         setStatusConfirm({
           mode: "single",
           ids: [user.id],
-          status: 0,
+          status: STATUS.DISABLED,
           title: "停用账户",
           description: `确认停用「${user.nickname}」？停用后该用户将无法登录。`,
         });
         return;
       }
 
-      void applySingleStatus(user, 1);
+      void applySingleStatus(user, STATUS.ENABLED);
     },
     [applySingleStatus, togglingUserId],
   );
 
   const applyBatchStatus = useCallback(
-    async (status: 0 | 1, ids: string[]) => {
+    async (status: Status, ids: string[]) => {
       setBatchSubmitting(true);
       try {
         await batchUpdateUserStatus(ids, status);
         toast.success(
-          `已${status === 1 ? "启用" : "停用"} ${ids.length} 个账户`,
+          `已${status === STATUS.ENABLED ? "启用" : "停用"} ${ids.length} 个账户`,
         );
         resetSelection();
         onRefresh();
@@ -104,22 +105,22 @@ export function useUserBatchActions({
 
   // 批量停用前二次确认，批量启用直接执行
   const handleBatchStatus = useCallback(
-    (status: 0 | 1) => {
+    (status: Status) => {
       const selectedIds = getSelectedIds();
       if (selectedIds.length === 0 || batchSubmitting) return;
 
-      if (status === 0) {
+      if (status === STATUS.DISABLED) {
         setStatusConfirm({
           mode: "batch",
           ids: selectedIds,
-          status: 0,
+          status: STATUS.DISABLED,
           title: "批量停用用户",
           description: `确认停用已选中的 ${selectedIds.length} 个账户？停用后这些用户将无法登录。`,
         });
         return;
       }
 
-      void applyBatchStatus(1, selectedIds);
+      void applyBatchStatus(STATUS.ENABLED, selectedIds);
     },
     [applyBatchStatus, batchSubmitting, getSelectedIds],
   );

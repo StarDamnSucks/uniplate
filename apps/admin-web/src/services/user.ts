@@ -10,12 +10,7 @@ import type {
 } from "@/types/api";
 import api, { transformPaginated, unwrap } from "./api";
 import { transformUser } from "./transform/index";
-
-/** 用户状态枚举 */
-export enum UserStatus {
-  DISABLED = 0,
-  ACTIVE = 1,
-}
+import type { Status } from "@uniplate/contracts";
 
 /** 用户列表项 */
 export type { SysUser } from "@/types/models";
@@ -76,7 +71,7 @@ export function batchDeleteUsers(ids: string[]) {
 }
 
 /** 批量启用/停用用户 */
-export function batchUpdateUserStatus(ids: string[], status: 0 | 1) {
+export function batchUpdateUserStatus(ids: string[], status: Status) {
   return api
     .patch<CountResponse>("/sys-users/batch/status", { ids, status })
     .then(unwrap);

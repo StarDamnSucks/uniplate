@@ -5,6 +5,7 @@
  */
 
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { LOG_STATUS_VALUES } from "@uniplate/contracts";
 import { PaginationResponseDto } from "@uniplate/server-core";
 
 /** 操作日志摘要响应（列表） */
@@ -70,7 +71,11 @@ export class OperationLogSummaryDto {
   deptName?: string | null;
 
   /** 操作状态（1 成功 0 失败） */
-  @ApiProperty({ description: "操作状态（1 成功 0 失败）", example: 1 })
+  @ApiProperty({
+    description: "操作状态（1 成功 0 失败）",
+    enum: [...LOG_STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 请求耗时（毫秒） */
@@ -136,7 +141,11 @@ export class LoginLogResponseDto {
   operationSystem!: string;
 
   /** 登录状态（1 成功 0 失败） */
-  @ApiProperty({ description: "登录状态（1 成功 0 失败）", example: 1 })
+  @ApiProperty({
+    description: "登录状态（1 成功 0 失败）",
+    enum: [...LOG_STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 提示消息 */

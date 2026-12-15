@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 
 import type { SearchFieldConfig, StatusFilterOption } from "@/types/crud";
+import { LOG_STATUS, STATUS } from "@uniplate/contracts";
 
 export type { SearchFieldConfig, StatusFilterOption } from "@/types/crud";
 
@@ -65,15 +66,15 @@ export interface CrudFiltersProps {
 /** 通用状态筛选选项（正常/停用） */
 export const DEFAULT_STATUS_OPTIONS: StatusFilterOption[] = [
   { value: "All", label: "全部状态" },
-  { value: "1", label: "正常" },
-  { value: "0", label: "停用" },
+  { value: String(STATUS.ENABLED), label: "正常" },
+  { value: String(STATUS.DISABLED), label: "停用" },
 ];
 
 /** 日志状态筛选选项（成功/失败） */
 export const LOG_STATUS_OPTIONS: StatusFilterOption[] = [
   { value: "All", label: "全部状态" },
-  { value: "1", label: "成功" },
-  { value: "0", label: "失败" },
+  { value: String(LOG_STATUS.SUCCESS), label: "成功" },
+  { value: String(LOG_STATUS.FAILED), label: "失败" },
 ];
 
 /**

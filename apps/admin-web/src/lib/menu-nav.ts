@@ -13,6 +13,7 @@ import type {
   NavSubItem,
 } from "@/navigation/sidebar/sidebar-items";
 import type { SysMenu } from "@/types/models";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts";
 
 /** 前端硬编码的首页导航 —— 仅保留工作台入口，其余管理页面由后端动态控制 */
 export const STATIC_NAV_GROUPS: NavGroup[] = [
@@ -46,7 +47,7 @@ function menuToLinkItem(menu: SysMenu): NavMainLinkItem {
     title: menu.menuName,
     url: toSafeInternalPath(menu.path),
     icon: parseMenuIcon(menu),
-    disabled: menu.status !== 1,
+    disabled: menu.status !== STATUS.ENABLED,
   };
 }
 
@@ -69,7 +70,7 @@ function menuToParentItem(
           typeof childMeta.icon === "string"
             ? getMenuIcon(childMeta.icon)
             : undefined,
-        disabled: child.status !== 1,
+        disabled: child.status !== STATUS.ENABLED,
       };
     }),
   };
@@ -80,7 +81,8 @@ function menuItemToNavItem(menu: SysMenu, permissions: string[]): NavMainItem {
   if (menu.children && menu.children.length > 0) {
     const visibleChildren = menu.children.filter(
       (child) =>
-        child.menuType !== 2 && hasPermission(permissions, child.permission),
+        child.menuType !== MENU_TYPE.BUTTON &&
+        hasPermission(permissions, child.permission),
     );
 
     if (visibleChildren.length === 0) return menuToLinkItem(menu);
@@ -105,19 +107,20 @@ export function transformMenus(
 
   for (const menu of menus) {
     // 跳过按钮类型（仅用于权限标识）
-    if (menu.menuType === 2) continue;
+    if (menu.menuType === MENU_TYPE.BUTTON) continue;
 
     if (!hasPermission(permissions, menu.permission)) continue;
 
     if (menu.children && menu.children.length > 0) {
       const visibleChildren = menu.children.filter(
         (child) =>
-          child.menuType !== 2 && hasPermission(permissions, child.permission),
+          child.menuType !== MENU_TYPE.BUTTON &&
+          hasPermission(permissions, child.permission),
       );
 
       if (visibleChildren.length === 0) continue;
 
-      if (menu.menuType === 0) {
+      if (menu.menuType === MENU_TYPE.DIRECTORY) {
         const items: NavMainItem[] = visibleChildren.map((child) =>
           menuItemToNavItem(child, permissions),
         );

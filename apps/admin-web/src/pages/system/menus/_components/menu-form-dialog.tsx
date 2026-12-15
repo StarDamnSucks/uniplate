@@ -32,17 +32,18 @@ import {
   menuFormSchema,
   type MenuFormValues,
 } from "./menu-form-payload";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts";
 
 const DEFAULT_VALUES: MenuFormValues = {
   menuName: "",
-  menuType: "1",
+  menuType: String(MENU_TYPE.MENU),
   parentId: "0",
   routerName: "",
   path: "",
   permission: "",
   icon: "",
   orderNum: "0",
-  status: "1",
+  status: String(STATUS.ENABLED),
   remark: "",
 };
 
@@ -91,14 +92,14 @@ export function MenuFormDialog({
 
       form.reset({
         menuName: selectedMenu.menuName ?? "",
-        menuType: `${selectedMenu.menuType ?? 1}`,
+        menuType: `${selectedMenu.menuType ?? MENU_TYPE.MENU}`,
         parentId: `${selectedMenu.parentId ?? 0}`,
         routerName: selectedMenu.routerName ?? "",
         path: selectedMenu.path ?? "",
         permission: selectedMenu.permission ?? "",
         icon: menuIcon,
         orderNum: `${selectedMenu.orderNum ?? 0}`,
-        status: `${selectedMenu.status ?? 1}`,
+        status: `${selectedMenu.status ?? STATUS.ENABLED}`,
         remark: selectedMenu.remark ?? "",
       });
     } else if (createSubParentId) {

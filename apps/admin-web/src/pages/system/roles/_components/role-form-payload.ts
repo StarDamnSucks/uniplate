@@ -2,6 +2,7 @@
  * @file 角色表单 schema 与提交数据构建
  */
 import { z } from "zod";
+import { parseDataScope, parseStatus } from "@/lib/enum-values";
 
 export const roleFormSchema = z.object({
   roleName: z
@@ -52,8 +53,8 @@ export function buildRolePayload(
       : {
           roleName: values.roleName.trim(),
           roleKey: values.roleKey.trim(),
-          dataScope: Number(values.dataScope),
-          status: Number(values.status),
+          dataScope: parseDataScope(values.dataScope),
+          status: parseStatus(values.status),
         }),
   };
 }

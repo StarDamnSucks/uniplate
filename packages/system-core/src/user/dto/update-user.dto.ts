@@ -18,6 +18,7 @@ import {
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { IsBigIntId, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
+import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 更新用户请求数据传输对象 */
 export class UpdateUserDto {
@@ -49,11 +50,14 @@ export class UpdateUserDto {
   @MaxLength(18, { message: "手机号不能超过18个字符" })
   phoneNumber?: string | null;
 
-  @ApiPropertyOptional({ description: "状态(1正常 0停用)" })
+  @ApiPropertyOptional({
+    description: "状态(1正常 0停用)",
+    enum: [...STATUS_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(正常)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 
   @ApiPropertyOptional({ description: "部门ID", type: String, nullable: true })

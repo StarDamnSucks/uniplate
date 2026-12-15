@@ -142,6 +142,18 @@ test("拦截前端 import 后端包", () => {
   );
 });
 
+test("允许前端 import 共享契约包", () => {
+  assert.equal(
+    classify(
+      "/repo/apps/admin-web/src/a.ts",
+      "@uniplate/contracts",
+      "/repo/apps/admin-web",
+      "admin-web",
+    ),
+    null,
+  );
+});
+
 test("拦截 packages 反向依赖 apps", () => {
   assert.equal(
     classify(
