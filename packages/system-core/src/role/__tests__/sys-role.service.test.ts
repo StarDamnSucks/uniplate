@@ -135,6 +135,78 @@ describe("SysRoleService", () => {
       expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
     });
 
+    it("非超管创建自定义角色时不能分配超出自身数据权限范围的部门", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      // 拥有 system:role:grant
+      mockPrisma.$queryRaw.mockResolvedValue([{ allowed: 1 }]);
+      mockCacheHelper.getOrSetVersioned.mockImplementation(
+        async (
+          key: string,
+          _versionKey: string,
+          factory: () => Promise<unknown>,
+        ) => {
+          if (key.startsWith("cache:datascope:")) {
+            return { dataScope: 3, deptIds: [] };
+          }
+          return factory();
+        },
+      );
+
+      await expect(
+        service.create(
+          {
+            roleName: "越界角色",
+            roleKey: "out_of_scope",
+            dataScope: 2,
+            deptIds: ["99"],
+          },
+          normalUser,
+        ),
+      ).rejects.toThrow("数据权限范围");
+      expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管创建自定义角色时可分配自身数据权限范围内的部门", async () => {
+      mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+      mockPrisma.$queryRaw.mockImplementation(
+        async (_strings: unknown, ...values: unknown[]) =>
+          values.includes("system:role:grant")
+            ? [{ allowed: 1 }]
+            : [{ dept_id: BigInt(1) }],
+      );
+      mockCacheHelper.getOrSetVersioned.mockImplementation(
+        async (
+          key: string,
+          _versionKey: string,
+          factory: () => Promise<unknown>,
+        ) => {
+          if (key.startsWith("cache:datascope:")) {
+            return { dataScope: 3, deptIds: [] };
+          }
+          return factory();
+        },
+      );
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(1), status: 1 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: BigInt(5) });
+
+      await service.create(
+        {
+          roleName: "范围内角色",
+          roleKey: "in_scope",
+          dataScope: 2,
+          deptIds: ["1"],
+        },
+        normalUser,
+      );
+
+      expect(mockPrisma.sysRoleDept.createMany).toHaveBeenCalledWith({
+        data: [{ roleId: BigInt(5), deptId: BigInt(1) }],
+      });
+    });
+
     it("getRoleDepts 应返回字符串 ID", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
       mockPrisma.sysRoleDept.findMany.mockResolvedValue([

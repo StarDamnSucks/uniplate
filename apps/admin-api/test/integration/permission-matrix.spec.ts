@@ -295,6 +295,15 @@ const CASES: MatrixCase[] = [
     wrongPermission: "monitor:logininfor:list",
   },
   {
+    name: "敏感信息查看审计",
+    method: "post",
+    path: "/sys-logs/sensitive-access",
+    permission: "system:user:list",
+    wrongPermission: "monitor:operlog:list",
+    body: { scene: "user-list", field: "email", targetId: MISSING_ID },
+    anyOfAlternatives: ["system:dept:list", "monitor:logininfor:list"],
+  },
+  {
     name: "解除登录锁定",
     method: "post",
     path: "/auth/unlock",
