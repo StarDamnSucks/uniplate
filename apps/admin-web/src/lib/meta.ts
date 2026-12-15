@@ -43,6 +43,10 @@ export const BUSINESS_TYPE_META: Record<number, StatusMeta> = {
     label: "导入",
     className: "border-muted-foreground/30 text-muted-foreground",
   },
+  9: {
+    label: "查看",
+    className: "border-muted-foreground/30 text-muted-foreground",
+  },
   10: { label: "认证", className: "border-primary/30 text-primary" },
 };
 

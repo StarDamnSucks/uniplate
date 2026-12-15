@@ -4550,6 +4550,115 @@
           "日志管理"
         ]
       }
+    },
+    "/sys-logs/sensitive-access": {
+      "post": {
+        "operationId": "SysLogController_recordSensitiveAccess",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensitiveAccessDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SuccessResponseDto"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或凭证已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "资源冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "记录敏感信息查看审计",
+        "tags": [
+          "日志管理"
+        ]
+      }
     }
   },
   "info": {
@@ -6353,6 +6462,30 @@
           "pageNum",
           "pageSize",
           "rows"
+        ]
+      },
+      "SensitiveAccessDto": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string",
+            "description": "场景标识",
+            "example": "user-list"
+          },
+          "field": {
+            "type": "string",
+            "description": "字段名",
+            "example": "email"
+          },
+          "targetId": {
+            "type": "string",
+            "description": "被查看记录主键",
+            "example": "1"
+          }
+        },
+        "required": [
+          "scene",
+          "field"
         ]
       },
       "ApiResponse": {

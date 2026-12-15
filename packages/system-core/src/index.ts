@@ -66,3 +66,4 @@ export * from "./log/dto/list-operation-log.dto";
 export * from "./log/dto/list-login-log.dto";
 export * from "./log/dto/log-response.dto";
 export * from "./log/dto/clean-log-query.dto";
+export * from "./log/dto/sensitive-access.dto";

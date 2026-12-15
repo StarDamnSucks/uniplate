@@ -7,6 +7,7 @@
  * - DELETE /sys-logs/operations/:id  删除操作日志
  * - GET    /sys-logs/logins          获取登录日志列表
  * - DELETE /sys-logs/logins/:id      删除登录日志
+ * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
  */
 
 import { INestApplication } from "@nestjs/common";
@@ -282,6 +283,43 @@ describe("日志管理模块 (controller)", () => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.count).toBe(3);
         });
+    });
+  });
+
+  describe("POST /sys-logs/sensitive-access", () => {
+    it("合法请求应返回成功标记", () => {
+      return request(app.getHttpServer())
+        .post("/sys-logs/sensitive-access")
+        .send({ scene: "user-list", field: "email", targetId: "1" })
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.success).toBe(true);
+        });
+    });
+
+    it("targetId 可省略", () => {
+      return request(app.getHttpServer())
+        .post("/sys-logs/sensitive-access")
+        .send({ scene: "login-log", field: "ipaddr" })
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+        });
+    });
+
+    it("缺少必填字段应返回 400", () => {
+      return request(app.getHttpServer())
+        .post("/sys-logs/sensitive-access")
+        .send({ field: "email" })
+        .expect(400);
+    });
+
+    it("拒绝未声明的字段", () => {
+      return request(app.getHttpServer())
+        .post("/sys-logs/sensitive-access")
+        .send({ scene: "user-list", field: "email", value: "a@b.com" })
+        .expect(400);
     });
   });
 });

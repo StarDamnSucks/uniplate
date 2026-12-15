@@ -62,6 +62,7 @@ export type OperationLogListResponse = Schemas["OperationLogListResponseDto"];
 export type OperationLogResponse = Schemas["OperationLogResponseDto"];
 export type LoginLogListResponse = Schemas["LoginLogListResponseDto"];
 export type LoginLogResponse = Schemas["LoginLogResponseDto"];
+export type SensitiveAccessDto = Schemas["SensitiveAccessDto"];
 export type ListOperationLogQuery = NonNullable<
   operations["SysLogController_getOperationLogs"]["parameters"]["query"]
 >;
