@@ -50,8 +50,14 @@ const ERROR_RESPONSES: Record<string, string> = {
   "500": "服务器内部错误",
 };
 
-/** 不需要业务包装与错误响应建模的路径（健康检查、指标） */
-const NON_BUSINESS_PATHS = new Set(["/health", "/metrics"]);
+/**
+ * 不做业务包装与错误响应建模的路径。
+ *
+ * /health 会被全局 ResponseTransformInterceptor 包装（健康检查测试据此断言），
+ * 因此必须按普通业务接口建模；/metrics 由 @Res() 直接写出 Prometheus 文本，
+ * 不经过拦截器，且控制器已用 @ApiExcludeController 从文档中排除。
+ */
+const NON_BUSINESS_PATHS = new Set(["/metrics"]);
 
 /** 构建基础文档配置（标题、版本、Bearer 鉴权） */
 export function buildSwaggerConfig() {

@@ -7,7 +7,7 @@
  */
 
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
-import { ApiOkResponse } from "@nestjs/swagger";
+import { ApiOkResponse, ApiServiceUnavailableResponse } from "@nestjs/swagger";
 import { PrismaService, RedisService } from "@uniplate/server-core";
 import { Public } from "@uniplate/system-core";
 import { Throttle } from "@nestjs/throttler";
@@ -45,6 +45,14 @@ export class HealthController {
   // 一旦被 429 会被编排器误判为不健康；1 秒结果缓存已把 DB 压力封顶在 ~60/min。
   @Throttle({ default: { limit: 120, ttl: 60000 } })
   @ApiOkResponse({ type: HealthResponseDto })
+  @ApiServiceUnavailableResponse({
+    description: "数据库或 Redis 不可用",
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/ApiErrorResponse" },
+      },
+    },
+  })
   async health() {
     // 1 秒成功结果缓存：容器/LB 高频探测时避免把 DB 连接池当成放大器。
     // 失败结果不缓存，保证依赖恢复后能立即反映。

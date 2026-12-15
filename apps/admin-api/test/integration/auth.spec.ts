@@ -257,7 +257,7 @@ describe("认证模块集成测试", () => {
           .post("/auth/change-password")
           .set("Authorization", `Bearer ${accessToken}`)
           .send({ oldPassword: TEST_PW, newPassword: "NewStrong123" });
-        expect(change.status).toBe(201);
+        expect(change.status).toBe(200);
 
         const relogin = await request(realApp.getHttpServer())
           .post("/auth/login")

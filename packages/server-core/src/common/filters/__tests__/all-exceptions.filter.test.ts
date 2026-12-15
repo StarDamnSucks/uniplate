@@ -50,6 +50,22 @@ describe("AllExceptionsFilter", () => {
     });
   });
 
+  it("HttpException 携带成功码 0 时应回退为 HTTP 状态对应的错误码", () => {
+    const exception = new HttpException(
+      { code: ERROR_CODES.OK, message: "boom" },
+      HttpStatus.BAD_REQUEST,
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(400);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: ERROR_CODES.BAD_REQUEST,
+      message: "boom",
+      data: null,
+    });
+  });
+
   it("普通异常在开发环境返回原始错误消息", () => {
     vi.stubEnv("NODE_ENV", "development");
     // 非 HTTP 异常（如数据库错误）只在本地开发环境返回原始消息

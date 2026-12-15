@@ -5,7 +5,8 @@
  * { code: number, message: string, data: null }
  *
  * 处理策略：
- * - HttpException：使用其状态码和错误消息
+ * - HttpException：使用其状态码和错误消息（响应体自带注册表内的 code 时优先使用）
+ * - Prisma 常见错误：映射为 400 / 404 / 409，请求体超限映射为 413
  * - 其他异常：返回 500 状态码和通用错误消息
  *
  * 安全策略：
