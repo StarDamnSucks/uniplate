@@ -72,6 +72,50 @@ describe("withRefreshLock", () => {
     expect(localStorage.getItem("uniplate-auth-refresh-lock")).toBeNull();
   });
 
+  it("两个标签页同时读到空闲租约时只有一个进入临界区（#54）", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigator", {});
+
+    // 前两次读取都返回 null：复现 A 读空、B 读空、A 写、B 写的交错顺序
+    const store = new Map<string, string>();
+    let nullReads = 2;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => {
+        if (key === "uniplate-auth-refresh-lock" && nullReads > 0) {
+          nullReads -= 1;
+          return null;
+        }
+        return store.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        store.set(key, String(value));
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      clear: () => store.clear(),
+    });
+
+    let running = 0;
+    let maxRunning = 0;
+    const createTask = (tag: string) => async () => {
+      running += 1;
+      maxRunning = Math.max(maxRunning, running);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      running -= 1;
+      return tag;
+    };
+
+    const first = withRefreshLock(createTask("a"), 5_000);
+    const second = withRefreshLock(createTask("b"), 5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(first).resolves.toBe("a");
+    await expect(second).resolves.toBe("b");
+    // 旧实现「读 → 写 → 立即再读」会让两个标签页同时进入临界区
+    expect(maxRunning).toBe(1);
+  });
+
   it("租约被长期持有时等待超时应抛 RefreshLockTimeoutError", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("navigator", {});

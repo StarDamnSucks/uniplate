@@ -19,6 +19,20 @@ const LEASE_KEY = "uniplate-auth-refresh-lock";
 export const LEASE_TTL_MS = 45_000;
 
 /**
+ * 写入租约后的稳定窗口（含随机抖动）。
+ *
+ * localStorage 没有原子 CAS：「读 → 写 → 再读」在两个标签页同时读到空闲时
+ * 会双双写回自己并通过校验。写入后先等一个随机窗口再校验，后写者的值已经
+ * 落盘，先写者会读到对方的 owner 并退让，从而把并发刷新收敛为单标签页。
+ * 抖动用于打破两个标签页同时重试的对称性，避免反复撞车。
+ */
+const LEASE_SETTLE_MIN_MS = 60;
+const LEASE_SETTLE_JITTER_MS = 60;
+
+/** 等待他人租约时的轮询间隔 */
+const LEASE_POLL_INTERVAL_MS = 100;
+
+/**
  * 跨标签页刷新锁
  *
  * 优先使用 Web Locks API 串行化同一浏览器内的 /auth/refresh 请求。
@@ -72,33 +86,48 @@ function isStorageUsable(): boolean {
   }
 }
 
+/** localStorage 租约：owner:expires:fence（兼容旧格式 owner:expires） */
+interface RefreshLease {
+  /** 持有者标识 */
+  owner: string;
+  /** 过期时间戳（ms） */
+  expires: number;
+  /** 单调递增的 fencing token，后写者一定大于先写者读到的值 */
+  fence: number;
+}
+
 /** 读取当前租约持有者（过期视为空闲） */
-function readLease(): { owner: string; expires: number } | null {
+function readLease(): RefreshLease | null {
   try {
     const raw = localStorage.getItem(LEASE_KEY);
     if (!raw) return null;
-    const index = raw.lastIndexOf(":");
-    if (index <= 0) return null;
-    const owner = raw.slice(0, index);
-    const expires = Number(raw.slice(index + 1));
-    return Number.isFinite(expires) ? { owner, expires } : null;
+    const chunks = raw.split(":");
+    if (chunks.length < 2) return null;
+    const owner = chunks[0];
+    const expires = Number(chunks[1]);
+    const fence = chunks.length > 2 ? Number(chunks[2]) : 0;
+    if (!owner || !Number.isFinite(expires)) return null;
+    return { owner, expires, fence: Number.isFinite(fence) ? fence : 0 };
   } catch {
     return null;
   }
 }
 
-function writeLease(owner: string, expires: number): void {
+function writeLease(owner: string, expires: number, fence: number): void {
   try {
-    localStorage.setItem(LEASE_KEY, `${owner}:${expires}`);
+    localStorage.setItem(LEASE_KEY, `${owner}:${expires}:${fence}`);
   } catch {
     // 隐私模式等场景写入失败：退化为无锁
   }
 }
 
-function releaseLease(owner: string): void {
+/** 只释放自己的租约：不能删掉已由更高 fence 接管的租约 */
+function releaseLease(owner: string, fence: number): void {
   try {
     const current = readLease();
-    if (current?.owner === owner) localStorage.removeItem(LEASE_KEY);
+    if (current?.owner === owner && current.fence === fence) {
+      localStorage.removeItem(LEASE_KEY);
+    }
   } catch {
     // 忽略
   }
@@ -134,7 +163,29 @@ async function runWithoutLock<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** localStorage 租约实现（非安全上下文降级） */
+/** 可被假计时器驱动的等待 */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 稳定窗口：基础值加随机抖动，打破并发标签页的对称性 */
+function settleDelay(): number {
+  return (
+    LEASE_SETTLE_MIN_MS + Math.floor(Math.random() * LEASE_SETTLE_JITTER_MS)
+  );
+}
+
+/**
+ * localStorage 租约实现（非安全上下文降级）
+ *
+ * 获取流程：读租约 → 写自己的租约（带单调 fence）→ 等待稳定窗口 →
+ * 二次校验仍持有才进入临界区。并发写入者若在窗口内落盘，先写者会读到
+ * 对方的 owner 从而退让，不会两个标签页同时刷新。
+ *
+ * 残余风险：localStorage 没有原子 CAS，若竞争者的写入恰好晚于二次校验，
+ * 仍可能双双进入。fence + 随机稳定窗口已把该窗口压到毫秒级，且服务端
+ * 单会话策略只会让其中一个刷新成功。
+ */
 async function withLeaseLock<T>(
   task: () => Promise<T>,
   timeoutMs: number,
@@ -147,18 +198,29 @@ async function withLeaseLock<T>(
 
   while (Date.now() < deadline) {
     const current = readLease();
-    if (!current || current.expires <= Date.now()) {
-      writeLease(owner, Date.now() + LEASE_TTL_MS);
-      // 二次确认：并发写入时只有最后写入者能继续
-      if (readLease()?.owner === owner) {
-        try {
-          return await task();
-        } finally {
-          releaseLease(owner);
-        }
+    const now = Date.now();
+    // 他人持有未过期租约：等待其释放或过期，不要覆盖
+    if (current && current.owner !== owner && current.expires > now) {
+      await sleep(Math.min(LEASE_POLL_INTERVAL_MS, current.expires - now));
+      continue;
+    }
+
+    // fence 单调递增：即使时钟回拨，后写者也大于读到的值
+    const fence = Math.max(now, (current?.fence ?? 0) + 1);
+    writeLease(owner, now + LEASE_TTL_MS, fence);
+
+    // 等稳定窗口再做二次校验：并发写入者若已落盘，这里会读到对方
+    await sleep(settleDelay());
+
+    const confirmed = readLease();
+    if (confirmed?.owner === owner && confirmed.fence === fence) {
+      try {
+        return await task();
+      } finally {
+        releaseLease(owner, fence);
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // 校验失败说明有并发写入者胜出：回到循环等待对方释放
   }
 
   // 等锁超时：抛出可识别的 AbortError，由 api.ts 决定重试/提示
