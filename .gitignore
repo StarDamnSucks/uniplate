@@ -3,6 +3,7 @@ dist/
 .turbo/
 # 环境变量文件一律忽略（含 .env.local / .env.production 等变体），仅保留示例
 .env
+.envrc
 .env.*
 !.env.example
 !.env.prod.example
@@ -33,3 +34,4 @@ skills-lock.json
 
 # JetBrains / 本地 SQL 目录
 sql/
+.dsh-worktrees/

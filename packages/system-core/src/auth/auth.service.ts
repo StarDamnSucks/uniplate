@@ -28,6 +28,7 @@ import { AuthTokenRotationService } from "./auth-token-rotation.service";
 import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
 import { UserRoleService } from "../user/user-role.service";
+import { PrivacyConsentService } from "./privacy-consent.service";
 import { parseUserAgent } from "./user-agent";
 import { getStaticIpLocation, lookupIpLocation } from "./ip-location";
 import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
@@ -79,6 +80,7 @@ export class AuthService {
     private readonly userRole: UserRoleService,
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
+    private readonly privacyConsent: PrivacyConsentService,
   ) {}
 
   /**
@@ -199,6 +201,8 @@ export class AuthService {
 
     await this.recordLoginLog(username, ip, 1, "", userAgent);
     await this.authUser.updateLoginInfo(user.userId, ip);
+    // 登录成功即视为同意当前隐私政策；同一版本幂等，版本升级后追加新记录。
+    await this.privacyConsent.recordLoginConsent(user.userId, ip, userAgent);
 
     return {
       accessToken,

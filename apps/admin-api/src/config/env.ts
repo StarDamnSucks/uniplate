@@ -190,6 +190,11 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(0).optional(),
     ),
+    /** 归档表保留天数（默认 365；显式设为 0 表示不清理归档表） */
+    LOG_ARCHIVE_RETENTION_DAYS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).optional(),
+    ),
     /** 日志归档单批条数 */
     LOG_ARCHIVE_BATCH_SIZE: z.coerce
       .number()

@@ -19,6 +19,7 @@ const LoginPage = lazy(() => import("./pages/auth/login/page"));
 const ChangePasswordPage = lazy(
   () => import("./pages/auth/change-password/page"),
 );
+const PrivacyPolicyPage = lazy(() => import("./pages/privacy/page"));
 
 // 404
 const NotFoundPage = lazy(() => import("./pages/not-found/page"));
@@ -103,6 +104,9 @@ export function AppRoutes() {
   return (
     <ErrorBoundary>
       <Routes>
+        {/* 公开页面：隐私政策（无需登录，登录页与页脚均可进入） */}
+        <Route path="/privacy" {...lazyElement(PrivacyPolicyPage)} />
+
         {/* 认证路由 - 使用 AuthLayout 布局 */}
         <Route element={<AuthLayout />}>
           <Route

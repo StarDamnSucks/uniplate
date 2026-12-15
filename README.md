@@ -15,7 +15,7 @@
 - **RBAC 权限模型**：菜单 / 按钮级权限标识，角色可分配菜单与数据权限，接口按权限码鉴权。
 - **数据权限（Data Scope）**：全部 / 自定义部门 / 本部门 / 本部门及以下 / 仅本人，5 级过滤自动注入查询。
 - **双令牌认证**：15 分钟 access token + 7 天 refresh token（httpOnly Cookie）；单会话策略；refresh 走 CSRF double-submit。
-- **审计与日志**：操作日志、登录日志，按天归档，保留期可配置。
+- **审计与日志**：操作日志、登录日志，按天归档，在线表与归档表保留期均可配置。
 - **软删除与审计字段**：Prisma 扩展自动填充 `deletedAt`、`creatorId` 等字段。
 - **菜单树 / 部门树完整性**：数据库自指 CHECK、环检测、advisory lock 事务内写入。
 - **缓存**：Redis + `CacheHelper`（分布式锁，Redis 故障自动降级数据库）。
