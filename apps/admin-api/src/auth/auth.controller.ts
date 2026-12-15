@@ -181,6 +181,7 @@ export class AuthController {
   @Post("change-password")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @BizLog({ businessType: 2, module: "认证" })
+  @HttpCode(200)
   @ApiOperation({ summary: "修改密码" })
   @ApiOkResponse({ type: SuccessResponseDto })
   async changePassword(
@@ -245,6 +246,7 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 2, module: "认证" })
   @RequirePermissions("system:user:edit")
+  @HttpCode(200)
   @ApiOperation({ summary: "解除登录锁定" })
   @ApiOkResponse({ type: UnlockAccountResponseDto })
   async unlock(

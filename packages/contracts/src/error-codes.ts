@@ -9,8 +9,9 @@
  *   BBB  = 域内序号
  * ```
  *
- * 未迁移的异常按 HTTP 状态落入「通用」域（`10000 + HTTP 状态` 的映射见
- * `fallbackErrorCode`），保证 `code` 永远是注册表内的值，而不是裸 HTTP 状态。
+ * 未迁移的异常按 HTTP 状态落入「通用」域（具体映射见 `STATUS_FALLBACK`，
+ * 例如 400 → 10001、503 → 10010），保证 `code` 永远是注册表内的值，
+ * 而不是裸 HTTP 状态。
  */
 
 /** 错误码注册表 */
@@ -119,5 +120,9 @@ export function fallbackErrorCode(status: number): ErrorCode {
  * @param value - 待判断的值
  */
 export function isErrorCode(value: number): value is ErrorCode {
-  return Object.values(ERROR_CODES).includes(value as ErrorCode);
+  // 成功码 0 也在注册表里，但它不是错误码
+  return (
+    value !== ERROR_CODES.OK &&
+    Object.values(ERROR_CODES).includes(value as ErrorCode)
+  );
 }

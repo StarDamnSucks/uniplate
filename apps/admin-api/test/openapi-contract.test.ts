@@ -71,20 +71,6 @@ function expectResponseRef(
   expect(document.components.schemas[schemaName]).toBeDefined();
 }
 
-/** 断言未包装的路径响应引用指定 schema（如 /health） */
-function expectRawResponseRef(
-  path: string,
-  method: string,
-  schemaName: string,
-): void {
-  const schema = document.paths[path]?.[method]?.responses?.["200"]?.content?.[
-    "application/json"
-  ]?.schema;
-
-  expect(schema?.$ref).toBe(`#/components/schemas/${schemaName}`);
-  expect(document.components.schemas[schemaName]).toBeDefined();
-}
-
 /** 断言路径响应为指定 schema 数组 */
 function expectArrayResponseRef(
   path: string,
@@ -193,7 +179,12 @@ describe("OpenAPI 响应契约", () => {
     }
   });
 
-  it("健康检查包含响应 schema", () => {
-    expectRawResponseRef("/health", "get", "HealthResponseDto");
+  it("健康检查包含包装后的响应 schema 与 503 错误响应", () => {
+    expectResponseRef("/health", "get", "HealthResponseDto");
+    expect(
+      document.paths["/health"]?.get?.responses?.["503"]?.content?.[
+        "application/json"
+      ]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/ApiErrorResponse" });
   });
 });
