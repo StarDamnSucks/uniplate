@@ -85,7 +85,7 @@ export async function apiLogin(
   });
   const data = await expectStatus<{ accessToken: string }>(
     response,
-    201,
+    200,
     `登录 ${username} `,
   );
   return data.accessToken;

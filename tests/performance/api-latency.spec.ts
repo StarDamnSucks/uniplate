@@ -61,7 +61,7 @@ test.beforeAll(async ({ playwright }) => {
   const login = await api.post("/auth/login", {
     data: { username: E2E_ADMIN_USERNAME, password: E2E_ADMIN_PASSWORD },
   });
-  expect(login.status()).toBe(201);
+  expect(login.status()).toBe(200);
   accessToken = (await login.json()).data.accessToken;
 
   // 预热：排除首个请求的模块加载/连接建立成本
@@ -89,7 +89,7 @@ test("登录接口 p95 响应时间", async () => {
       data: { username: E2E_ADMIN_USERNAME, password: E2E_ADMIN_PASSWORD },
     });
     latencies.push(performance.now() - start);
-    expect(response.status()).toBe(201);
+    expect(response.status()).toBe(200);
   }
   logLatency("登录接口", latencies);
   expect(p95(latencies)).toBeLessThan(LOGIN_THRESHOLD);
