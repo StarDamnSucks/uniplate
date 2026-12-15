@@ -96,6 +96,7 @@ describe("api 401 自动刷新", () => {
     setSessionEpochGetter(() => 0);
     setCachedCsrfToken(null);
     document.cookie = "csrf_token=; Max-Age=0; path=/";
+    document.cookie = "__Host-csrf_token=; Max-Age=0; path=/; Secure";
   });
 
   it("请求头应优先使用 Cookie 中的 CSRF Token，避免多标签页缓存过期", async () => {
@@ -116,6 +117,27 @@ describe("api 401 自动刷新", () => {
     await api.get(PROTECTED_REQUEST);
 
     expect(received).toBe("fresh-csrf");
+  });
+
+  it("请求头应优先使用 __Host- 前缀的 CSRF Cookie（生产 HTTPS）", async () => {
+    document.cookie = "csrf_token=legacy-csrf; path=/";
+    // jsdom 在 http 下也按前缀规则要求 Secure 属性，浏览器里该 Cookie 本就只在 HTTPS 存在
+    document.cookie = "__Host-csrf_token=host-csrf; path=/; Secure";
+    let received: string | null = null;
+    server.use(
+      http.get(PROTECTED_ENDPOINT, ({ request }) => {
+        received = request.headers.get("X-CSRF-Token");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { ok: true },
+        });
+      }),
+    );
+
+    await api.get(PROTECTED_REQUEST);
+
+    expect(received).toBe("host-csrf");
   });
 
   function useProtectedHandler() {

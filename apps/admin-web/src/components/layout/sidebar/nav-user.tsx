@@ -18,7 +18,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { broadcastLogout } from "@/lib/auth-channel";
-import { deleteClientCookie } from "@/lib/cookie.client";
+import { deleteAuthCookie } from "@/lib/cookie.client";
 import { getInitials } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth/auth-provider";
 import { logout } from "@/services/auth";
@@ -45,7 +45,7 @@ export function NavUser({
       // 删除可读的 CSRF Cookie，使下次 refresh 的 double-submit 校验失败，
       // 避免刷新页面后静默恢复会话。
       serverLogoutFailed = true;
-      deleteClientCookie("csrf_token");
+      deleteAuthCookie("csrf_token");
     }
 
     clearAuth();

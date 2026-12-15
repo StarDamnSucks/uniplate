@@ -99,6 +99,60 @@ function readPositiveIntEnv(
 /** 可归档的日志域 */
 export type LogDomain = "operation" | "login";
 
+/**
+ * 批量清理时可选的日志数据范围
+ *
+ * 缺省（undefined）表示不限制：定时归档与管理员清理使用。手动清理时由
+ * SysLogService 按当前用户的数据权限折算后传入，避免受限账号删掉范围外
+ * 的审计日志。
+ */
+export interface LogArchiveScope {
+  /** 操作日志：部门集合（scope 2/3/4）或仅本人（scope 5） */
+  operation?: { deptIds?: bigint[]; userId?: bigint };
+  /** 登录日志：可见用户名集合 */
+  loginUsernames?: string[];
+}
+
+/**
+ * 操作日志的数据范围 SQL 片段
+ *
+ * 与列表接口的 Prisma 过滤语义保持一致：部门集合或仅本人（同时出现时取
+ * 并集）。空部门集合表示没有可见部门，必须拒绝全部数据而不是退化成不限制。
+ * 片段以 AND 开头，表别名固定为 o（在线表）。
+ */
+function buildOperationScopeSql(scope?: {
+  deptIds?: bigint[];
+  userId?: bigint;
+}): Prisma.Sql {
+  if (!scope) return Prisma.empty;
+  const conditions: Prisma.Sql[] = [];
+  if (scope.userId !== undefined) {
+    conditions.push(Prisma.sql`o.user_id = ${scope.userId}`);
+  }
+  if (scope.deptIds !== undefined) {
+    conditions.push(
+      scope.deptIds.length > 0
+        ? Prisma.sql`o.dept_id IN (${Prisma.join(scope.deptIds)})`
+        : Prisma.sql`FALSE`,
+    );
+  }
+  if (conditions.length === 0) return Prisma.empty;
+  return Prisma.sql`AND (${Prisma.join(conditions, " OR ")})`;
+}
+
+/**
+ * 登录日志的数据范围 SQL 片段
+ *
+ * 登录日志没有 user_id / dept_id，只能按用户名集合过滤；
+ * 表别名固定为 l（在线表）。
+ */
+function buildLoginScopeSql(usernames?: string[]): Prisma.Sql {
+  if (usernames === undefined) return Prisma.empty;
+  return usernames.length > 0
+    ? Prisma.sql`AND l.username IN (${Prisma.join(usernames)})`
+    : Prisma.sql`AND FALSE`;
+}
+
 /** 单域归档结果 */
 interface DomainArchiveResult {
   deleted: number;
@@ -188,13 +242,24 @@ export class LogRetentionService {
    * @param cutoff - 归档截止时间（早于该时间的日志被搬移）
    * @param options.domains - 只处理指定域；默认两类都处理（定时任务）
    * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
+   * @param options.scope - 数据范围；缺省表示不限制（定时任务/管理员）
    */
   async archiveBefore(
     cutoff: Date,
-    options?: { throwOnBusy?: boolean; domains?: LogDomain[] },
+    options?: {
+      throwOnBusy?: boolean;
+      domains?: LogDomain[];
+      scope?: LogArchiveScope;
+    },
   ): Promise<LogCleanupResult> {
     const domains = new Set<LogDomain>(
       options?.domains ?? ["operation", "login"],
+    );
+    const operationScopeSql = buildOperationScopeSql(
+      options?.scope?.operation,
+    );
+    const loginScopeSql = buildLoginScopeSql(
+      options?.scope?.loginUsernames,
     );
 
     const batchSize = readPositiveIntEnv(
@@ -245,6 +310,7 @@ export class LogRetentionService {
             cutoff,
             batchSize,
             maxBatches,
+            operationScopeSql,
           );
         } catch (error) {
           firstError = error;
@@ -257,7 +323,12 @@ export class LogRetentionService {
 
       if (domains.has("login")) {
         try {
-          logins = await this.archiveLoginLogs(cutoff, batchSize, maxBatches);
+          logins = await this.archiveLoginLogs(
+            cutoff,
+            batchSize,
+            maxBatches,
+            loginScopeSql,
+          );
         } catch (error) {
           firstError ??= error;
           this.logger.error(
@@ -730,12 +801,16 @@ export class LogRetentionService {
    * `SKIP LOCKED` 会跳过其他事务持有的行，使本批不足 batchSize；
    * 此时必须再确认是否真的有积压，避免把 truncated 误报为 false。
    */
-  private async hasPendingOperationLogs(cutoff: Date): Promise<boolean> {
+  private async hasPendingOperationLogs(
+    cutoff: Date,
+    scopeSql: Prisma.Sql = Prisma.empty,
+  ): Promise<boolean> {
     const rows = await this.prisma.$queryRaw<Array<{ pending: boolean }>>`
       SELECT EXISTS (
         SELECT 1
         FROM sys_operation_log o
         WHERE o.operation_time < ${cutoff}
+          ${scopeSql}
           AND NOT EXISTS (
             SELECT 1
             FROM sys_operation_log_archive a
@@ -749,12 +824,16 @@ export class LogRetentionService {
   }
 
   /** 探测是否仍有未归档的登录日志 */
-  private async hasPendingLoginLogs(cutoff: Date): Promise<boolean> {
+  private async hasPendingLoginLogs(
+    cutoff: Date,
+    scopeSql: Prisma.Sql = Prisma.empty,
+  ): Promise<boolean> {
     const rows = await this.prisma.$queryRaw<Array<{ pending: boolean }>>`
       SELECT EXISTS (
         SELECT 1
         FROM sys_login_info l
         WHERE l.login_time < ${cutoff}
+          ${scopeSql}
           AND NOT EXISTS (
             SELECT 1
             FROM sys_login_info_archive a
@@ -777,6 +856,7 @@ export class LogRetentionService {
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
+    scopeSql: Prisma.Sql = Prisma.empty,
   ): Promise<DomainArchiveResult> {
     let deletedTotal = 0;
     let insertedTotal = 0;
@@ -798,6 +878,7 @@ export class LogRetentionService {
             ON a.operation_id = o.operation_id
           WHERE o.operation_time < ${cutoff}
             AND ${OPERATION_LOG_CONTENT_DIFFERS}
+            ${scopeSql}
           LIMIT 1
         )`
           : Prisma.empty;
@@ -820,6 +901,7 @@ export class LogRetentionService {
             o.cost_time, o.operation_time
           FROM sys_operation_log o
           WHERE o.operation_time < ${cutoff}
+            ${scopeSql}
             AND NOT EXISTS (
               SELECT 1
               FROM sys_operation_log_archive a
@@ -874,7 +956,10 @@ export class LogRetentionService {
       if (deleted < batchSize) {
         // 本批不足 batchSize 可能是「真的没有更多」或「其余行被并发事务锁住
         // 被 SKIP LOCKED 跳过」；探测一次剩余候选，避免误报已耗尽。
-        const pending = await this.hasPendingOperationLogs(cutoff);
+        const pending = await this.hasPendingOperationLogs(
+          cutoff,
+          scopeSql,
+        );
         exhausted = !pending;
         if (pending) {
           this.logger.warn(
@@ -914,6 +999,7 @@ export class LogRetentionService {
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
+    scopeSql: Prisma.Sql = Prisma.empty,
   ): Promise<DomainArchiveResult> {
     let deletedTotal = 0;
     let insertedTotal = 0;
@@ -940,6 +1026,7 @@ export class LogRetentionService {
               l.login_time, l.username, l.ip_address, l.login_location,
               l.browser, l.operation_system, l.status, l.msg
             )
+            ${scopeSql}
           LIMIT 1
         )`
           : Prisma.empty;
@@ -959,6 +1046,7 @@ export class LogRetentionService {
             l.operation_system, l.status, l.msg, l.login_time
           FROM sys_login_info l
           WHERE l.login_time < ${cutoff}
+            ${scopeSql}
             AND NOT EXISTS (
               SELECT 1
               FROM sys_login_info_archive a
@@ -1006,7 +1094,7 @@ export class LogRetentionService {
       deletedTotal += deleted;
       insertedTotal += inserted;
       if (deleted < batchSize) {
-        const pending = await this.hasPendingLoginLogs(cutoff);
+        const pending = await this.hasPendingLoginLogs(cutoff, scopeSql);
         exhausted = !pending;
         if (pending) {
           this.logger.warn(

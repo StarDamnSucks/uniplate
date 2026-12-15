@@ -26,6 +26,7 @@ import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
 import { AuthTokenRotationService } from "./auth-token-rotation.service";
 import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
+import { PrivacyConsentService } from "./privacy-consent.service";
 import { parseUserAgent } from "./user-agent";
 import { getStaticIpLocation, lookupIpLocation } from "./ip-location";
 import {
@@ -35,6 +36,14 @@ import {
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
 } from "./auth.constants";
+
+/**
+ * 登录失败统一文案
+ *
+ * 不区分「用户不存在 / 密码错误 / 账号已停用」：登录日志对持有
+ * `monitor:logininfor:list` 的角色可见，区分原因等于提供账号枚举能力。
+ */
+const LOGIN_FAILURE_MESSAGE = "用户名或密码错误";
 
 /**
  * 认证服务（编排层）
@@ -57,6 +66,7 @@ export class AuthService {
     private readonly authUser: AuthUserService,
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
+    private readonly privacyConsent: PrivacyConsentService,
   ) {}
 
   /**
@@ -93,7 +103,13 @@ export class AuthService {
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
-      await this.recordLoginLog(username, ip, 0, "用户不存在", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
@@ -105,12 +121,24 @@ export class AuthService {
     );
     const passwordValid = await bcrypt.compare(password, user.password);
     if (!passwordValid) {
-      await this.recordLoginLog(username, ip, 0, "密码错误", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     if (user.status !== 1) {
-      await this.recordLoginLog(username, ip, 0, "账号已停用", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
@@ -159,6 +187,8 @@ export class AuthService {
 
     await this.recordLoginLog(username, ip, 1, "", userAgent);
     await this.authUser.updateLoginInfo(user.userId, ip);
+    // 登录成功即视为同意当前隐私政策；同一版本幂等，版本升级后追加新记录。
+    await this.privacyConsent.recordLoginConsent(user.userId, ip, userAgent);
 
     return {
       accessToken,

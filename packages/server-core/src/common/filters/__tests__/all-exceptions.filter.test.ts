@@ -20,6 +20,7 @@ describe("AllExceptionsFilter", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   beforeEach(() => {
@@ -75,6 +76,43 @@ describe("AllExceptionsFilter", () => {
       message: "服务器内部错误",
       data: null,
     });
+  });
+
+  it("生产环境异常日志不含堆栈，且消息经过脱敏", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const errorSpy = vi
+      .spyOn((filter as any).logger, "error")
+      .mockImplementation(() => undefined);
+    const exception = Object.assign(
+      new Error(
+        "Invalid `prisma.sysUser.create()` invocation at /app/src/user.ts " +
+          "password=secret123",
+      ),
+      { name: "PrismaClientKnownRequestError" },
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const [message, stack] = errorSpy.mock.calls[0];
+    expect(stack).toBeUndefined();
+    expect(message).toContain("PrismaClientKnownRequestError");
+    expect(message).not.toContain("secret123");
+    expect(message).not.toContain("sysUser");
+    expect(message).not.toContain("/app/src");
+  });
+
+  it("开发环境异常日志保留堆栈", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const errorSpy = vi
+      .spyOn((filter as any).logger, "error")
+      .mockImplementation(() => undefined);
+    const exception = new Error("boom");
+
+    filter.catch(exception, mockHost);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0][1]).toBe(exception.stack);
   });
 
   it("Prisma P2002 应映射为 409", () => {

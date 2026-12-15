@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "@/config/app-config";
+import { Link } from "react-router-dom";
 
 import { LoginForm } from "../_components/login-form";
 
@@ -16,8 +17,18 @@ export default function LoginPage() {
         <LoginForm />
       </div>
 
-      <div className="absolute bottom-5 w-full px-10 text-center text-xs text-muted-foreground">
-        {APP_CONFIG.copyright}
+      <div className="absolute bottom-5 w-full space-y-1.5 px-10 text-center text-xs text-muted-foreground">
+        <p>
+          登录即表示您同意
+          <Link
+            to="/privacy"
+            className="mx-1 underline underline-offset-4 hover:text-foreground"
+          >
+            《隐私政策》
+          </Link>
+          并同意按政策处理个人信息。
+        </p>
+        <p>{APP_CONFIG.copyright}</p>
       </div>
     </>
   );

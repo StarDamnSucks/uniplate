@@ -10,28 +10,7 @@
  * 2. 部分脱敏：phone、email、idCard 等 → 保留首尾字符
  */
 
-/**
- * 完全脱敏字段列表：值将整体替换为 '***'
- *
- * 匹配规则：字段名大小写不敏感，支持部分匹配（如 "token" 会匹配 "refreshToken"）
- */
-const FULL_MASK_FIELDS = [
-  "password",
-  "token",
-  "secret",
-  "credit_card",
-  "cvv",
-  "authorization",
-  "refresh_token",
-  "api_key",
-  "accesstoken",
-  "refreshtoken",
-  "refreshtokenhash",
-  "apikey",
-  "csrftoken",
-  "x-csrf-token",
-  "x-xsrf-token",
-] as const;
+import { isSensitiveKey } from "../constants/sensitive-keys";
 
 /** 部分脱敏函数类型 */
 type PartialMaskFn = (value: string) => string;
@@ -87,8 +66,8 @@ export function maskSensitiveFields(body: unknown, depth = 0): unknown {
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
     const keyLower = key.toLowerCase();
 
-    // 完全脱敏
-    if (matchFullMask(keyLower)) {
+    // 完全脱敏：键清单与自由文本脱敏共用，见 sensitive-keys.ts
+    if (isSensitiveKey(key)) {
       masked[key] = "***";
       continue;
     }
@@ -109,17 +88,6 @@ export function maskSensitiveFields(body: unknown, depth = 0): unknown {
   }
 
   return masked;
-}
-
-/**
- * 匹配完全脱敏字段
- *
- * 两侧都转小写，避免将来往白名单里加 camelCase 键时静默失效。
- */
-function matchFullMask(keyLower: string): boolean {
-  return FULL_MASK_FIELDS.some((field) =>
-    keyLower.includes(field.toLowerCase()),
-  );
 }
 
 /**

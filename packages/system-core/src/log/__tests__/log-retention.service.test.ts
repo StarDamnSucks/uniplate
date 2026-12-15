@@ -381,6 +381,96 @@ describe("LogRetentionService 归档", () => {
     });
   });
 
+  describe("数据范围", () => {
+    /**
+     * 把 $queryRaw 的模板参数递归拼成 SQL 文本。
+     *
+     * 数据范围以 Prisma.Sql 片段插值传入，嵌套在参数里而不是外层模板
+     * 字符串中，因此需要像 Prisma 的 sqltag 一样展开。
+     */
+    function sqlAt(index: number): string {
+      const parts: string[] = [];
+      const walk = (value: unknown): void => {
+        if (Array.isArray(value)) {
+          for (const item of value) walk(item);
+          return;
+        }
+        if (value && typeof value === "object" && "strings" in value) {
+          const fragment = value as { strings: string[]; values?: unknown[] };
+          fragment.strings.forEach((chunk, i) => {
+            parts.push(chunk);
+            if (i < (fragment.values?.length ?? 0)) {
+              walk(fragment.values![i]);
+            }
+          });
+          return;
+        }
+        if (value !== undefined) parts.push(String(value));
+      };
+      walk(prisma.$queryRaw.mock.calls[index]);
+      return parts.join(" ");
+    }
+
+    it("操作日志归档应带上部门范围", async () => {
+      prisma.queue.push({ deleted: 1, inserted: 1 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["operation"],
+        scope: { operation: { deptIds: [BigInt(10)] } },
+      });
+
+      expect(sqlAt(0)).toContain("o.dept_id IN");
+      expect(sqlAt(0)).toContain("10");
+    });
+
+    it("空部门集合必须拒绝全部数据而不是退化为不限制", async () => {
+      prisma.queue.push({ deleted: 0, inserted: 0 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["operation"],
+        scope: { operation: { deptIds: [] } },
+      });
+
+      expect(sqlAt(0)).toContain("FALSE");
+    });
+
+    it("操作日志归档应按本人过滤", async () => {
+      prisma.queue.push({ deleted: 1, inserted: 1 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["operation"],
+        scope: { operation: { userId: BigInt(42) } },
+      });
+
+      expect(sqlAt(0)).toContain("o.user_id = ");
+      expect(sqlAt(0)).toContain("42");
+    });
+
+    it("登录日志归档应按用户名集合过滤", async () => {
+      prisma.queue.push({ deleted: 1, inserted: 1 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["login"],
+        scope: { loginUsernames: ["alice", "bob"] },
+      });
+
+      expect(sqlAt(0)).toContain("l.username IN");
+      expect(sqlAt(0)).toContain("alice");
+      expect(sqlAt(0)).toContain("bob");
+    });
+
+    it("空用户名集合应拒绝全部登录日志", async () => {
+      prisma.queue.push({ deleted: 0, inserted: 0 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["login"],
+        scope: { loginUsernames: [] },
+      });
+
+      expect(sqlAt(0)).toContain("AND FALSE");
+    });
+  });
+
   describe("archiveSingleLog", () => {
     it("归档成功时应返回 deleted", async () => {
       prisma.queue.push({ deleted: 1, online: 0, conflicted: 0 } as any);

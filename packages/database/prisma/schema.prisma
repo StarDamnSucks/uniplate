@@ -223,6 +223,7 @@ model SysUser {
   deptId             BigInt?       @map("dept_id")
   dept               SysDept?      @relation("DeptUsers", fields: [deptId], references: [deptId])
   userRoles          SysUserRole[]
+  privacyConsents    SysPrivacyConsent[]
   username           String        @db.Citext // 用户名（大小写不敏感，唯一性由部分索引保障）
   // 生成列（(username)::text）：citext 无法直接命中 gin_trgm_ops，
   // 模糊搜索改查此列，见 20261112090000 迁移
@@ -256,4 +257,21 @@ model SysUser {
   @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_email_trgm_idx")
   // 部分索引 sys_user_create_time_active_idx(create_time DESC, user_id DESC) WHERE deleted_at IS NULL 由迁移维护
   @@map("sys_user")
+}
+
+/// 隐私政策同意记录：用户在某次登录时对某个政策版本作出同意。
+/// 同一用户同一版本只记录一次（唯一约束），政策版本变更后再次登录会追加新记录。
+model SysPrivacyConsent {
+  consentId     BigInt   @id @default(autoincrement()) @map("consent_id")
+  userId        BigInt   @map("user_id")
+  policyVersion String   @map("policy_version") @db.VarChar(32) // 同意时的政策版本，来自 @uniplate/contracts
+  consentedAt   DateTime @default(now()) @map("consented_at") @db.Timestamptz(3) // 同意时间
+  ipAddress     String?  @map("ip_address") @db.VarChar(128) // 同意时的客户端 IP
+  userAgent     String?  @map("user_agent") @db.VarChar(512) // 同意时的 User-Agent
+  user          SysUser  @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([userId, policyVersion], map: "sys_privacy_consent_user_id_policy_version_key")
+  @@index([policyVersion])
+  @@index([consentedAt]) // 保留期清理
+  @@map("sys_privacy_consent")
 }

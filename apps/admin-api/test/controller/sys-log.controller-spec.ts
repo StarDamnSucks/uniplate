@@ -15,6 +15,7 @@ import request from "supertest";
 import { SysLogController } from "@/system/log/sys-log.controller";
 import { SysLogService } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
+import { TEST_USER } from "../helpers/mock-jwt-guard";
 
 /** 模拟日志服务 */
 const mockSysLogService = {
@@ -107,6 +108,7 @@ describe("日志管理模块 (controller)", () => {
         .expect(() => {
           expect(mockSysLogService.getOperationLogs).toHaveBeenCalledWith(
             expect.objectContaining({ username: "admin" }),
+            TEST_USER,
           );
         });
     });
@@ -125,6 +127,7 @@ describe("日志管理模块 (controller)", () => {
         .expect(() => {
           expect(mockSysLogService.getOperationLogs).toHaveBeenCalledWith(
             expect.objectContaining({ businessType: 1 }),
+            TEST_USER,
           );
         });
     });
@@ -143,6 +146,7 @@ describe("日志管理模块 (controller)", () => {
         .expect(() => {
           expect(mockSysLogService.getOperationLogs).toHaveBeenCalledWith(
             expect.objectContaining({ pageNum: 2, pageSize: 5 }),
+            TEST_USER,
           );
         });
     });
@@ -165,7 +169,6 @@ describe("日志管理模块 (controller)", () => {
           expect(res.body.data.operationParam).toBe('{"username":"admin"}');
         });
     });
-
   });
 
   describe("DELETE /sys-logs/operations/:id", () => {
@@ -179,6 +182,22 @@ describe("日志管理模块 (controller)", () => {
         .expect(200)
         .expect((res) => {
           expect(res.body.code).toBe(0);
+        });
+    });
+
+    it("删除时应把当前登录用户传给服务（用于数据权限）", () => {
+      mockSysLogService.deleteOperationLog.mockResolvedValue({
+        ...mockOperationLog,
+      });
+
+      return request(app.getHttpServer())
+        .delete("/sys-logs/operations/1")
+        .expect(200)
+        .expect(() => {
+          expect(mockSysLogService.deleteOperationLog).toHaveBeenCalledWith(
+            BigInt(1),
+            TEST_USER,
+          );
         });
     });
   });
@@ -218,6 +237,7 @@ describe("日志管理模块 (controller)", () => {
         .expect(() => {
           expect(mockSysLogService.getLoginLogs).toHaveBeenCalledWith(
             expect.objectContaining({ username: "admin" }),
+            TEST_USER,
           );
         });
     });
@@ -236,6 +256,7 @@ describe("日志管理模块 (controller)", () => {
         .expect(() => {
           expect(mockSysLogService.getLoginLogs).toHaveBeenCalledWith(
             expect.objectContaining({ status: 1 }),
+            TEST_USER,
           );
         });
     });
@@ -268,6 +289,21 @@ describe("日志管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.count).toBe(5);
+        });
+    });
+
+    it("批量清理应把当前登录用户传给服务（用于数据权限）", () => {
+      mockSysLogService.batchDeleteOperationLogs.mockResolvedValue({
+        count: 5,
+      });
+
+      return request(app.getHttpServer())
+        .delete("/sys-logs/operations/batch?beforeDate=2026-01-01")
+        .expect(200)
+        .expect(() => {
+          expect(
+            mockSysLogService.batchDeleteOperationLogs,
+          ).toHaveBeenCalledWith("2026-01-01", TEST_USER);
         });
     });
   });

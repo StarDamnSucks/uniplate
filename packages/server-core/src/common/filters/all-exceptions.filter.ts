@@ -25,6 +25,7 @@ import {
 } from "@nestjs/common";
 import { Response } from "express";
 import { fallbackErrorCode, isErrorCode, type ErrorCode } from "@uniplate/contracts";
+import { sanitizeErrorText } from "../utils/sanitize-error-text";
 
 /** 将常见 Prisma 错误码映射为 HTTP 状态与通用消息 */
 function mapPrismaError(
@@ -88,6 +89,29 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
   /**
+   * 记录异常摘要
+   *
+   * 生产环境只写异常名与脱敏后的消息，堆栈仅在开发环境输出：
+   * Prisma/PostgreSQL 的堆栈可能带表名、约束名甚至参数值。
+   *
+   * @param prefix - 日志前缀
+   * @param exception - 捕获到的异常
+   */
+  private logException(prefix: string, exception: unknown): void {
+    if (exception instanceof Error) {
+      const summary = `${prefix} ${exception.name}: ${sanitizeErrorText(exception.message)}`;
+      if (process.env.NODE_ENV === "development") {
+        this.logger.error(summary, exception.stack);
+      } else {
+        this.logger.error(summary);
+      }
+      return;
+    }
+
+    this.logger.error(`${prefix} ${sanitizeErrorText(String(exception))}`);
+  }
+
+  /**
    * 异常处理方法
    *
    * @param exception - 捕获到的异常对象
@@ -131,7 +155,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (process.env.NODE_ENV === "production") {
         if (status >= 500) {
           message = "服务器内部错误";
-          this.logger.error("Server error:", exception);
+          this.logException("Server error:", exception);
         } else if (status >= 400) {
           // 精确匹配 Prisma 错误码（如 P2002 表示唯一约束冲突）并替换为通用提示
           // 避免误伤正常错误消息中的关键词（如 "constraint" 出现在业务校验消息中）
@@ -165,14 +189,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
           status = prismaMapping.status;
           message = prismaMapping.message;
           if (process.env.NODE_ENV !== "production") {
-            this.logger.debug(`${status} ${exception.message}`);
+            this.logger.debug(
+              `${status} ${sanitizeErrorText(exception.message)}`,
+            );
           }
-        } else if (process.env.NODE_ENV !== "development") {
-          // 非开发环境隐藏详细错误信息，防止泄露表名、字段名、SQL 片段等敏感信息
-          message = "服务器内部错误";
-          this.logger.error("Unhandled exception:", exception);
         } else {
-          message = exception.message;
+          // 非开发环境隐藏详细错误信息，防止泄露表名、字段名、SQL 片段等敏感信息；
+          // 日志始终记录，堆栈只在开发环境输出（见 logException）。
+          message =
+            process.env.NODE_ENV === "development"
+              ? exception.message
+              : "服务器内部错误";
+          this.logException("Unhandled exception:", exception);
         }
       }
     } else {
