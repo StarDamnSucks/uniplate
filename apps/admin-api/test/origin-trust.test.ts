@@ -46,6 +46,24 @@ describe("isTrustedRequestOrigin", () => {
     ).toBe(true);
   });
 
+  it("同源但 scheme 不一致时不应放行（HTTP 页面不能借用 HTTPS 白名单）", () => {
+    expect(
+      isTrustedRequestOrigin(
+        "http://admin.example",
+        "admin.example",
+        "https://admin.example",
+      ),
+    ).toBe(false);
+    // 端口同样属于 origin，不能因为 host 相同就放行
+    expect(
+      isTrustedRequestOrigin(
+        "https://admin.example:8443",
+        "admin.example:8443",
+        "https://admin.example",
+      ),
+    ).toBe(false);
+  });
+
   it("仅 Host 相同但不在白名单时不应放行（防 DNS rebinding）", () => {
     expect(
       isTrustedRequestOrigin(

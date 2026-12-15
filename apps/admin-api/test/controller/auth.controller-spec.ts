@@ -97,6 +97,21 @@ describe("认证模块 (controller)", () => {
         .expect(200);
     });
 
+    it("同源但 scheme 与白名单不一致时应返回 403", async () => {
+      // Origin 的 host 与 Host 相同，但白名单是 https：
+      // 不能因为 host 相同就放行 http 页面（登录 CSRF 边缘面）。
+      vi.stubEnv("CORS_ORIGIN", "https://admin.example.com");
+
+      await request(app.getHttpServer())
+        .post("/auth/login")
+        .set("Host", "admin.example.com")
+        .set("Origin", "http://admin.example.com")
+        .send({ username: "admin", password: "123456" })
+        .expect(403);
+
+      expect(mockAuthService.login).not.toHaveBeenCalled();
+    });
+
     it("未配置 CORS_ORIGIN 时应回退到默认来源而不是静默放行", async () => {
       // 回归：曾直接读 process.env（env.ts 的默认值不回写 process.env），
       // 未显式设置时 allowed 为空 → 来源校验被跳过，任意 Origin 都能登录。

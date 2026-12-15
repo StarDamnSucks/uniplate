@@ -50,13 +50,21 @@ describe("validateEnv", () => {
     expect(env.JWT_SECRET).toBe(strongSecret);
   });
 
-  it("生产环境拒绝带 credentials 的 CORS 通配符", () => {
+  it("任何环境都拒绝带 credentials 的 CORS 通配符", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        CORS_ORIGIN: "*",
+      }),
+    ).toThrow(/CORS_ORIGIN/);
+
     expect(() =>
       validateEnv({
         ...base,
         NODE_ENV: "production",
         JWT_SECRET: strongSecret,
         CORS_ORIGIN: "https://admin.example.com,*",
+        REDIS_URL: "redis://redis:6379",
       }),
     ).toThrow(/CORS_ORIGIN/);
   });

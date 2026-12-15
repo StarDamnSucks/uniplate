@@ -311,15 +311,14 @@ const envSchema = z
         message: "启用 METRICS_ENABLED 时必须设置 METRICS_TOKEN",
       });
     }
-    // 带 credentials 的 CORS 不能使用通配符，否则浏览器会直接拒绝
-    if (
-      env.NODE_ENV === "production" &&
-      env.CORS_ORIGIN.split(",").some((origin) => origin.trim() === "*")
-    ) {
+    // 带 credentials 的 CORS 不能使用通配符：认证依赖 httpOnly Cookie，
+    // main.ts 始终开启 credentials，浏览器也不接受 `*` + credentials。
+    // 非生产环境同样拒绝，避免用 `*` 时反射任意 Origin。
+    if (env.CORS_ORIGIN.split(",").some((origin) => origin.trim() === "*")) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["CORS_ORIGIN"],
-        message: "生产环境 CORS_ORIGIN 不能为 *（与 credentials 不兼容）",
+        message: "CORS_ORIGIN 不能为 *（认证依赖 credentials，浏览器不接受通配符）",
       });
     }
     // 登录/刷新会把 Origin 与 CORS_ORIGIN 比对（同源也要求命中白名单或回环）。

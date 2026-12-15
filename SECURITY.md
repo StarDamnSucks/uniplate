@@ -28,7 +28,7 @@
 - `JWT_SECRET` 必须是至少 32 位的随机串，禁止使用示例值。
 - 生产环境必须通过 HTTPS 访问：前置网关终结 TLS 并传递 `X-Forwarded-Proto: https`。
 - `TRUST_PROXY` 不能在生产环境设为 `true`；启用 `ADMIN_IP_ALLOWLIST` 时必须配置可校验的来源。
-- `CORS_ORIGIN` 必须等于浏览器实际访问的来源。
+- `CORS_ORIGIN` 必须等于浏览器实际访问的来源（含 scheme），且不能使用 `*`（认证依赖 credentials）。
 - `METRICS_ENABLED=true` 时生产环境必须配置 `METRICS_TOKEN`。
 - Redis 生产环境必须设置密码；数据库连接使用最小权限角色（`MIGRATOR_DATABASE_URL` / `APP_DATABASE_URL`）。
 - 默认开发管理员 `admin` / `admin123` 严禁用于生产；生产 seed 必须设置 `SEED_ADMIN_PASSWORD`。
