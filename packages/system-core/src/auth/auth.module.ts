@@ -24,6 +24,7 @@ import { AuthTokenRotationService } from "./auth-token-rotation.service";
 import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
 import { AuthHttpService } from "./auth-http.service";
+import { PrivacyConsentService } from "./privacy-consent.service";
 import { JwtStrategy } from "./jwt.strategy";
 import {
   getJwtSecret,
@@ -61,6 +62,7 @@ import {
     AuthSecurityService,
     AuthUserService,
     AuthHttpService,
+    PrivacyConsentService,
     JwtStrategy,
   ],
   exports: [AuthService, AuthHttpService],

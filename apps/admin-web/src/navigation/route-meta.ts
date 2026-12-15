@@ -17,6 +17,7 @@ export const ROUTE_META: Record<string, RouteMeta> = {
   "/dashboard/default": { title: "工作台" },
   "/auth/login": { title: "登录" },
   "/auth/change-password": { title: "修改密码" },
+  "/privacy": { title: "隐私政策" },
   "/system/users": {
     parents: ["系统管理"],
     title: "用户管理",

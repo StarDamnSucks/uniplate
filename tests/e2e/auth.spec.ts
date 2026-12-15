@@ -12,6 +12,15 @@ test.describe("认证流程", () => {
     await expect(page.getByRole("button", { name: "登录" })).toBeVisible();
   });
 
+  test("登录页可访问隐私政策", { tag: ["@smoke"] }, async ({ page }) => {
+    await page.goto("/auth/login");
+    await page.getByRole("link", { name: "《隐私政策》" }).click();
+    await expect(page).toHaveURL(/\/privacy/);
+    await expect(
+      page.getByRole("heading", { name: "隐私政策" }),
+    ).toBeVisible();
+  });
+
   test(
     "登录成功跳转到仪表盘",
     { tag: ["@smoke", "@critical"] },
