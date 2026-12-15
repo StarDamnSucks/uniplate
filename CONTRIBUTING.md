@@ -42,7 +42,12 @@ brew install gitleaks                # 需要本机已安装
 git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次）
 ```
 
-未安装 gitleaks 时钩子只提示、不阻塞提交。手动扫描全历史：`gitleaks git --redact`。
+钩子采用 **fail-closed**：未安装 gitleaks 时会直接阻止提交，不会静默跳过。请先安装 gitleaks（如 `brew install gitleaks`，或参考[上游安装说明](https://github.com/gitleaks/gitleaks#installing)）后重试。
+
+- 本地提交：钩子对暂存区执行 `gitleaks git --pre-commit --staged --redact --config .gitleaks.toml`。
+- 应急跳过本地钩子：`git commit --no-verify`；CI 仍会扫描，不要依赖它提交凭据。
+- CI：必需的 `unit` 作业内置 gitleaks 扫描（action 按 SHA 固定、gitleaks 版本固定），命中密钥会让 `unit` 失败并阻止 PR 合并。
+- 手动扫描工作区 / 全历史：`gitleaks dir . --redact` / `gitleaks git --redact --config .gitleaks.toml`。
 
 ## 合并前检查
 
