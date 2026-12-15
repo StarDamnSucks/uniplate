@@ -6,7 +6,6 @@
 
 import {
   IsString,
-  IsOptional,
   IsNotEmpty,
   IsEmail,
   IsInt,
@@ -23,6 +22,7 @@ import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsBigIntId,
   IsNotCommonPasswordConstraint,
+  IsOptionalNotNull,
   MaxByteLength,
   Trim,
 } from "@uniplate/server-core";
@@ -58,13 +58,13 @@ export class CreateUserDto {
   password!: string;
 
   @ApiPropertyOptional({ description: "邮箱" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsEmail({}, { message: "邮箱格式不正确" })
   @MaxLength(128, { message: "邮箱不能超过128个字符" })
   email?: string;
 
   @ApiPropertyOptional({ description: "手机号" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(18, { message: "手机号不能超过18个字符" })
   phoneNumber?: string;
@@ -73,7 +73,7 @@ export class CreateUserDto {
     description: "首次登录是否必须修改密码",
     default: false,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsBoolean()
   mustChangePassword?: boolean;
 
@@ -81,20 +81,20 @@ export class CreateUserDto {
     description: "状态(1正常 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 
   @ApiPropertyOptional({ description: "部门ID" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @IsBigIntId({ message: "部门ID必须为正整数字符串" })
   deptId?: string;
 
   @ApiPropertyOptional({ description: "角色ID列表", type: [String] })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsArray()
   @ArrayMaxSize(50, { message: "单次最多分配50个角色" })
   @IsString({ each: true })

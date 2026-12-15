@@ -14,10 +14,9 @@ import {
   IsIn,
   MaxLength,
   Min,
-  ValidateIf,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
@@ -31,7 +30,7 @@ export class CreateDeptDto {
   deptName!: string;
 
   @ApiPropertyOptional({ description: "父部门ID", default: "0" })
-  @ValidateIf((o: CreateDeptDto) => o.parentId !== undefined)
+  @IsOptionalNotNull()
   @IsBigIntId({
     allowZero: true,
     message: "父部门ID必须为非负整数字符串且不能超出 int8 范围",
@@ -39,7 +38,7 @@ export class CreateDeptDto {
   parentId?: string;
 
   @ApiPropertyOptional({ description: "显示顺序", default: 0 })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "排序号不能为负数" })
@@ -75,7 +74,7 @@ export class CreateDeptDto {
     enum: [...STATUS_VALUES],
     default: STATUS.ENABLED,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
