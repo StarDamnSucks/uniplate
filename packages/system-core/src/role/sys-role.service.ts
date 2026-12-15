@@ -223,7 +223,7 @@ export class SysRoleService {
   /**
    * 创建角色
    *
-   * @param data - 角色数据（roleName, roleKey, roleSort, dataScope, status）
+   * @param data - 角色数据（roleName, roleKey, roleSort, dataScope, status, remark）
    * @param currentUser - 当前登录用户
    * @returns 创建的角色对象
    */
@@ -266,6 +266,7 @@ export class SysRoleService {
             roleSort: data.roleSort ?? 0, // 显示排序
             dataScope, // 数据权限范围（1=全部）
             status: data.status ?? 1, // 状态（1=正常）
+            remark: data.remark, // 备注（可为空）
           },
           select: ROLE_SELECT,
         });
