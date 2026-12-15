@@ -19,6 +19,10 @@ import {
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
+import {
+  DATA_SCOPE_VALUES,
+  STATUS_VALUES,
+} from "@uniplate/contracts";
 
 /** 更新角色请求数据传输对象 */
 export class UpdateRoleDto {
@@ -49,19 +53,24 @@ export class UpdateRoleDto {
   @Max(2_147_483_647, { message: "显示顺序超出允许范围" })
   roleSort?: number;
 
-  @ApiPropertyOptional({ description: "数据权限范围(1-5)" })
+  @ApiPropertyOptional({
+    description: "数据权限范围(1-5)",
+    enum: [...DATA_SCOPE_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(1, { message: "数据权限范围最小为1" })
-  @Max(5, { message: "数据权限范围最大为5" })
+  @IsIn(DATA_SCOPE_VALUES, { message: "数据权限范围必须为 1-5" })
   dataScope?: number;
 
-  @ApiPropertyOptional({ description: "状态(1正常 0停用)" })
+  @ApiPropertyOptional({
+    description: "状态(1正常 0停用)",
+    enum: [...STATUS_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(正常)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 
   @ApiPropertyOptional({ description: "备注", type: String, nullable: true })

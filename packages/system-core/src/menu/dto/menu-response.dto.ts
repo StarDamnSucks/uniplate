@@ -5,6 +5,7 @@
  */
 
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { MENU_TYPE_VALUES, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 菜单响应（树节点递归） */
 export class MenuResponseDto {
@@ -17,7 +18,11 @@ export class MenuResponseDto {
   menuName!: string;
 
   /** 菜单类型（0 目录 1 菜单 2 按钮） */
-  @ApiProperty({ description: "菜单类型（0 目录 1 菜单 2 按钮）", example: 0 })
+  @ApiProperty({
+    description: "菜单类型（0 目录 1 菜单 2 按钮）",
+    enum: [...MENU_TYPE_VALUES],
+    example: 0,
+  })
   menuType!: number;
 
   /** 显示排序 */
@@ -45,7 +50,11 @@ export class MenuResponseDto {
   metaInfo!: string;
 
   /** 状态（1 启用 0 停用） */
-  @ApiProperty({ description: "状态（1 启用 0 停用）", example: 1 })
+  @ApiProperty({
+    description: "状态（1 启用 0 停用）",
+    enum: [...STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 备注 */

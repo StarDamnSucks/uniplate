@@ -7,6 +7,7 @@ import type {
   TransformedLoginLog,
   TransformedOperationLog,
 } from "@/types/models";
+import { LOG_STATUS } from "@uniplate/contracts";
 
 import { optString, reqString } from "./common";
 
@@ -55,7 +56,7 @@ export function transformOperationLog(
     operLocation: reqString(raw.operatorLocation),
     operParam: reqString(raw.operationParam),
     jsonResult: reqString(raw.operationResult),
-    status: raw.status != null ? Number(raw.status) : 0,
+    status: raw.status ?? LOG_STATUS.FAILED,
     errorMsg: optString(raw.errorStack),
     operTime: reqString(raw.operationTime),
     costTime: raw.costTime != null ? Number(raw.costTime) : 0,
@@ -71,7 +72,7 @@ export function transformLoginLog(raw: LoginLogResponse): TransformedLoginLog {
     loginLocation: reqString(raw.loginLocation),
     browser: reqString(raw.browser),
     os: reqString(raw.operationSystem),
-    status: raw.status != null ? Number(raw.status) : 0,
+    status: raw.status ?? LOG_STATUS.FAILED,
     msg: reqString(raw.msg),
     loginTime: reqString(raw.loginTime),
   };

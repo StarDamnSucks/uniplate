@@ -14,6 +14,7 @@ import {
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { PaginationDto, Trim } from "@uniplate/server-core";
+import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 角色列表查询数据传输对象 */
 export class ListRoleDto extends PaginationDto {
@@ -31,10 +32,13 @@ export class ListRoleDto extends PaginationDto {
   @MaxLength(128)
   roleKey?: string;
 
-  @ApiPropertyOptional({ description: "状态(1正常 0停用)" })
+  @ApiPropertyOptional({
+    description: "状态(1正常 0停用)",
+    enum: [...STATUS_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(正常)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 }

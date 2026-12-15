@@ -2,6 +2,7 @@
  * @file 部门表单 schema 与提交数据构建
  */
 import { z } from "zod";
+import { parseStatus } from "@/lib/enum-values";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -44,6 +45,6 @@ export function buildDeptPayload(values: DeptFormValues) {
     leader: values.leader.trim() || null,
     phone: values.phone.trim() || null,
     email: values.email.trim() || null,
-    status: Number(values.status),
+    status: parseStatus(values.status),
   };
 }

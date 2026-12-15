@@ -1,5 +1,6 @@
 import type { RoleResponse } from "@/types/api";
 import type { TransformedRole } from "@/types/models";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
 
 import { optString, reqString } from "./common";
 
@@ -10,8 +11,8 @@ export function transformRole(raw: RoleResponse): TransformedRole {
     roleName: reqString(raw.roleName),
     roleKey: reqString(raw.roleKey),
     roleSort: raw.roleSort != null ? Number(raw.roleSort) : 0,
-    dataScope: raw.dataScope != null ? Number(raw.dataScope) : 1,
-    status: raw.status != null ? Number(raw.status) : 1,
+    dataScope: raw.dataScope ?? DATA_SCOPE.SELF,
+    status: raw.status ?? STATUS.ENABLED,
     isSystem: Boolean(raw.isSystem),
     remark: optString(raw.remark),
     creatorId: optString(raw.creatorId),

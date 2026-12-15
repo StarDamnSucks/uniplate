@@ -4,6 +4,7 @@
 import { z } from "zod";
 
 import { parseMenuMeta } from "@/lib/menu-meta";
+import { parseMenuType, parseStatus } from "@/lib/enum-values";
 
 export const menuFormSchema = z.object({
   menuName: z
@@ -61,13 +62,13 @@ export function buildMenuPayload(
 
   return {
     menuName: values.menuName.trim(),
-    menuType: Number(values.menuType),
+    menuType: parseMenuType(values.menuType),
     parentId: values.parentId,
     routerName: values.routerName.trim(),
     path: values.path.trim() || null,
     permission: values.permission.trim() || null,
     orderNum: Number(values.orderNum),
-    status: Number(values.status),
+    status: parseStatus(values.status),
     remark: values.remark.trim() || null,
     metaInfo: JSON.stringify(metaInfo),
   };

@@ -8,14 +8,15 @@ import { memo } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { StatusMeta } from "@/lib/meta";
 import { cn } from "@/lib/utils";
+import { STATUS } from "@uniplate/contracts";
 
 /** 标准状态选项 */
 const STANDARD_STATUS_META: Record<number, StatusMeta> = {
-  1: {
+  [STATUS.ENABLED]: {
     label: "正常",
     className: "border-success/30 text-success",
   },
-  0: {
+  [STATUS.DISABLED]: {
     label: "停用",
     className: "border-muted-foreground/30 text-muted-foreground",
   },

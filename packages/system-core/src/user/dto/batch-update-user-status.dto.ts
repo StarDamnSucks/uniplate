@@ -15,6 +15,7 @@ import {
 import { Type } from "class-transformer";
 import { ApiProperty } from "@nestjs/swagger";
 import { IsBigIntId } from "@uniplate/server-core";
+import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 批量更新用户状态请求 DTO */
 export class BatchUpdateUserStatusDto {
@@ -26,9 +27,12 @@ export class BatchUpdateUserStatusDto {
   @IsBigIntId({ each: true, message: "用户ID必须为正整数字符串" })
   ids!: string[];
 
-  @ApiProperty({ description: "状态(1启用 0停用)", enum: [0, 1] })
+  @ApiProperty({
+    description: "状态(1启用 0停用)",
+    enum: [...STATUS_VALUES],
+  })
   @Type(() => Number)
   @IsInt()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(启用)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status!: number;
 }

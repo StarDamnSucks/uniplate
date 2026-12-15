@@ -4,6 +4,7 @@ import { LoaderCircle, Power, PowerOff } from "lucide-react";
 import { PermissionGate } from "@/components/permission-gate";
 import { createDropdownActionsColumn } from "@/components/crud/actions-column";
 import { StatusBadge } from "@/components/crud/status-badge";
+import { STATUS } from "@uniplate/contracts";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -139,7 +140,7 @@ export function createUsersColumns(
       size: 90,
       header: "状态",
       cell: ({ row }) => {
-        const isActive = row.original.status === 1;
+        const isActive = row.original.status === STATUS.ENABLED;
         const isSelf = row.original.id === options?.currentUserId;
         const toggling = options?.togglingUserId === row.original.id;
 

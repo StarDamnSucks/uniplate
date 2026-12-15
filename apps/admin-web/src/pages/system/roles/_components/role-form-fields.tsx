@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isAllowed } from "@/lib/permissions";
 import { useAuthStore } from "@/stores/auth/auth-provider";
 import { PERMISSIONS } from "@/config/permissions";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
 
 import type { RoleFormValues } from "./role-form-payload";
 
@@ -136,11 +137,21 @@ export function RoleFormFields({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="1">全部数据</SelectItem>
-                    <SelectItem value="2">自定义数据</SelectItem>
-                    <SelectItem value="3">本部门数据</SelectItem>
-                    <SelectItem value="4">本部门及以下</SelectItem>
-                    <SelectItem value="5">仅本人数据</SelectItem>
+                    <SelectItem value={String(DATA_SCOPE.ALL)}>
+                      全部数据
+                    </SelectItem>
+                    <SelectItem value={String(DATA_SCOPE.CUSTOM)}>
+                      自定义数据
+                    </SelectItem>
+                    <SelectItem value={String(DATA_SCOPE.DEPT)}>
+                      本部门数据
+                    </SelectItem>
+                    <SelectItem value={String(DATA_SCOPE.DEPT_AND_CHILD)}>
+                      本部门及以下
+                    </SelectItem>
+                    <SelectItem value={String(DATA_SCOPE.SELF)}>
+                      仅本人数据
+                    </SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
@@ -171,8 +182,8 @@ export function RoleFormFields({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="1">正常</SelectItem>
-                  <SelectItem value="0">停用</SelectItem>
+                  <SelectItem value={String(STATUS.ENABLED)}>正常</SelectItem>
+                  <SelectItem value={String(STATUS.DISABLED)}>停用</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>

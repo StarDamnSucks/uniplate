@@ -18,6 +18,7 @@ import { useAuthStore } from "@/stores/auth/auth-provider";
 import { PERMISSIONS } from "@/config/permissions";
 import { useCrudFormDialog } from "@/hooks/use-crud-form-dialog";
 import { applyServerFieldError } from "@/lib/form-server-errors";
+import { STATUS } from "@uniplate/contracts";
 import { getErrorMessage } from "@/lib/api-error";
 import {
   createUser,
@@ -40,7 +41,7 @@ const DEFAULT_VALUES: UserFormValues = {
   password: "",
   email: "",
   phoneNumber: "",
-  status: "1",
+  status: String(STATUS.ENABLED),
   deptId: "",
   roleIds: [],
 };
@@ -109,7 +110,7 @@ export function UsersFormDialog({
             password: "",
             email: selectedUser.email ?? "",
             phoneNumber: selectedUser.phoneNumber ?? "",
-            status: `${selectedUser.status ?? 1}`,
+            status: `${selectedUser.status ?? STATUS.ENABLED}`,
             deptId: selectedUser.deptId != null ? `${selectedUser.deptId}` : "",
             roleIds: selectedUser.roleIds ?? [],
           }

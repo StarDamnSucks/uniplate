@@ -5,6 +5,7 @@
  */
 
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { STATUS_VALUES } from "@uniplate/contracts";
 import { PaginationResponseDto } from "@uniplate/server-core";
 
 /** 用户关联角色简要信息 */
@@ -56,7 +57,11 @@ export class UserDetailResponseDto {
   avatar?: string | null;
 
   /** 状态（1 正常 0 停用） */
-  @ApiProperty({ description: "状态（1 正常 0 停用）", example: 1 })
+  @ApiProperty({
+    description: "状态（1 正常 0 停用）",
+    enum: [...STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 是否超级管理员 */

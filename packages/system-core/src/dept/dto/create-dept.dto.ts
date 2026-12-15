@@ -20,6 +20,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsBigIntId, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
+import { STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 创建部门请求数据传输对象 */
 export class CreateDeptDto {
@@ -70,10 +71,14 @@ export class CreateDeptDto {
   @MaxLength(128, { message: "邮箱不能超过128个字符" })
   email?: string | null;
 
-  @ApiPropertyOptional({ description: "状态(1启用 0停用)", default: 1 })
+  @ApiPropertyOptional({
+    description: "状态(1启用 0停用)",
+    enum: [...STATUS_VALUES],
+    default: STATUS.ENABLED,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @IsIn([0, 1], { message: "状态必须为 0(停用) 或 1(启用)" })
+  @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
 }

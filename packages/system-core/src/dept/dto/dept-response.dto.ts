@@ -5,6 +5,7 @@
  */
 
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 部门响应（树节点递归） */
 export class DeptResponseDto {
@@ -45,7 +46,11 @@ export class DeptResponseDto {
   email?: string | null;
 
   /** 状态（1 正常 0 停用） */
-  @ApiProperty({ description: "状态（1 正常 0 停用）", example: 1 })
+  @ApiProperty({
+    description: "状态（1 正常 0 停用）",
+    enum: [...STATUS_VALUES],
+    example: 1,
+  })
   status!: number;
 
   /** 创建人 ID */

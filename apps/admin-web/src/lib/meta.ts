@@ -3,6 +3,7 @@
  *
  * 供日志、工作台等共享，避免页面之间互相引用组件实现。
  */
+import { DATA_SCOPE, LOG_STATUS } from "@uniplate/contracts";
 
 /** 徽章元数据 */
 export interface StatusMeta {
@@ -12,8 +13,14 @@ export interface StatusMeta {
 
 /** 操作日志状态元数据 */
 export const LOG_STATUS_META: Record<number, StatusMeta> = {
-  1: { label: "成功", className: "border-success/30 text-success" },
-  0: { label: "失败", className: "border-destructive/30 text-destructive" },
+  [LOG_STATUS.SUCCESS]: {
+    label: "成功",
+    className: "border-success/30 text-success",
+  },
+  [LOG_STATUS.FAILED]: {
+    label: "失败",
+    className: "border-destructive/30 text-destructive",
+  },
 };
 
 /** 业务类型元数据 */
@@ -44,20 +51,23 @@ export const LOGIN_STATUS_META = LOG_STATUS_META;
 
 /** 数据权限范围元数据 */
 export const DATA_SCOPE_META: Record<number, StatusMeta> = {
-  1: { label: "全部", className: "border-primary/30 text-primary" },
-  2: {
+  [DATA_SCOPE.ALL]: {
+    label: "全部",
+    className: "border-primary/30 text-primary",
+  },
+  [DATA_SCOPE.CUSTOM]: {
     label: "自定义",
     className: "border-muted-foreground/30 text-muted-foreground",
   },
-  3: {
+  [DATA_SCOPE.DEPT]: {
     label: "本部门",
     className: "border-muted-foreground/30 text-muted-foreground",
   },
-  4: {
+  [DATA_SCOPE.DEPT_AND_CHILD]: {
     label: "部门及以下",
     className: "border-muted-foreground/30 text-muted-foreground",
   },
-  5: {
+  [DATA_SCOPE.SELF]: {
     label: "仅本人",
     className: "border-muted-foreground/30 text-muted-foreground",
   },

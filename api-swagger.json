@@ -617,7 +617,11 @@
             "in": "query",
             "description": "状态(1正常 0停用)",
             "schema": {
-              "type": "number"
+              "type": "number",
+              "enum": [
+                0,
+                1
+              ]
             }
           },
           {
@@ -1587,7 +1591,11 @@
             "in": "query",
             "description": "状态(1正常 0停用)",
             "schema": {
-              "type": "number"
+              "type": "number",
+              "enum": [
+                0,
+                1
+              ]
             }
           }
         ],
@@ -3676,7 +3684,11 @@
             "in": "query",
             "description": "操作状态(1成功 0失败)",
             "schema": {
-              "type": "number"
+              "type": "number",
+              "enum": [
+                0,
+                1
+              ]
             }
           },
           {
@@ -4199,7 +4211,11 @@
             "in": "query",
             "description": "登录状态(1成功 0失败)",
             "schema": {
-              "type": "number"
+              "type": "number",
+              "enum": [
+                0,
+                1
+              ]
             }
           },
           {
@@ -4806,6 +4822,10 @@
           "status": {
             "type": "number",
             "description": "状态（1 正常 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "isAdmin": {
@@ -4940,7 +4960,11 @@
           },
           "status": {
             "type": "number",
-            "description": "状态(1正常 0停用)"
+            "description": "状态(1正常 0停用)",
+            "enum": [
+              0,
+              1
+            ]
           },
           "deptId": {
             "type": "string",
@@ -4994,6 +5018,10 @@
           "status": {
             "type": "number",
             "description": "状态（1 正常 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "isAdmin": {
@@ -5116,7 +5144,11 @@
           },
           "status": {
             "type": "number",
-            "description": "状态(1正常 0停用)"
+            "description": "状态(1正常 0停用)",
+            "enum": [
+              0,
+              1
+            ]
           },
           "deptId": {
             "type": "string",
@@ -5198,11 +5230,22 @@
           "dataScope": {
             "type": "number",
             "description": "数据权限范围（1-5）",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
             "example": 1
           },
           "status": {
             "type": "number",
             "description": "状态（1 正常 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "isSystem": {
@@ -5303,11 +5346,22 @@
           "dataScope": {
             "type": "number",
             "description": "数据权限范围(1-5)",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
             "default": 5
           },
           "status": {
             "type": "number",
             "description": "状态(1正常 0停用)",
+            "enum": [
+              0,
+              1
+            ],
             "default": 1
           },
           "remark": {
@@ -5345,11 +5399,22 @@
           },
           "dataScope": {
             "type": "number",
-            "description": "数据权限范围(1-5)"
+            "description": "数据权限范围(1-5)",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
           },
           "status": {
             "type": "number",
-            "description": "状态(1正常 0停用)"
+            "description": "状态(1正常 0停用)",
+            "enum": [
+              0,
+              1
+            ]
           },
           "remark": {
             "type": "string",
@@ -5404,6 +5469,11 @@
           "menuType": {
             "type": "number",
             "description": "菜单类型（0 目录 1 菜单 2 按钮）",
+            "enum": [
+              0,
+              1,
+              2
+            ],
             "example": 0
           },
           "orderNum": {
@@ -5439,6 +5509,10 @@
           "status": {
             "type": "number",
             "description": "状态（1 启用 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "remark": {
@@ -5499,6 +5573,11 @@
           "menuType": {
             "type": "number",
             "description": "菜单类型(0目录 1菜单 2按钮)",
+            "enum": [
+              0,
+              1,
+              2
+            ],
             "default": 0
           },
           "orderNum": {
@@ -5533,6 +5612,10 @@
           "status": {
             "type": "number",
             "description": "状态(1启用 0停用)",
+            "enum": [
+              0,
+              1
+            ],
             "default": 1
           },
           "remark": {
@@ -5554,7 +5637,12 @@
           },
           "menuType": {
             "type": "number",
-            "description": "菜单类型(0目录 1菜单 2按钮)"
+            "description": "菜单类型(0目录 1菜单 2按钮)",
+            "enum": [
+              0,
+              1,
+              2
+            ]
           },
           "orderNum": {
             "type": "number",
@@ -5584,7 +5672,11 @@
           },
           "status": {
             "type": "number",
-            "description": "状态(1启用 0停用)"
+            "description": "状态(1启用 0停用)",
+            "enum": [
+              0,
+              1
+            ]
           },
           "remark": {
             "type": "string",
@@ -5671,6 +5763,10 @@
           "status": {
             "type": "number",
             "description": "状态（1 正常 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "creatorId": {
@@ -5750,6 +5846,10 @@
           "status": {
             "type": "number",
             "description": "状态(1启用 0停用)",
+            "enum": [
+              0,
+              1
+            ],
             "default": 1
           }
         },
@@ -5789,7 +5889,11 @@
           },
           "status": {
             "type": "number",
-            "description": "状态(1正常 0停用)"
+            "description": "状态(1正常 0停用)",
+            "enum": [
+              0,
+              1
+            ]
           }
         }
       },
@@ -5839,6 +5943,10 @@
           "status": {
             "type": "number",
             "description": "状态（1 正常 0 停用）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "creatorId": {
@@ -5969,6 +6077,10 @@
           "status": {
             "type": "number",
             "description": "操作状态（1 成功 0 失败）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "costTime": {
@@ -6100,6 +6212,10 @@
           "status": {
             "type": "number",
             "description": "操作状态（1 成功 0 失败）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "costTime": {
@@ -6178,6 +6294,10 @@
           "status": {
             "type": "number",
             "description": "登录状态（1 成功 0 失败）",
+            "enum": [
+              0,
+              1
+            ],
             "example": 1
           },
           "msg": {

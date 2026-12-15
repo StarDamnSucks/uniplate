@@ -40,9 +40,13 @@ export const RULES = [
   },
   {
     from: "apps/admin-web",
-    forbid: ["@uniplate/*"],
+    forbid: [
+      "@uniplate/server-core",
+      "@uniplate/system-core",
+      "@uniplate/database",
+    ],
     code: "frontend-backend-import",
-    reason: "前端不得 import 后端包",
+    reason: "前端不得 import 后端运行时包（共享契约请用 @uniplate/contracts）",
   },
 ];
 

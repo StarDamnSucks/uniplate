@@ -1,4 +1,5 @@
 import type { SysMenu } from "@/services/menu";
+import { MENU_TYPE } from "@uniplate/contracts";
 
 /** 递归判断菜单是否存在被选中的后代（用于半选状态） */
 export function hasSelectedDescendant(
@@ -65,7 +66,7 @@ export function pruneEmptyAncestors(
 
       // 目录只有在自身被选中且存在保留的后代时才留下；
       // 系统允许目录挂按钮（menuType=2 作为权限点）的实际用法为叶子，故统一按此规则。
-      if (node.menuType === 0) {
+      if (node.menuType === MENU_TYPE.DIRECTORY) {
         if (childKept) {
           hasKept = true;
         } else if (selfSelected) {

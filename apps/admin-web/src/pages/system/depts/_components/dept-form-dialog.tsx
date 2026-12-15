@@ -18,6 +18,7 @@ import {
 import { createDept, updateDept, type SysDept } from "@/services/dept";
 import { useCrudFormDialog } from "@/hooks/use-crud-form-dialog";
 import { applyServerFieldError } from "@/lib/form-server-errors";
+import { STATUS } from "@uniplate/contracts";
 
 import {
   collectDeptSubtreeIds,
@@ -38,7 +39,7 @@ const DEFAULT_VALUES: DeptFormValues = {
   leader: "",
   phone: "",
   email: "",
-  status: "1",
+  status: String(STATUS.ENABLED),
 };
 
 interface DeptFormDialogProps {
@@ -96,7 +97,7 @@ export function DeptFormDialog({
             leader: selectedDept.leader ?? "",
             phone: selectedDept.phone ?? "",
             email: selectedDept.email ?? "",
-            status: `${selectedDept.status ?? 1}`,
+            status: `${selectedDept.status ?? STATUS.ENABLED}`,
           }
         : { ...DEFAULT_VALUES, parentId: defaultParentId ?? "0" },
     );

@@ -1,5 +1,6 @@
 import type { DeptOptionDto, DeptResponse } from "@/types/api";
 import type { TransformedDept, TransformedDeptOption } from "@/types/models";
+import { STATUS } from "@uniplate/contracts";
 
 import { optString, reqString } from "./common";
 
@@ -14,7 +15,7 @@ export function transformDept(raw: DeptResponse): TransformedDept {
     leader: optString(raw.leaderName),
     phone: optString(raw.phone),
     email: optString(raw.email),
-    status: raw.status != null ? Number(raw.status) : 1,
+    status: raw.status ?? STATUS.ENABLED,
     creatorId: optString(raw.creatorId),
     createTime: reqString(raw.createTime),
     updaterId: optString(raw.updaterId),

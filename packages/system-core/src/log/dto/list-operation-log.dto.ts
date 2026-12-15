@@ -9,6 +9,7 @@ import {
   IsString,
   IsInt,
   IsDateString,
+  IsIn,
   Min,
   Max,
   MaxLength,
@@ -16,6 +17,7 @@ import {
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { PaginationDto, Trim } from '@uniplate/server-core';
+import { LOG_STATUS_VALUES } from '@uniplate/contracts';
 
 /** 操作日志查询数据传输对象 */
 export class ListOperationLogDto extends PaginationDto {
@@ -42,12 +44,14 @@ export class ListOperationLogDto extends PaginationDto {
   @MaxLength(64)
   username?: string;
 
-  @ApiPropertyOptional({ description: '操作状态(1成功 0失败)' })
+  @ApiPropertyOptional({
+    description: '操作状态(1成功 0失败)',
+    enum: [...LOG_STATUS_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(1)
+  @IsIn(LOG_STATUS_VALUES, { message: '状态必须为 0(失败) 或 1(成功)' })
   status?: number;
 
   @ApiPropertyOptional({ description: '业务类型' })

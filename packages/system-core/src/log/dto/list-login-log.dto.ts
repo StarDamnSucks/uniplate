@@ -9,13 +9,13 @@ import {
   IsString,
   IsInt,
   IsDateString,
-  Min,
-  Max,
+  IsIn,
   MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { PaginationDto, Trim } from '@uniplate/server-core';
+import { LOG_STATUS_VALUES } from '@uniplate/contracts';
 
 /** 登录日志查询数据传输对象 */
 export class ListLoginLogDto extends PaginationDto {
@@ -33,12 +33,14 @@ export class ListLoginLogDto extends PaginationDto {
   @MaxLength(128)
   ipaddr?: string;
 
-  @ApiPropertyOptional({ description: '登录状态(1成功 0失败)' })
+  @ApiPropertyOptional({
+    description: '登录状态(1成功 0失败)',
+    enum: [...LOG_STATUS_VALUES],
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(1)
+  @IsIn(LOG_STATUS_VALUES, { message: '状态必须为 0(失败) 或 1(成功)' })
   status?: number;
 
   @ApiPropertyOptional({ description: '开始时间' })
