@@ -43,6 +43,31 @@ describe("PaginationDto", () => {
     expect(await validateQuery({ pageNum: 1, pageSize: 10 })).toHaveLength(0);
   });
 
+  it("排序参数：合法值应通过校验", async () => {
+    expect(
+      await validateQuery({ sortField: "createTime", sortOrder: "asc" }),
+    ).toHaveLength(0);
+    expect(
+      await validateQuery({ sortField: "createTime", sortOrder: "desc" }),
+    ).toHaveLength(0);
+    // 只传字段时方向缺省，由 buildOrderBy 兜底为 asc
+    expect(await validateQuery({ sortField: "createTime" })).toHaveLength(0);
+  });
+
+  it("排序方向非法时应返回校验错误", async () => {
+    for (const sortOrder of ["ASC", "sideways", "1"]) {
+      expect(await validateQuery({ sortField: "createTime", sortOrder })).toContain(
+        "排序方向必须为 asc 或 desc",
+      );
+    }
+  });
+
+  it("排序字段超长时应返回校验错误", async () => {
+    expect(await validateQuery({ sortField: "a".repeat(65) })).not.toHaveLength(
+      0,
+    );
+  });
+
   it("解析时仍应钳制到同一上限，作为 DTO 之外的兜底", () => {
     // 非 HTTP 入口（内部调用、脚本）可能绕过 DTO，解析层必须继续兜底
     const args = getPaginationArgs({ pageNum: MAX_PAGE_NUM + 1 });

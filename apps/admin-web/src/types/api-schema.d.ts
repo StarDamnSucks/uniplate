@@ -1928,6 +1928,10 @@ export interface operations {
                 pageNum?: number;
                 /** @description 每页条数 */
                 pageSize?: number;
+                /** @description 排序字段（需在接口白名单内） */
+                sortField?: string;
+                /** @description 排序方向 */
+                sortOrder?: "asc" | "desc";
                 /** @description 用户名或昵称（模糊查询） */
                 keyword?: string;
                 /** @description 用户名（模糊查询） */
@@ -2581,6 +2585,10 @@ export interface operations {
                 pageNum?: number;
                 /** @description 每页条数 */
                 pageSize?: number;
+                /** @description 排序字段（需在接口白名单内） */
+                sortField?: string;
+                /** @description 排序方向 */
+                sortOrder?: "asc" | "desc";
                 /** @description 角色名称（模糊查询） */
                 roleName?: string;
                 /** @description 角色标识（模糊查询） */
@@ -4034,6 +4042,10 @@ export interface operations {
                 pageNum?: number;
                 /** @description 每页条数 */
                 pageSize?: number;
+                /** @description 排序字段（需在接口白名单内） */
+                sortField?: string;
+                /** @description 排序方向 */
+                sortOrder?: "asc" | "desc";
                 /** @description 操作标题（模糊查询） */
                 title?: string;
                 /** @description 操作人用户名（模糊查询） */
@@ -4362,6 +4374,10 @@ export interface operations {
                 pageNum?: number;
                 /** @description 每页条数 */
                 pageSize?: number;
+                /** @description 排序字段（需在接口白名单内） */
+                sortField?: string;
+                /** @description 排序方向 */
+                sortOrder?: "asc" | "desc";
                 /** @description 用户名（模糊查询） */
                 username?: string;
                 /** @description IP 地址（模糊查询） */

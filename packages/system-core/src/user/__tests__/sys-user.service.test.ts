@@ -153,6 +153,28 @@ describe("SysUserService", () => {
       ]);
     });
 
+    it("应按白名单字段排序并追加稳定排序键", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([]);
+      mockPrisma.sysUser.count.mockResolvedValue(0);
+
+      await service.list(
+        { sortField: "username", sortOrder: "desc" },
+        adminUser,
+      );
+
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      expect(callArgs.orderBy).toEqual([
+        { username: "desc" },
+        { userId: "desc" },
+      ]);
+    });
+
+    it("白名单外排序字段应返回 400", async () => {
+      await expect(
+        service.list({ sortField: "password" }, adminUser),
+      ).rejects.toThrow("不支持的排序字段：password");
+    });
+
     it("应返回用户列表", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([
         { userId: 1, username: "admin" },
