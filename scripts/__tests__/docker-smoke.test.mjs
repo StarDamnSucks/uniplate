@@ -38,6 +38,20 @@ test("失败路径清理容器：存在 EXIT trap", () => {
   assert.match(source, /^trap\s+cleanup\s+EXIT$/m);
 });
 
+test("默认数据库口令不是生产占位口令", () => {
+  const matched = source.match(
+    /^DB_PASSWORD="\$\{SMOKE_DB_PASSWORD:-([^}]*)\}"/m,
+  );
+  assert.ok(matched, "应能从脚本里解析出 DB_PASSWORD 默认值");
+
+  const password = matched[1].toLowerCase();
+  assert.doesNotMatch(password, /^(password|secret|admin|123456|postgres)$/);
+  assert.doesNotMatch(
+    password,
+    /(change-me|changeme|placeholder|your-password|example)/,
+  );
+});
+
 test("支持 --no-build 复用本地镜像", () => {
   assert.match(source, /--no-build/);
   assert.match(source, /docker image inspect/);
