@@ -14,17 +14,16 @@ import {
   IsIn,
   MaxLength,
   Min,
-  ValidateIf,
 } from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 更新部门请求数据传输对象 */
 export class UpdateDeptDto {
   @ApiPropertyOptional({ description: "部门名称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "部门名称不能为空" })
   @IsString()
@@ -33,7 +32,7 @@ export class UpdateDeptDto {
 
   @ApiPropertyOptional({ description: "父部门ID" })
   // 显式传入 null 时返回 400，避免服务层 BigInt(null) 抛 500
-  @ValidateIf((o: UpdateDeptDto) => o.parentId !== undefined)
+  @IsOptionalNotNull()
   @IsBigIntId({
     allowZero: true,
     message: "父部门ID必须为非负整数字符串且不能超出 int8 范围",
@@ -41,7 +40,7 @@ export class UpdateDeptDto {
   parentId?: string;
 
   @ApiPropertyOptional({ description: "显示顺序" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "排序号不能为负数" })
@@ -77,7 +76,7 @@ export class UpdateDeptDto {
     description: "状态(1正常 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })

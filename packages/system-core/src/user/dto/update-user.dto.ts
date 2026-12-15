@@ -16,14 +16,14 @@ import {
   MaxLength,
 } from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 更新用户请求数据传输对象 */
 export class UpdateUserDto {
   @ApiPropertyOptional({ description: "用户名" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "用户名不能为空" })
   @IsString()
@@ -31,7 +31,7 @@ export class UpdateUserDto {
   username?: string;
 
   @ApiPropertyOptional({ description: "昵称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "昵称不能为空" })
   @IsString()
@@ -54,7 +54,7 @@ export class UpdateUserDto {
     description: "状态(1正常 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
@@ -67,7 +67,7 @@ export class UpdateUserDto {
   deptId?: string | null;
 
   @ApiPropertyOptional({ description: "角色ID列表", type: [String] })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsArray()
   @ArrayMaxSize(50, { message: "单次最多分配50个角色" })
   @IsString({ each: true })

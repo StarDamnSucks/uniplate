@@ -16,6 +16,7 @@ export * from "./common/utils/crud-utils";
 export * from "./common/validators/password-policy";
 export * from "./common/validators/max-byte-length";
 export * from "./common/validators/is-bigint-id";
+export * from "./common/validators/is-optional-not-null";
 export * from "./common/validators/zoned-iso-datetime";
 export * from "./common/utils/pagination";
 export * from "./common/utils/query-builder";

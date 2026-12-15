@@ -15,10 +15,9 @@ import {
   Min,
   Matches,
   Validate,
-  ValidateIf,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { MENU_TYPE, MENU_TYPE_VALUES, STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
@@ -36,7 +35,7 @@ export class CreateMenuDto {
     enum: [...MENU_TYPE_VALUES],
     default: MENU_TYPE.DIRECTORY,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(MENU_TYPE_VALUES, {
@@ -45,7 +44,7 @@ export class CreateMenuDto {
   menuType?: number;
 
   @ApiPropertyOptional({ description: "显示排序", default: 0 })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "显示排序不能为负数" })
@@ -53,13 +52,13 @@ export class CreateMenuDto {
   orderNum?: number;
 
   @ApiPropertyOptional({ description: "路由名称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(255, { message: "路由名称不能超过255个字符" })
   routerName?: string;
 
   @ApiPropertyOptional({ description: "父菜单ID", default: "0" })
-  @ValidateIf((o: CreateMenuDto) => o.parentId !== undefined)
+  @IsOptionalNotNull()
   @IsBigIntId({
     allowZero: true,
     message: "父菜单ID必须为非负整数字符串且不能超出 int8 范围",
@@ -100,7 +99,7 @@ export class CreateMenuDto {
   permission?: string | null;
 
   @ApiPropertyOptional({ description: "元信息(JSON字符串)", default: "{}" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(1024, { message: "元信息不能超过1024个字符" })
   @Validate(
@@ -122,7 +121,7 @@ export class CreateMenuDto {
     enum: [...STATUS_VALUES],
     default: STATUS.ENABLED,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })

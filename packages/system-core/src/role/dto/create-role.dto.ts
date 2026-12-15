@@ -18,7 +18,7 @@ import {
   Matches,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import {
   DATA_SCOPE,
@@ -47,7 +47,7 @@ export class CreateRoleDto {
   roleKey!: string;
 
   @ApiPropertyOptional({ description: "显示顺序", default: 0 })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "显示顺序不能为负数" })
@@ -59,7 +59,7 @@ export class CreateRoleDto {
     enum: [...DATA_SCOPE_VALUES],
     default: DATA_SCOPE.SELF,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(DATA_SCOPE_VALUES, { message: "数据权限范围必须为 1-5" })
@@ -70,7 +70,7 @@ export class CreateRoleDto {
     enum: [...STATUS_VALUES],
     default: STATUS.ENABLED,
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
@@ -82,7 +82,7 @@ export class CreateRoleDto {
   @MaxLength(512, { message: "备注不能超过512个字符" })
   remark?: string | null;
   @ApiPropertyOptional({ description: "自定义数据权限部门ID列表", type: [String] })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsArray()
   @ArrayMaxSize(200, { message: "单次最多分配200个部门" })
   @IsString({ each: true })
