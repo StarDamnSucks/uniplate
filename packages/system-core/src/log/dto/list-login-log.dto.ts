@@ -12,10 +12,10 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
   IsZonedIsoDateTime,
   PaginationDto,
+  ToNumber,
   Trim,
 } from '@uniplate/server-core';
 import { LOG_STATUS_VALUES } from '@uniplate/contracts';
@@ -41,7 +41,7 @@ export class ListLoginLogDto extends PaginationDto {
     enum: [...LOG_STATUS_VALUES],
   })
   @IsOptional()
-  @Type(() => Number)
+  @ToNumber()
   @IsInt()
   @IsIn(LOG_STATUS_VALUES, { message: '状态必须为 0(失败) 或 1(成功)' })
   status?: number;

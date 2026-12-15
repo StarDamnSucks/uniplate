@@ -44,6 +44,20 @@ describe("PaginationDto", () => {
     expect(await validateQuery({ pageNum: 1, pageSize: 10 })).toHaveLength(0);
   });
 
+  it("空串分页参数应按未传处理", async () => {
+    // 回归（#57）：`?pageNum=&pageSize=` 曾因 "" -> 0 触发 @Min(1) 直接 400
+    const dto = plainToInstance(PaginationDto, { pageNum: "", pageSize: "" });
+    expect(await validate(dto)).toHaveLength(0);
+    expect(dto.pageNum).toBeUndefined();
+    expect(dto.pageSize).toBeUndefined();
+    // 解析层把未传的页码/页大小落回默认值
+    expect(getPaginationArgs(dto)).toMatchObject({ pageNum: 1, pageSize: 10 });
+  });
+
+  it('"0" 仍是明确的非法页码，而不是被当成未传', async () => {
+    expect(await validateQuery({ pageNum: "0" })).not.toHaveLength(0);
+  });
+
   it("排序参数：合法值应通过校验", async () => {
     expect(
       await validateQuery({ sortField: "createTime", sortOrder: "asc" }),
