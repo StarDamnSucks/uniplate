@@ -23,3 +23,13 @@ overrides:
   "@nestjs/swagger>js-yaml": ^5.4.1
   # 统一 @types/node，避免 pnpm 为可选 peer 解析出额外的 26.x 副本
   "@types/node": 22.20.5
+  # 修复 effect@3.21.0 ReDoS（GHSA-7589-6fvf-x4pw）：Prisma config 与 hookform resolvers 的传递依赖
+  effect: ^3.22.1
+  # 以下为开发/构建/测试链的高危告警（不进生产镜像）
+  cross-spawn: ^7.1.2
+  postcss: ^8.5.18
+  "@grpc/grpc-js": ^1.14.5
+  # minimatch 5/9 用 brace-expansion 2.x，minimatch 10 用 5.x，按父版本分别抬到已修复版本
+  "minimatch@5>brace-expansion": ^2.1.8
+  "minimatch@9>brace-expansion": ^2.1.8
+  "minimatch@10>brace-expansion": ^5.1.4
