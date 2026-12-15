@@ -2,8 +2,8 @@
 #
 # 用法：
 #   gitleaks dir .                    # 扫描工作区
-#   gitleaks git --redact             # 扫描全历史
-#   gitleaks protect --staged --redact # 提交前（pre-commit 钩子）
+#   gitleaks git --redact --config .gitleaks.toml             # 扫描全历史
+#   gitleaks git --pre-commit --staged --redact --config .gitleaks.toml  # 提交前（pre-commit 钩子）
 [extend]
 useDefault = true
 
