@@ -184,6 +184,58 @@ describe("api 401 自动刷新", () => {
     expect(cleared).toBe(false);
   });
 
+  it("POST 收到 401 后只刷新不重放，避免重复副作用", async () => {
+    let postCalls = 0;
+    server.use(
+      http.post(PROTECTED_ENDPOINT, () => {
+        postCalls += 1;
+        return HttpResponse.json(
+          { code: 401, message: "unauthorized", data: null },
+          { status: 401 },
+        );
+      }),
+      http.post(REFRESH, () => {
+        refreshCalls += 1;
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { accessToken: "new-token", csrfToken: "new-csrf" },
+        });
+      }),
+    );
+
+    await expect(
+      api.post(PROTECTED_REQUEST, { name: "demo" }),
+    ).rejects.toMatchObject({ response: { status: 401 } });
+
+    // 非幂等请求不得重放；但刷新仍应完成，让用户的下一次操作可用
+    expect(postCalls).toBe(1);
+    expect(refreshCalls).toBe(1);
+    expect(currentToken).toBe("new-token");
+  });
+
+  it("token 为空时应移除旧 Authorization 头（重放不携带过期 AT）", async () => {
+    currentToken = null;
+    let received: string | null = "unset";
+    server.use(
+      http.get(PROTECTED_ENDPOINT, ({ request }) => {
+        received = request.headers.get("Authorization");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { ok: true },
+        });
+      }),
+    );
+
+    // 模拟 401 重放：复用原 config，其中仍带着上一个 token 的 Authorization
+    await api.get(PROTECTED_REQUEST, {
+      headers: { Authorization: "Bearer stale-token" },
+    });
+
+    expect(received).toBeNull();
+  });
+
   it("刷新失败时清除认证并跳转登录页", async () => {
     // 本用例验证的是「无跨标签锁」的降级路径：storage 不可用时 401 会延迟重试一次。
     // 不能依赖 jsdom「没有 localStorage」这个假设——jsdom 29 提供了可用的

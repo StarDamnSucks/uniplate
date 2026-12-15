@@ -115,6 +115,19 @@ function isSessionClearedError(error: unknown): boolean {
 }
 
 /**
+ * 401 刷新后允许重放的 HTTP 方法。
+ *
+ * 只重放幂等请求：POST/PATCH 没有幂等键，若 401 来自副作用之后的 handler，
+ * 重放会重复执行。GET/HEAD/OPTIONS 是安全方法，PUT/DELETE 按 RFC 9110 幂等。
+ */
+const REPLAYABLE_METHODS = new Set(["get", "head", "options", "put", "delete"]);
+
+/** 该请求在 401 刷新成功后是否可以安全重放 */
+function isReplayableRequest(config: { method?: string }): boolean {
+  return REPLAYABLE_METHODS.has((config.method ?? "get").toLowerCase());
+}
+
+/**
  * 刷新 Access Token 并同步 CSRF 缓存
  *
  * 统一供 401 拦截器与会话恢复使用，避免两处刷新逻辑与 CSRF 写入方式漂移。
@@ -162,13 +175,16 @@ api.interceptors.request.use((config) => {
   if (csrfToken) {
     config.headers["X-CSRF-Token"] = csrfToken;
   }
-  // Authorization（仅在 token 存在时添加，避免发送 "Bearer null"）
+  // Authorization：token 存在时覆盖；token 为空时必须显式移除。
+  // 401 重放复用原 config，只做「有 token 才覆盖」会把旧 AT 带回去。
   const token = getAccessToken();
   if (token) {
     // 避免双重 Bearer 前缀（token 可能已包含 "Bearer "）
     config.headers.Authorization = token.startsWith("Bearer ")
       ? token
       : `Bearer ${token}`;
+  } else if (config.headers) {
+    delete config.headers.Authorization;
   }
   return config;
 });
@@ -217,13 +233,18 @@ api.interceptors.response.use(
 
     // 401 → 尝试刷新 token（带并发锁）
     if (error.response?.status === 401 && !originalRequest._retry) {
+      // 非幂等请求（POST/PATCH）没有幂等键：刷新会话后也不重放，
+      // 避免 401 来自副作用之后的 handler 时重复执行。
+      const replayable = isReplayableRequest(originalRequest);
+
       // 如果正在刷新中，排队等待
       if (refreshQueue.refreshing) {
         // 排队请求同样标记为已重试，避免刷新成功后再次 401 时重复触发刷新
         originalRequest._retry = true;
         return new Promise((resolve, reject) => {
           refreshQueue.enqueue({
-            resolve: () => resolve(api(originalRequest)),
+            resolve: () =>
+              replayable ? resolve(api(originalRequest)) : reject(error),
             reject,
           });
         });
@@ -239,7 +260,7 @@ api.interceptors.response.use(
         // 刷新成功，helper 内已更新 store token 与 CSRF 缓存
         await refreshAccessToken(undefined, sessionEpoch);
         refreshQueue.resolveAll();
-        return api(originalRequest);
+        return replayable ? api(originalRequest) : Promise.reject(error);
       } catch (refreshError) {
         // 仅 401/403 表示会话确实失效；网络中断、429、5xx 等应保留 Token 供重试
         const status = (
@@ -265,7 +286,7 @@ api.interceptors.response.use(
               REFRESH_LOCK_RETRY_TIMEOUT_MS,
             );
             refreshQueue.resolveAll();
-            return api(originalRequest);
+            return replayable ? api(originalRequest) : Promise.reject(error);
           } catch (retryError) {
             refreshQueue.rejectAll(retryError);
             // 第二次刷新也可能真的是 401/403（例如另一标签页已轮换会话）：

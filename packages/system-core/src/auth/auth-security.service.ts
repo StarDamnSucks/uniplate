@@ -21,6 +21,7 @@ import {
   MAX_LOGIN_ATTEMPTS,
   REFRESH_TOKEN_TTL,
 } from "./auth.constants";
+import { constantTimeEqual } from "./constant-time-equal";
 
 /**
  * 认证安全服务
@@ -354,12 +355,7 @@ export class AuthSecurityService {
         return;
       }
 
-      const expected = Buffer.from(storedCsrf);
-      const actual = Buffer.from(csrfToken);
-      if (
-        expected.length !== actual.length ||
-        !crypto.timingSafeEqual(expected, actual)
-      ) {
+      if (!constantTimeEqual(storedCsrf, csrfToken)) {
         this.logger.warn(
           `CSRF Token 不匹配，拒绝请求 (用户 ${userId}, 会话 ${jti ?? "legacy"})`,
         );
