@@ -111,6 +111,20 @@ describe("paginatedTimeQuery", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
+  it("无时区的 date-time 应被拒绝，避免按服务器本地时区解析", async () => {
+    await expect(
+      paginatedTimeQuery(
+        findMany,
+        count,
+        {},
+        { startTime: "2026-01-01T00:00:00" },
+        "loginTime",
+        { loginTime: "desc" },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it("非法日期应被拒绝", async () => {
     await expect(
       paginatedTimeQuery(

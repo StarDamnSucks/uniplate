@@ -8,6 +8,16 @@
 import { BadRequestException } from "@nestjs/common";
 import { ERROR_CODES } from "@uniplate/contracts";
 
+/**
+ * 带显式时区的完整 ISO 时间（Z 或 ±HH:mm / ±HHmm）
+ *
+ * date-only（YYYY-MM-DD）会被 JS 按 UTC 零点解析，无时区的 date-time 又会
+ * 按运行时本地时区解析；两者都会让同一份输入随部署时区漂移。时间边界
+ * 一律要求显式时区，避免「同一天」在不同服务器上含义不同。
+ */
+export const ZONED_ISO_DATETIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
 /** 日期校验配置 */
 export interface DateValidationOptions {
   /** 字段名（用于错误消息） */
@@ -39,16 +49,16 @@ export function validateDateParam(
   options?: DateValidationOptions,
 ): Date {
   const fieldName = options?.fieldName ?? "date";
-  const minDate = options?.minDate ?? new Date("2020-01-01");
+  // 下限显式按 UTC 零点定义：date-only 字符串虽然也按 UTC 解析，但含义
+  // 不直观，错误消息里的日期与真实边界（UTC+8 服务器上是本地 08:00）对不上。
+  // 写死 UTC 并在消息中带完整时刻，保证任何部署时区下边界都一致。
+  const minDate = options?.minDate ?? new Date(Date.UTC(2020, 0, 1));
   const minRetentionDays = options?.minRetentionDays ?? 0;
 
   // 只接受带时区的完整 ISO 时间。date-only（YYYY-MM-DD）会被 JS 按
-  // UTC 零点解析，在 UTC+8 下导致多删当天 0–8 点的日志。
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})$/.test(
-      dateStr,
-    )
-  ) {
+  // UTC 零点解析，无时区的 date-time 又会按服务器本地时区解析，
+  // 两者都会导致日志多删/少删，因此统一要求显式时区。
+  if (!ZONED_ISO_DATETIME_PATTERN.test(dateStr)) {
     throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为包含时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00）` });
   }
 
@@ -68,7 +78,7 @@ export function validateDateParam(
     }
   }
   if (date < minDate) {
-    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 不能早于 ${minDate.toISOString().split("T")[0]}` });
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 不能早于 ${minDate.toISOString()}` });
   }
 
   return date;

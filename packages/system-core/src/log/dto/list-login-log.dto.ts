@@ -8,13 +8,16 @@ import {
   IsOptional,
   IsString,
   IsInt,
-  IsDateString,
   IsIn,
   MaxLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { PaginationDto, Trim } from '@uniplate/server-core';
+import {
+  IsZonedIsoDateTime,
+  PaginationDto,
+  Trim,
+} from '@uniplate/server-core';
 import { LOG_STATUS_VALUES } from '@uniplate/contracts';
 
 /** 登录日志查询数据传输对象 */
@@ -43,13 +46,19 @@ export class ListLoginLogDto extends PaginationDto {
   @IsIn(LOG_STATUS_VALUES, { message: '状态必须为 0(失败) 或 1(成功)' })
   status?: number;
 
-  @ApiPropertyOptional({ description: '开始时间' })
+  @ApiPropertyOptional({
+    description: '开始时间（必须带时区，如 2026-01-01T00:00:00+08:00）',
+    example: '2026-01-01T00:00:00+08:00',
+  })
   @IsOptional()
-  @IsDateString()
+  @IsZonedIsoDateTime()
   startTime?: string;
 
-  @ApiPropertyOptional({ description: '结束时间' })
+  @ApiPropertyOptional({
+    description: '结束时间（必须带时区，如 2026-01-02T00:00:00+08:00）',
+    example: '2026-01-02T00:00:00+08:00',
+  })
   @IsOptional()
-  @IsDateString()
+  @IsZonedIsoDateTime()
   endTime?: string;
 }

@@ -78,6 +78,20 @@ describe("日志管理集成测试", () => {
       expect(r.body.data).toHaveProperty("rows");
     });
 
+    it("startTime 无时区应返回 400", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-logs/operations")
+        .query({ startTime: "2026-01-01T00:00:00" });
+      expect(r.status).toBe(400);
+    });
+
+    it("startTime 带时区应正常查询", async () => {
+      const r = await request(app.getHttpServer())
+        .get("/sys-logs/operations")
+        .query({ startTime: "2026-01-01T00:00:00+08:00" });
+      expect(r.status).toBe(200);
+    });
+
     it("列表不返回大字段，详情返回完整字段", async () => {
       const log = await prisma.sysOperationLog.create({
         data: {

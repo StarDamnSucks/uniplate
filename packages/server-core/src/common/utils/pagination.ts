@@ -17,6 +17,7 @@
 
 import { BadRequestException } from "@nestjs/common";
 import { ERROR_CODES } from "@uniplate/contracts";
+import { ZONED_ISO_DATETIME_PATTERN } from "./date-validation";
 
 /** 分页查询通用 DTO 字段 */
 export interface PaginationQuery {
@@ -96,31 +97,29 @@ export function getPaginationArgs(query?: PaginationQuery): PaginationArgs {
 
 /** 支持时间范围过滤的分页查询参数 */
 export interface TimeRangeQuery extends PaginationQuery {
-  /** 开始时间（ISO 格式，必须包含时间部分） */
+  /** 开始时间（ISO 格式，必须包含显式时区） */
   startTime?: string;
-  /** 结束时间（ISO 格式，必须包含时间部分） */
+  /** 结束时间（ISO 格式，必须包含显式时区） */
   endTime?: string;
 }
-
-/** 纯日期（YYYY-MM-DD）不含时区，按 UTC 零点解析会在 UTC+8 下丢 8 小时 */
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * 解析时间范围边界
  *
- * 只拒绝 date-only 与非法日期：`new Date("2026-11-11")` 按 UTC 零点解析，
- * UTC+8 用户查「11 日」会漏掉当天 08:00-24:00 的日志——与 `date-validation.ts`
- * 专门防住的是同一个坑，这里把同一个约束补到查询入口。带时间或时区的值按原义解析。
+ * 只接受带显式时区的完整 ISO 时间：date-only（`2026-11-11`）按 UTC 零点解析，
+ * 无时区的 date-time（`2026-11-11T00:00:00`）按服务器本地时区解析，同一份
+ * 输入会随部署时区漂移。与 `date-validation.ts` 共用同一个约束。
  *
  * @param value - 原始时间字符串
  * @param fieldName - 字段名（用于错误消息）
- * @throws BadRequestException 值为 date-only 或无法解析时抛出
+ * @throws BadRequestException 值缺少显式时区或无法解析时抛出
  */
 function parseTimeBound(value: string, fieldName: string): Date {
-  if (DATE_ONLY_PATTERN.test(value.trim())) {
-    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须包含时间部分（如 2026-01-01T00:00:00+08:00），避免按 UTC 零点解析造成时区偏移` });
+  const trimmed = value.trim();
+  if (!ZONED_ISO_DATETIME_PATTERN.test(trimmed)) {
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为包含时区的完整 ISO 时间（如 2026-01-01T00:00:00+08:00），避免按 UTC 零点或服务器本地时区解析造成偏移` });
   }
-  const date = new Date(value);
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) {
     throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: `${fieldName} 必须为有效的 ISO 时间` });
   }
