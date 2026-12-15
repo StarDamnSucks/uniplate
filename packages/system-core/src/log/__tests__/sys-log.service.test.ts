@@ -2,12 +2,14 @@
  * @file 日志管理服务单元测试
  *
  * 测试 SysLogService 的业务逻辑：
- * - 操作日志查询（分页、筛选）
+ * - 操作日志查询（分页、筛选、数据权限）
  * - 操作日志物理删除
  * - 登录日志查询和删除
+ * - 批量清理的数据权限范围
  */
 
 import { NotFoundException, ConflictException } from "@nestjs/common";
+import type { CurrentUser } from "@uniplate/server-core";
 import {
   OPERATION_LOG_SUMMARY_SELECT,
   SysLogService,
@@ -16,24 +18,70 @@ import {
 const mockPrisma = {
   sysOperationLog: {
     findMany: vi.fn(),
-    findUnique: vi.fn(),
+    findFirst: vi.fn(),
     count: vi.fn(),
     delete: vi.fn(),
     deleteMany: vi.fn(),
   },
   sysLoginInfo: {
     findMany: vi.fn(),
-    findUnique: vi.fn(),
+    findFirst: vi.fn(),
     count: vi.fn(),
     delete: vi.fn(),
     deleteMany: vi.fn(),
   },
+  // 数据权限解析会查询角色/部门/用户
+  sysUserRole: { findMany: vi.fn() },
+  sysRole: { findMany: vi.fn() },
+  sysRoleDept: { findMany: vi.fn() },
+  sysDept: { findMany: vi.fn() },
+  sysUser: { findMany: vi.fn() },
 };
 
 const mockRetention = {
   archiveBefore: vi.fn(),
   archiveSingleLog: vi.fn(),
 };
+
+// 单测不关心缓存：直接执行 loader，保证每次都走真实的解析逻辑
+const mockCacheHelper = {
+  getOrSetVersioned: vi.fn(
+    (_key: string, _versionKey: string, loader: () => Promise<unknown>) =>
+      loader(),
+  ),
+};
+
+/** 管理员：不受数据范围限制 */
+const adminUser: CurrentUser = {
+  id: "1",
+  username: "admin",
+  nickname: "管理员",
+  userType: "admin",
+  isAdmin: true,
+  deptId: null,
+  roleIds: [],
+  status: 1,
+};
+
+/** 普通用户：部门 10，角色 2 */
+const scopedUser: CurrentUser = {
+  id: "42",
+  username: "alice",
+  nickname: "alice",
+  userType: "user",
+  isAdmin: false,
+  deptId: "10",
+  roleIds: ["2"],
+  status: 1,
+};
+
+/** 让普通用户的角色解析为指定数据范围 */
+function mockDataScope(dataScope: number): void {
+  mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+  mockPrisma.sysRole.findMany.mockResolvedValue([
+    { roleId: BigInt(2), dataScope },
+  ]);
+}
 
 describe("SysLogService", () => {
   let service: SysLogService;
@@ -46,14 +94,21 @@ describe("SysLogService", () => {
       truncated: false,
     });
     mockRetention.archiveSingleLog.mockResolvedValue("deleted");
-    service = new SysLogService(mockPrisma as any, mockRetention as any);
+    // 默认：普通用户角色数据范围为「本部门」
+    mockDataScope(3);
+    mockPrisma.sysUser.findMany.mockResolvedValue([]);
+    service = new SysLogService(
+      mockPrisma as any,
+      mockRetention as any,
+      mockCacheHelper as any,
+    );
   });
 
   describe("getOperationLogs", () => {
     it("应使用默认分页参数（pageSize=10, pageNum=1）", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
-      const result = await service.getOperationLogs({});
+      const result = await service.getOperationLogs({}, adminUser);
       expect(result.pageNum).toBe(1);
       expect(result.pageSize).toBe(10);
       expect(result.total).toBe(0);
@@ -62,7 +117,7 @@ describe("SysLogService", () => {
     it("应支持按用户名筛选", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
-      await service.getOperationLogs({ username: "admin" });
+      await service.getOperationLogs({ username: "admin" }, adminUser);
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.where.username).toEqual({
         contains: "admin",
@@ -74,7 +129,10 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
 
-      await service.getOperationLogs({ operName: "alice", username: "bob" });
+      await service.getOperationLogs(
+        { operName: "alice", username: "bob" },
+        adminUser,
+      );
 
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.where.username).toEqual({
@@ -86,7 +144,7 @@ describe("SysLogService", () => {
     it("应支持按状态筛选", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
-      await service.getOperationLogs({ status: 1 });
+      await service.getOperationLogs({ status: 1 }, adminUser);
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.where.status).toBe(1);
     });
@@ -94,7 +152,7 @@ describe("SysLogService", () => {
     it("应支持按业务类型筛选", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
-      await service.getOperationLogs({ businessType: 2 });
+      await service.getOperationLogs({ businessType: 2 }, adminUser);
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.where.businessType).toBe(2);
     });
@@ -102,10 +160,10 @@ describe("SysLogService", () => {
     it("应支持自定义分页参数", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
-      const result = await service.getOperationLogs({
-        pageSize: 20,
-        pageNum: 3,
-      });
+      const result = await service.getOperationLogs(
+        { pageSize: 20, pageNum: 3 },
+        adminUser,
+      );
       expect(result.pageNum).toBe(3);
       expect(result.pageSize).toBe(20);
     });
@@ -114,7 +172,7 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
 
-      await service.getOperationLogs({});
+      await service.getOperationLogs({}, adminUser);
 
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.select).toEqual(OPERATION_LOG_SUMMARY_SELECT);
@@ -127,7 +185,7 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
 
-      await service.getOperationLogs({});
+      await service.getOperationLogs({}, adminUser);
 
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.orderBy).toEqual([
@@ -135,14 +193,15 @@ describe("SysLogService", () => {
         { operationId: "desc" },
       ]);
     });
+
     it("应按白名单字段排序并追加稳定排序键", async () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
 
-      await service.getOperationLogs({
-        sortField: "username",
-        sortOrder: "asc",
-      });
+      await service.getOperationLogs(
+        { sortField: "username", sortOrder: "asc" },
+        adminUser,
+      );
 
       const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
       expect(callArgs.orderBy).toEqual([
@@ -153,7 +212,7 @@ describe("SysLogService", () => {
 
     it("白名单外排序字段应返回 400", async () => {
       await expect(
-        service.getOperationLogs({ sortField: "operationParam" }),
+        service.getOperationLogs({ sortField: "operationParam" }, adminUser),
       ).rejects.toThrow("不支持的排序字段：operationParam");
     });
   });
@@ -166,24 +225,25 @@ describe("SysLogService", () => {
         operationResult: '{"code":0}',
         errorStack: "boom",
       };
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue(detail);
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue(detail);
 
-      const result = await service.getOperationLog(BigInt(1));
+      const result = await service.getOperationLog(BigInt(1), adminUser);
 
       expect(result).toEqual(detail);
-      expect(mockPrisma.sysOperationLog.findUnique).toHaveBeenCalledWith({
+      expect(mockPrisma.sysOperationLog.findFirst).toHaveBeenCalledWith({
         where: { operationId: BigInt(1) },
       });
     });
 
-    it("详情应脱敏 errorStack 中的库表名与源码路径", async () => {      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+    it("详情应脱敏 errorStack 中的库表名与源码路径", async () => {
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(2),
         errorStack:
           "Invalid `prisma.sysUser.create()` invocation in /app/src/user.ts:12\n" +
           "Unique constraint failed on the fields: (`username`)",
       });
 
-      const result = await service.getOperationLog(BigInt(2));
+      const result = await service.getOperationLog(BigInt(2), adminUser);
 
       expect(result.errorStack).not.toContain("sysUser");
       expect(result.errorStack).not.toContain("/app/src");
@@ -192,7 +252,7 @@ describe("SysLogService", () => {
     });
 
     it("详情应再次脱敏历史请求参数中的密码", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(3),
         operationParam: JSON.stringify({
           username: "admin",
@@ -202,7 +262,7 @@ describe("SysLogService", () => {
         errorStack: null,
       });
 
-      const result = await service.getOperationLog(BigInt(3));
+      const result = await service.getOperationLog(BigInt(3), adminUser);
 
       expect(result.operationParam).toContain('"password":"***"');
       expect(result.operationParam).not.toContain("plain-text");
@@ -211,37 +271,37 @@ describe("SysLogService", () => {
     });
 
     it("详情应裁剪超长参数/结果", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(4),
         operationParam: "x".repeat(10_000),
         operationResult: null,
         errorStack: null,
       });
 
-      const result = await service.getOperationLog(BigInt(4));
+      const result = await service.getOperationLog(BigInt(4), adminUser);
 
       expect(result.operationParam).toHaveLength(4001);
       expect(result.operationParam?.endsWith("…")).toBe(true);
     });
 
     it("不存在时应抛出 NotFoundException", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue(null);
-      await expect(service.getOperationLog(BigInt(999))).rejects.toThrow(
-        NotFoundException,
-      );
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue(null);
+      await expect(
+        service.getOperationLog(BigInt(999), adminUser),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
   describe("deleteOperationLog", () => {
     it("删除前必须先把该行搬入归档表", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(1),
         operationTime: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000),
       });
 
-      await expect(service.deleteOperationLog(BigInt(1))).resolves.toEqual({
-        success: true,
-      });
+      await expect(
+        service.deleteOperationLog(BigInt(1), adminUser),
+      ).resolves.toEqual({ success: true });
       expect(mockRetention.archiveSingleLog).toHaveBeenCalledWith(
         "operation",
         BigInt(1),
@@ -250,52 +310,52 @@ describe("SysLogService", () => {
     });
 
     it("在线行已被并发删除时应按幂等成功返回", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(1),
         operationTime: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000),
       });
       mockRetention.archiveSingleLog.mockResolvedValue("missing");
 
-      await expect(service.deleteOperationLog(BigInt(1))).resolves.toEqual({
-        success: true,
-      });
+      await expect(
+        service.deleteOperationLog(BigInt(1), adminUser),
+      ).resolves.toEqual({ success: true });
     });
 
     it("归档冲突时应拒绝删除", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(1),
         operationTime: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000),
       });
       mockRetention.archiveSingleLog.mockResolvedValue("conflict");
 
-      await expect(service.deleteOperationLog(BigInt(1))).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.deleteOperationLog(BigInt(1), adminUser),
+      ).rejects.toThrow(ConflictException);
       expect(mockPrisma.sysOperationLog.delete).not.toHaveBeenCalled();
     });
 
     it("拒绝删除保留期内（默认 180 天内）的操作日志", async () => {
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(1),
         operationTime: new Date(),
       });
 
-      await expect(service.deleteOperationLog(BigInt(1))).rejects.toThrow(
-        "180 天",
-      );
+      await expect(
+        service.deleteOperationLog(BigInt(1), adminUser),
+      ).rejects.toThrow("180 天");
       expect(mockPrisma.sysOperationLog.delete).not.toHaveBeenCalled();
     });
 
     it("配置更长保留期时应按配置校验", async () => {
       vi.stubEnv("LOG_RETENTION_DAYS", "180");
-      mockPrisma.sysOperationLog.findUnique.mockResolvedValue({
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
         operationId: BigInt(1),
         operationTime: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
       });
 
-      await expect(service.deleteOperationLog(BigInt(1))).rejects.toThrow(
-        "180 天",
-      );
+      await expect(
+        service.deleteOperationLog(BigInt(1), adminUser),
+      ).rejects.toThrow("180 天");
       expect(mockPrisma.sysOperationLog.delete).not.toHaveBeenCalled();
       vi.unstubAllEnvs();
     });
@@ -305,7 +365,7 @@ describe("SysLogService", () => {
     it("应使用默认分页参数返回登录日志", async () => {
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
-      const result = await service.getLoginLogs({});
+      const result = await service.getLoginLogs({}, adminUser);
       expect(result.pageNum).toBe(1);
       expect(result.pageSize).toBe(10);
       expect(result.total).toBe(0);
@@ -314,7 +374,7 @@ describe("SysLogService", () => {
     it("应支持按用户名筛选登录日志", async () => {
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
-      await service.getLoginLogs({ username: "admin" });
+      await service.getLoginLogs({ username: "admin" }, adminUser);
       const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
       expect(callArgs.where.username).toEqual({
         contains: "admin",
@@ -326,7 +386,7 @@ describe("SysLogService", () => {
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
 
-      await service.getLoginLogs({});
+      await service.getLoginLogs({}, adminUser);
 
       const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
       expect(callArgs.orderBy).toEqual([
@@ -339,7 +399,10 @@ describe("SysLogService", () => {
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
 
-      await service.getLoginLogs({ sortField: "ipAddress", sortOrder: "desc" });
+      await service.getLoginLogs(
+        { sortField: "ipAddress", sortOrder: "desc" },
+        adminUser,
+      );
 
       const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
       expect(callArgs.orderBy).toEqual([
@@ -350,19 +413,19 @@ describe("SysLogService", () => {
 
     it("白名单外排序字段应返回 400", async () => {
       await expect(
-        service.getLoginLogs({ sortField: "userAgent" }),
+        service.getLoginLogs({ sortField: "userAgent" }, adminUser),
       ).rejects.toThrow("不支持的排序字段：userAgent");
     });
   });
 
   describe("deleteLoginLog", () => {
     it("删除前必须先把该行搬入归档表", async () => {
-      mockPrisma.sysLoginInfo.findUnique.mockResolvedValue({
+      mockPrisma.sysLoginInfo.findFirst.mockResolvedValue({
         infoId: BigInt(1),
         loginTime: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000),
       });
 
-      await service.deleteLoginLog(BigInt(1));
+      await service.deleteLoginLog(BigInt(1), adminUser);
 
       expect(mockRetention.archiveSingleLog).toHaveBeenCalledWith(
         "login",
@@ -373,24 +436,26 @@ describe("SysLogService", () => {
     });
 
     it("归档冲突时应拒绝删除", async () => {
-      mockPrisma.sysLoginInfo.findUnique.mockResolvedValue({
+      mockPrisma.sysLoginInfo.findFirst.mockResolvedValue({
         infoId: BigInt(1),
         loginTime: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000),
       });
       mockRetention.archiveSingleLog.mockResolvedValue("conflict");
 
-      await expect(service.deleteLoginLog(BigInt(1))).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.deleteLoginLog(BigInt(1), adminUser),
+      ).rejects.toThrow(ConflictException);
     });
 
     it("拒绝删除保留期内的登录日志", async () => {
-      mockPrisma.sysLoginInfo.findUnique.mockResolvedValue({
+      mockPrisma.sysLoginInfo.findFirst.mockResolvedValue({
         infoId: BigInt(1),
         loginTime: new Date(),
       });
 
-      await expect(service.deleteLoginLog(BigInt(1))).rejects.toThrow("180 天");
+      await expect(
+        service.deleteLoginLog(BigInt(1), adminUser),
+      ).rejects.toThrow("180 天");
       expect(mockRetention.archiveSingleLog).not.toHaveBeenCalled();
     });
   });
@@ -399,6 +464,7 @@ describe("SysLogService", () => {
     it("应先归档再清理指定日期前的操作日志", async () => {
       const result = await service.batchDeleteOperationLogs(
         "2026-01-01T00:00:00+08:00",
+        adminUser,
       );
       expect(result.count).toBe(5);
       expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
@@ -410,7 +476,7 @@ describe("SysLogService", () => {
 
     it("date-only 参数应拒绝，避免按 UTC 零点多删日志", async () => {
       await expect(
-        service.batchDeleteOperationLogs("2026-01-01"),
+        service.batchDeleteOperationLogs("2026-01-01", adminUser),
       ).rejects.toThrow("包含时区");
       expect(mockRetention.archiveBefore).not.toHaveBeenCalled();
     });
@@ -419,6 +485,7 @@ describe("SysLogService", () => {
       await expect(
         service.batchDeleteOperationLogs(
           new Date(Date.now() - 86400000).toISOString(),
+          adminUser,
         ),
       ).rejects.toThrow("日志保留期不足");
     });
@@ -426,7 +493,7 @@ describe("SysLogService", () => {
     it("未来日期应抛出 BadRequestException", async () => {
       const futureDate = new Date(Date.now() + 86400000).toISOString();
       await expect(
-        service.batchDeleteOperationLogs(futureDate),
+        service.batchDeleteOperationLogs(futureDate, adminUser),
       ).rejects.toThrow("不能是未来日期");
     });
   });
@@ -435,6 +502,7 @@ describe("SysLogService", () => {
     it("应先归档再清理指定日期前的登录日志", async () => {
       const result = await service.batchDeleteLoginLogs(
         "2026-01-01T00:00:00+08:00",
+        adminUser,
       );
       expect(result.count).toBe(3);
       expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
@@ -446,8 +514,173 @@ describe("SysLogService", () => {
 
     it("未来日期应抛出 BadRequestException", async () => {
       const futureDate = new Date(Date.now() + 86400000).toISOString();
-      await expect(service.batchDeleteLoginLogs(futureDate)).rejects.toThrow(
-        "不能是未来日期",
+      await expect(
+        service.batchDeleteLoginLogs(futureDate, adminUser),
+      ).rejects.toThrow("不能是未来日期");
+    });
+  });
+
+  describe("数据权限过滤", () => {
+    it("管理员不查询角色、不追加数据范围条件", async () => {
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.count.mockResolvedValue(0);
+
+      await service.getOperationLogs({}, adminUser);
+
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      expect(callArgs.where.deptId).toBeUndefined();
+      expect(callArgs.where.userId).toBeUndefined();
+      expect(mockPrisma.sysUserRole.findMany).not.toHaveBeenCalled();
+    });
+
+    it("scope=3（本部门）应只查本部门日志", async () => {
+      mockDataScope(3);
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.count.mockResolvedValue(0);
+
+      await service.getOperationLogs({}, scopedUser);
+
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      expect(callArgs.where.deptId).toEqual({ in: [BigInt(10)] });
+    });
+
+    it("scope=5（仅本人）应只查本人日志", async () => {
+      mockDataScope(5);
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.count.mockResolvedValue(0);
+
+      await service.getOperationLogs({}, scopedUser);
+
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      expect(callArgs.where.userId).toEqual(BigInt(42));
+    });
+
+    it("用户没有任何启用角色时应拒绝全部数据（fail-closed）", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
+      mockPrisma.sysOperationLog.count.mockResolvedValue(0);
+
+      await service.getOperationLogs({}, scopedUser);
+
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      expect(callArgs.where.deptId).toEqual({ in: [] });
+    });
+
+    it("详情查询应同时带上 ID 与数据范围条件", async () => {
+      mockDataScope(3);
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue({
+        operationId: BigInt(1),
+      });
+
+      await service.getOperationLog(BigInt(1), scopedUser);
+
+      expect(mockPrisma.sysOperationLog.findFirst).toHaveBeenCalledWith({
+        where: {
+          operationId: BigInt(1),
+          deptId: { in: [BigInt(10)] },
+        },
+      });
+    });
+
+    it("范围外的日志详情应按不存在返回 404", async () => {
+      mockDataScope(3);
+      mockPrisma.sysOperationLog.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.getOperationLog(BigInt(1), scopedUser),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it("登录日志应按范围内用户名过滤", async () => {
+      mockDataScope(3);
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { username: "alice" },
+        { username: "bob" },
+      ]);
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
+
+      await service.getLoginLogs({}, scopedUser);
+
+      expect(mockPrisma.sysUser.findMany).toHaveBeenCalledWith({
+        where: { deptId: { in: [BigInt(10)] } },
+        select: { username: true },
+      });
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      expect(callArgs.where.username).toEqual({
+        in: ["alice", "bob"],
+      });
+    });
+
+    it("scope=5 时登录日志只看本人用户名", async () => {
+      mockDataScope(5);
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
+
+      await service.getLoginLogs({}, scopedUser);
+
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      expect(callArgs.where.username).toEqual({ in: ["alice"] });
+    });
+
+    it("用户名筛选与数据范围冲突时应 AND 合并而不是覆盖", async () => {
+      mockDataScope(3);
+      mockPrisma.sysUser.findMany.mockResolvedValue([{ username: "alice" }]);
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
+
+      await service.getLoginLogs({ username: "ali" }, scopedUser);
+
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      expect(callArgs.where.AND).toEqual([
+        { username: { contains: "ali", mode: "insensitive" } },
+        { username: { in: ["alice"] } },
+      ]);
+    });
+
+    it("批量清理操作日志应把数据范围传给归档", async () => {
+      mockDataScope(3);
+
+      await service.batchDeleteOperationLogs(
+        "2026-01-01T00:00:00+08:00",
+        scopedUser,
+      );
+
+      expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.objectContaining({
+          domains: ["operation"],
+          scope: { operation: { deptIds: [BigInt(10)] } },
+        }),
+      );
+    });
+
+    it("没有可见部门时批量清理应直接返回 0，不触碰归档", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      const result = await service.batchDeleteOperationLogs(
+        "2026-01-01T00:00:00+08:00",
+        scopedUser,
+      );
+
+      expect(result.count).toBe(0);
+      expect(mockRetention.archiveBefore).not.toHaveBeenCalled();
+    });
+
+    it("批量清理登录日志应按可见用户名限定归档", async () => {
+      mockDataScope(5);
+
+      await service.batchDeleteLoginLogs(
+        "2026-01-01T00:00:00+08:00",
+        scopedUser,
+      );
+
+      expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.objectContaining({
+          domains: ["login"],
+          scope: { loginUsernames: ["alice"] },
+        }),
       );
     });
   });

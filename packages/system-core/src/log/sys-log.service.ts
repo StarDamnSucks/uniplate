@@ -15,6 +15,7 @@ import {
   Injectable,
   Logger,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { paginatedTimeQuery } from "@uniplate/server-core";
 import { buildOrderBy } from "@uniplate/server-core";
@@ -22,10 +23,18 @@ import { validateDateParam } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
 import { sanitizeErrorText } from "@uniplate/server-core";
 import { maskSensitiveFields } from "@uniplate/server-core";
+import { CacheHelper } from "@uniplate/server-core";
+import type { CurrentUser } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
+import {
+  mergeScopeFilter,
+  resolveAndApplyDataScope,
+  resolveDataScopeFilter,
+} from "../rbac/data-scope-resolver";
 import { ListOperationLogDto } from "./dto/list-operation-log.dto";
 import {
   DEFAULT_LOG_RETENTION_DAYS,
+  type LogArchiveScope,
   LogRetentionService,
 } from "./log-retention.service";
 import { ListLoginLogDto } from "./dto/list-login-log.dto";
@@ -121,15 +130,99 @@ export class SysLogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly retention: LogRetentionService,
+    private readonly cacheHelper: CacheHelper,
   ) {}
+
+  /**
+   * 应用操作日志的数据范围过滤
+   *
+   * 操作日志带 userId / deptId 字段，直接复用用户模块的数据范围规则：
+   * scope 2/3/4 按部门过滤，scope 5 按本人过滤。
+   */
+  private async applyOperationLogDataScope(
+    where: Prisma.SysOperationLogWhereInput,
+    currentUser: CurrentUser,
+  ): Promise<void> {
+    await resolveAndApplyDataScope(
+      where,
+      currentUser,
+      this.cacheHelper,
+      this.prisma,
+    );
+  }
+
+  /**
+   * 登录日志的可见用户名
+   *
+   * sys_login_info 只保存登录用户名，没有 user_id / dept_id，因此把数据
+   * 范围折算成「可见用户名集合」再过滤。返回 undefined 表示不限制
+   * （管理员或全部数据权限）。
+   */
+  private async resolveVisibleLoginUsernames(
+    currentUser: CurrentUser,
+  ): Promise<string[] | undefined> {
+    if (currentUser.isAdmin) return undefined;
+
+    const filter = await resolveDataScopeFilter(
+      currentUser,
+      this.cacheHelper,
+      this.prisma,
+    );
+    // scope=5（仅本人）：登录日志没有 userId，只能按本人用户名过滤
+    if (filter.userId !== undefined) return [currentUser.username];
+    if (filter.deptId !== undefined) {
+      if (filter.deptId.in.length === 0) return [];
+      const users = await this.prisma.sysUser.findMany({
+        where: { deptId: filter.deptId },
+        select: { username: true },
+      });
+      return users.map((user) => user.username);
+    }
+    return undefined;
+  }
+
+  /** 应用登录日志的数据范围过滤（按关联用户名） */
+  private async applyLoginLogDataScope(
+    where: Prisma.SysLoginInfoWhereInput,
+    currentUser: CurrentUser,
+  ): Promise<void> {
+    const usernames = await this.resolveVisibleLoginUsernames(currentUser);
+    if (usernames !== undefined) {
+      mergeScopeFilter(where, { username: { in: usernames } });
+    }
+  }
+
+  /** 操作日志批量清理的数据范围；undefined 表示不限制 */
+  private async resolveOperationArchiveScope(
+    currentUser: CurrentUser,
+  ): Promise<NonNullable<LogArchiveScope["operation"]> | undefined> {
+    if (currentUser.isAdmin) return undefined;
+    const filter = await resolveDataScopeFilter(
+      currentUser,
+      this.cacheHelper,
+      this.prisma,
+    );
+    if (filter.userId !== undefined) return { userId: filter.userId };
+    if (filter.deptId !== undefined) return { deptIds: filter.deptId.in };
+    return undefined;
+  }
 
   /**
    * 查询操作日志列表
    *
    * @param query - 查询参数（username, status, businessType, pageNum, pageSize, startTime, endTime）
+   * @param currentUser - 当前登录用户（用于数据权限过滤）
    * @returns 分页的操作日志列表
    */
-  async getOperationLogs(query: ListOperationLogDto) {
+  async getOperationLogs(
+    query: ListOperationLogDto,
+    currentUser: CurrentUser,
+  ) {
+    const where: Prisma.SysOperationLogWhereInput = {
+      ...buildOperationLogFilters(query),
+    };
+    await this.applyOperationLogDataScope(where, currentUser);
+
     return paginatedTimeQuery(
       (args) =>
         this.prisma.sysOperationLog.findMany({
@@ -137,7 +230,7 @@ export class SysLogService {
           select: OPERATION_LOG_SUMMARY_SELECT,
         }),
       (args) => this.prisma.sysOperationLog.count(args),
-      { ...buildOperationLogFilters(query) },
+      where,
       query,
       "operationTime",
       buildOrderBy(
@@ -155,12 +248,16 @@ export class SysLogService {
    * 详情接口才返回请求参数、响应结果和错误堆栈。
    *
    * @param id - 日志 ID
+   * @param currentUser - 当前登录用户（范围外按不存在处理，避免泄露 ID 是否存在）
    * @returns 完整操作日志
    */
-  async getOperationLog(id: bigint) {
+  async getOperationLog(id: bigint, currentUser: CurrentUser) {
+    const where: Prisma.SysOperationLogWhereInput = { operationId: id };
+    await this.applyOperationLogDataScope(where, currentUser);
+
     const log = await findOrThrow(
-      (args) => this.prisma.sysOperationLog.findUnique(args),
-      { operationId: id },
+      (args) => this.prisma.sysOperationLog.findFirst(args),
+      where,
       "操作日志",
     );
 
@@ -178,13 +275,19 @@ export class SysLogService {
    * 查询登录日志列表
    *
    * @param query - 查询参数（username, status, pageNum, pageSize, startTime, endTime）
+   * @param currentUser - 当前登录用户（用于数据权限过滤）
    * @returns 分页的登录日志列表
    */
-  async getLoginLogs(query: ListLoginLogDto) {
+  async getLoginLogs(query: ListLoginLogDto, currentUser: CurrentUser) {
+    const where: Prisma.SysLoginInfoWhereInput = {
+      ...buildLoginLogFilters(query),
+    };
+    await this.applyLoginLogDataScope(where, currentUser);
+
     return paginatedTimeQuery(
       (args) => this.prisma.sysLoginInfo.findMany(args),
       (args) => this.prisma.sysLoginInfo.count(args),
-      { ...buildLoginLogFilters(query) },
+      where,
       query,
       "loginTime",
       buildOrderBy(
@@ -197,10 +300,13 @@ export class SysLogService {
   }
 
   /** 删除操作日志（先归档再物理删除；仅允许超过保留期的记录） */
-  async deleteOperationLog(id: bigint) {
+  async deleteOperationLog(id: bigint, currentUser: CurrentUser) {
+    const where: Prisma.SysOperationLogWhereInput = { operationId: id };
+    await this.applyOperationLogDataScope(where, currentUser);
+
     const log = await findOrThrow(
-      (args) => this.prisma.sysOperationLog.findUnique(args),
-      { operationId: id },
+      (args) => this.prisma.sysOperationLog.findFirst(args),
+      where,
       "操作日志",
     );
     assertOutsideRetention(log.operationTime, "操作日志");
@@ -220,11 +326,24 @@ export class SysLogService {
    * @param beforeDate - 清理此日期之前的日志
    * @returns 受影响的记录数
    */
-  async batchDeleteOperationLogs(beforeDate: string) {
+  async batchDeleteOperationLogs(
+    beforeDate: string,
+    currentUser: CurrentUser,
+  ) {
     const date = validateDateParam(beforeDate, {
       fieldName: "beforeDate",
       minRetentionDays: 7,
     });
+
+    const scope = await this.resolveOperationArchiveScope(currentUser);
+    // 没有可见部门/用户时直接返回，避免空范围被误当成「不限制」
+    if (
+      scope &&
+      scope.userId === undefined &&
+      (scope.deptIds?.length ?? 0) === 0
+    ) {
+      return { count: 0 };
+    }
 
     // 与定时归档共用同一条路径：先搬入归档表，再删除在线行。
     // 直接 deleteMany 会绕过 LOG_RETENTION_DAYS，使 7~180 天的审计日志
@@ -232,6 +351,7 @@ export class SysLogService {
     const result = await this.retention.archiveBefore(date, {
       throwOnBusy: true,
       domains: ["operation"],
+      scope: scope ? { operation: scope } : undefined,
     });
     // 主键相同但内容不同的行不会被删除（内容未归档）。返回体保持
     // `{ count }` 以不改动 OpenAPI 契约，但必须留下可告警的明确日志，
@@ -245,10 +365,13 @@ export class SysLogService {
   }
 
   /** 删除登录日志（先归档再物理删除；仅允许超过保留期的记录） */
-  async deleteLoginLog(id: bigint) {
+  async deleteLoginLog(id: bigint, currentUser: CurrentUser) {
+    const where: Prisma.SysLoginInfoWhereInput = { infoId: id };
+    await this.applyLoginLogDataScope(where, currentUser);
+
     const log = await findOrThrow(
-      (args) => this.prisma.sysLoginInfo.findUnique(args),
-      { infoId: id },
+      (args) => this.prisma.sysLoginInfo.findFirst(args),
+      where,
       "登录日志",
     );
     assertOutsideRetention(log.loginTime, "登录日志");
@@ -265,16 +388,22 @@ export class SysLogService {
    * @param beforeDate - 清理此日期之前的日志
    * @returns 受影响的记录数
    */
-  async batchDeleteLoginLogs(beforeDate: string) {
+  async batchDeleteLoginLogs(beforeDate: string, currentUser: CurrentUser) {
     const date = validateDateParam(beforeDate, {
       fieldName: "beforeDate",
       minRetentionDays: 7,
     });
 
+    const usernames = await this.resolveVisibleLoginUsernames(currentUser);
+    if (usernames !== undefined && usernames.length === 0) {
+      return { count: 0 };
+    }
+
     // 同操作日志：先归档再删除，避免绕过保留策略
     const result = await this.retention.archiveBefore(date, {
       throwOnBusy: true,
       domains: ["login"],
+      scope: usernames !== undefined ? { loginUsernames: usernames } : undefined,
     });
     if (result.conflicted) {
       this.logger.error(
