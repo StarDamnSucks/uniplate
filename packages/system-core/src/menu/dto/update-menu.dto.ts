@@ -8,7 +8,6 @@ import {
   IsString,
   IsOptional,
   IsNotEmpty,
-  IsNumber,
   IsInt,
   IsIn,
   MaxLength,
@@ -39,7 +38,7 @@ export class UpdateMenuDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(MENU_TYPE_VALUES, {
     message: "菜单类型必须为 0(目录)、1(菜单) 或 2(按钮)",
   })
@@ -125,7 +124,7 @@ export class UpdateMenuDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
 

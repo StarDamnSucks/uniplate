@@ -8,7 +8,6 @@ import {
   IsString,
   IsOptional,
   IsNotEmpty,
-  IsNumber,
   IsIn,
   IsInt,
   MaxLength,
@@ -69,7 +68,7 @@ export class UpdateRoleDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 

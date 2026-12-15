@@ -9,7 +9,7 @@ import {
   IsOptional,
   IsNotEmpty,
   IsEmail,
-  IsNumber,
+  IsInt,
   IsArray,
   ArrayMaxSize,
   IsIn,
@@ -56,7 +56,7 @@ export class UpdateUserDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;
 

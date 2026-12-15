@@ -8,7 +8,6 @@ import {
   IsString,
   IsOptional,
   IsNotEmpty,
-  IsNumber,
   IsInt,
   Max,
   IsEmail,
@@ -78,7 +77,7 @@ export class CreateDeptDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
 }
