@@ -17,43 +17,43 @@
  * ```
  */
 
-import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
-import { buildDataScopeFilter, mergeRoleScopes } from "./data-scope";
+import {
+  buildDataScopeFilter,
+  mergeRoleScopes,
+  type DataScopeFilter,
+} from "./data-scope";
 import { ACTIVE_ROLE_FILTER, NOT_DELETED_DEPT_FILTER } from "./relation-filters";
 import { normalizeAncestors } from "../dept/dept-utils";
 import { CurrentUser } from "@uniplate/server-core";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
 
 /**
- * 根据当前用户角色的数据权限范围，解析并注入 Prisma where 过滤条件
+ * 可注入数据范围过滤条件的 where 对象
  *
- * 流程：
- * 1. 从缓存/数据库查询用户角色中最小 dataScope（数字越小权限越大）
- * 2. scope=2 时查询角色关联的自定义部门 ID
- * 3. scope=4 时查询全部部门树，通过 ancestors 匹配子部门
- * 4. 调用 buildDataScopeFilter 构建过滤条件并注入 where
- *
- * @param where - Prisma where 条件对象（会被原地修改）
- * @param currentUser - 当前登录用户（使用 id 实时查询角色，deptId 用于部门范围过滤）
- * @param cacheHelper - 缓存工具（用于 Cache-Aside 模式）
- * @param prisma - Prisma 数据库服务
+ * 不绑定具体 Prisma 模型：用户与操作日志都带 deptId / userId 字段，
+ * 用通用记录类型让同一套过滤规则可复用于不同模型。
  */
+export type DataScopeWhereInput = Record<string, unknown>;
+
 /**
  * 合并数据权限过滤条件
  *
  * 不能直接用 Object.assign 覆盖调用方已有的目标条件（如按 ID 查询时的
  * `userId`、列表筛选的 `deptId`），否则 scope=5 会把目标 ID 覆盖成当前
  * 用户，导致越权校验失效。仅在键冲突时改用 AND 同时保留两者。
+ *
+ * 导出给无法直接复用 {@link resolveAndApplyDataScope} 的调用方使用
+ * （如登录日志只有 username，需要自行折算过滤条件后再合并）。
  */
-function mergeScopeFilter(
-  where: Prisma.SysUserWhereInput,
+export function mergeScopeFilter(
+  where: DataScopeWhereInput,
   filter: object,
 ): void {
   const filterRecord = filter as Record<string, unknown>;
   const hasConflict = Object.keys(filterRecord).some(
-    (key) => (where as Record<string, unknown>)[key] !== undefined,
+    (key) => where[key] !== undefined,
   );
   if (!hasConflict) {
     Object.assign(where, filterRecord);
@@ -62,7 +62,7 @@ function mergeScopeFilter(
 
   const existing = { ...where };
   for (const key of Object.keys(where)) {
-    delete (where as Record<string, unknown>)[key];
+    delete where[key];
   }
   Object.assign(where, { AND: [existing, filterRecord] });
 }
@@ -115,20 +115,30 @@ async function loadAllDepts(
   }));
 }
 
-export async function resolveAndApplyDataScope(
-  where: Prisma.SysUserWhereInput,
+/**
+ * 解析当前用户的数据范围过滤条件
+ *
+ * 返回空对象表示不限制（管理员或 scope=1）；用户没有启用角色时按
+ * fail-closed 返回空集合过滤。供无法直接使用 deptId/userId 的调用方
+ * （如登录日志只有 username）自行折算过滤条件。
+ *
+ * @param currentUser - 当前登录用户
+ * @param cacheHelper - 缓存工具
+ * @param prisma - Prisma 数据库服务
+ * @returns 数据范围过滤条件（deptId / userId）
+ */
+export async function resolveDataScopeFilter(
   currentUser: CurrentUser,
   cacheHelper: CacheHelper,
   prisma: PrismaService,
-): Promise<void> {
+): Promise<DataScopeFilter> {
   // 管理员不受数据权限限制
-  if (currentUser.isAdmin) return;
+  if (currentUser.isAdmin) return {};
 
   const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
 
   if (!scopeInfo?.dataScope) {
-    mergeScopeFilter(where, { userId: { in: [] as bigint[] } });
-    return;
+    return { deptId: { in: [] } };
   }
 
   // scope=4 时查询部门树（用于匹配本部门及以下）
@@ -137,15 +147,31 @@ export async function resolveAndApplyDataScope(
       ? await loadAllDepts(cacheHelper, prisma)
       : undefined;
 
-  // 将过滤条件注入到 where 对象中（deptIds 需先还原为 BigInt）
+  return buildDataScopeFilter(
+    currentUser,
+    scopeInfo.dataScope,
+    scopeInfo.deptIds.map((id) => BigInt(id)),
+    allDepts,
+  );
+}
+
+/**
+ * 根据当前用户角色的数据权限范围，解析并注入 where 过滤条件
+ *
+ * @param where - Prisma where 条件对象（会被原地修改）
+ * @param currentUser - 当前登录用户（使用 id 实时查询角色，deptId 用于部门范围过滤）
+ * @param cacheHelper - 缓存工具（用于 Cache-Aside 模式）
+ * @param prisma - Prisma 数据库服务
+ */
+export async function resolveAndApplyDataScope(
+  where: DataScopeWhereInput,
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<void> {
   mergeScopeFilter(
     where,
-    buildDataScopeFilter(
-      currentUser,
-      scopeInfo.dataScope,
-      scopeInfo.deptIds.map((id) => BigInt(id)),
-      allDepts,
-    ),
+    await resolveDataScopeFilter(currentUser, cacheHelper, prisma),
   );
 }
 
