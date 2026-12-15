@@ -3,6 +3,7 @@ import path from "path";
 import coverageThresholds from "../../coverage-thresholds.json";
 
 export default defineConfig({
+  oxc: { decorator: { legacy: true, emitDecoratorMetadata: true } },
   test: {
     globals: true,
     environment: "node",

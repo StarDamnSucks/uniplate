@@ -28,6 +28,7 @@ import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
 import { AuthTokenRotationService } from "./auth-token-rotation.service";
 import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
+import { constantTimeEqual } from "./constant-time-equal";
 import { UserRoleService } from "../user/user-role.service";
 import { PrivacyConsentService } from "./privacy-consent.service";
 import { parseUserAgent } from "./user-agent";
@@ -229,7 +230,8 @@ export class AuthService {
 
     // ---- 输入校验 ----
     if (!refreshToken) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "缺少刷新令牌" });
-    if (!csrfToken || csrfToken !== csrfHeader)
+    // 常量时间比较：普通 !== 会按字节提前返回，可被用来逐位试探 Token。
+    if (!csrfToken || !constantTimeEqual(csrfToken, csrfHeader))
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_CSRF_INVALID, message: "CSRF 校验失败" });
 
     // ---- 解密 Payload，获取用户标识 ----

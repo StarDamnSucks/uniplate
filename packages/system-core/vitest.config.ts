@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 import coverageThresholds from "../../coverage-thresholds.json";
 
 export default defineConfig({
+  // Vite 8.1+ 默认用 Oxc 转换，默认 target 会保留 legacy 装饰器语法，
+  // 而 Node 运行时无法解析装饰器；这里显式开启 legacy 装饰器与元数据发射。
+  oxc: { decorator: { legacy: true, emitDecoratorMetadata: true } },
   test: {
     globals: true,
     environment: "node",
