@@ -3,9 +3,8 @@
  */
 import { z } from "zod";
 
+import { isValidEmail } from "@/lib/email";
 import { validatePassword } from "@/lib/password-policy";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** 用户表单校验规则（编辑时密码可留空） */
 export function createUserSchema(isEdit: boolean) {
@@ -32,7 +31,7 @@ export function createUserSchema(isEdit: boolean) {
       .string()
       .max(128, "邮箱不能超过128个字符")
       .refine(
-        (value) => !value.trim() || EMAIL_REGEX.test(value.trim()),
+        (value) => !value.trim() || isValidEmail(value),
         "邮箱格式不正确",
       ),
     // 与后端 DTO 对齐：仅限制 18 个字符，不强制手机号格式，

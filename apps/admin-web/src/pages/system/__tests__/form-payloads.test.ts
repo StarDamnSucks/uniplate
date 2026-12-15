@@ -8,6 +8,7 @@ import {
 } from "../depts/_components/dept-form-payload";
 import {
   buildMenuPayload,
+  createMenuFormSchema,
   menuFormSchema,
 } from "../menus/_components/menu-form-payload";
 import {
@@ -162,6 +163,62 @@ describe("表单校验", () => {
         status: "1",
       }).success,
     ).toBe(false);
+  });
+
+  it("部门邮箱域名连续点应失败（与后端 @IsEmail 对齐）", () => {
+    expect(
+      deptFormSchema.safeParse({
+        deptName: "研发",
+        parentId: "0",
+        orderNum: "1",
+        leader: "",
+        phone: "",
+        email: "a@b..c",
+        status: "1",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("已有元信息较长时，新增图标导致整体超过 1024 应失败并定位到图标", () => {
+    const schema = createMenuFormSchema(
+      JSON.stringify({ hidden: true, blob: "x".repeat(950) }),
+    );
+    const result = schema.safeParse({
+      menuName: "菜单",
+      menuType: "1",
+      parentId: "0",
+      routerName: "",
+      path: "",
+      permission: "",
+      icon: "i".repeat(64),
+      orderNum: "1",
+      status: "1",
+      remark: "",
+    });
+
+    expect(result.success).toBe(false);
+    expect(
+      result.success
+        ? []
+        : result.error.issues.map((issue) => issue.path.join(".")),
+    ).toContain("icon");
+  });
+
+  it("元信息整体未超限时应通过", () => {
+    expect(
+      createMenuFormSchema(JSON.stringify({ hidden: true })).safeParse({
+        menuName: "菜单",
+        menuType: "1",
+        parentId: "0",
+        routerName: "",
+        path: "",
+        permission: "",
+        icon: "user",
+        orderNum: "1",
+        status: "1",
+        remark: "",
+      }).success,
+    ).toBe(true);
   });
 
   it("菜单权限标识超过 128 字符应失败", () => {

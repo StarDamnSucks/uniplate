@@ -2,9 +2,8 @@
  * @file 部门表单 schema 与提交数据构建
  */
 import { z } from "zod";
+import { isValidEmail } from "@/lib/email";
 import { parseStatus } from "@/lib/enum-values";
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const deptFormSchema = z.object({
   deptName: z
@@ -27,10 +26,7 @@ export const deptFormSchema = z.object({
   email: z
     .string()
     .max(128, "邮箱不能超过128个字符")
-    .refine(
-      (value) => !value.trim() || EMAIL_REGEX.test(value.trim()),
-      "邮箱格式不正确",
-    ),
+    .refine((value) => !value.trim() || isValidEmail(value), "邮箱格式不正确"),
   status: z.string(),
 });
 
