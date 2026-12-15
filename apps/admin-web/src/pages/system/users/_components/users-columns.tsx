@@ -2,9 +2,11 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { LoaderCircle, Power, PowerOff } from "lucide-react";
 
 import { PermissionGate } from "@/components/permission-gate";
+import { SensitiveValue } from "@/components/sensitive-value";
 import { createDropdownActionsColumn } from "@/components/crud/actions-column";
 import { StatusBadge } from "@/components/crud/status-badge";
 import { STATUS } from "@uniplate/contracts";
+import { PERMISSIONS } from "@/config/permissions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -93,7 +95,15 @@ export function createUsersColumns(
       size: 180,
       header: "邮箱",
       cell: ({ row }) => (
-        <div className="font-mono text-sm">{row.original.email || "-"}</div>
+        <SensitiveValue
+          value={row.original.email}
+          kind="email"
+          scene="user-list"
+          field="email"
+          targetId={row.original.id}
+          permission={PERMISSIONS.systemUserList}
+          className="font-mono text-sm"
+        />
       ),
     },
     {
@@ -101,9 +111,15 @@ export function createUsersColumns(
       size: 120,
       header: "手机号",
       cell: ({ row }) => (
-        <div className="text-sm text-foreground">
-          {row.original.phoneNumber || "-"}
-        </div>
+        <SensitiveValue
+          value={row.original.phoneNumber}
+          kind="phone"
+          scene="user-list"
+          field="phoneNumber"
+          targetId={row.original.id}
+          permission={PERMISSIONS.systemUserList}
+          className="text-sm text-foreground"
+        />
       ),
     },
     {

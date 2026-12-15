@@ -48,7 +48,9 @@ describe("LoginLogTable Component", () => {
   it("应渲染登录日志列表", () => {
     renderWithProviders(<LoginLogTable {...defaultProps} />);
     expect(screen.getByText("admin")).toBeInTheDocument();
-    expect(screen.getByText("192.168.1.1")).toBeInTheDocument();
+    // IP 默认掩码展示，不直接暴露明文
+    expect(screen.getByText("192.168.*.*")).toBeInTheDocument();
+    expect(screen.queryByText("192.168.1.1")).not.toBeInTheDocument();
     for (const header of [
       "用户名",
       "IP 地址",
