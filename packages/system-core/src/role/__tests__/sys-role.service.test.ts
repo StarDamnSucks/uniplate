@@ -469,6 +469,20 @@ describe("SysRoleService", () => {
       expect(callArgs.data.status).toBe(0);
     });
 
+    it("应持久化 remark 备注字段", async () => {
+      mockPrisma.sysRole.create.mockResolvedValue({ roleId: 3 });
+      await service.create(
+        {
+          roleName: "HasRemark",
+          roleKey: "has_remark",
+          remark: "测试备注",
+        },
+        adminUser,
+      );
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      expect(callArgs.data.remark).toBe("测试备注");
+    });
+
     it("可选字段应使用默认值", async () => {
       mockPrisma.sysRole.create.mockResolvedValue({ roleId: 1 });
       await service.create({ roleName: "Test", roleKey: "test" }, adminUser);
