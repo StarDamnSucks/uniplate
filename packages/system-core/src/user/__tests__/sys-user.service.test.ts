@@ -10,6 +10,7 @@
 
 import type { CurrentUser } from "@uniplate/server-core";
 import { SysUserService } from "../sys-user.service";
+import { UserAccessService } from "../user-access.service";
 
 /** 超管操作者 */
 const adminUser: CurrentUser = {
@@ -127,6 +128,7 @@ describe("SysUserService", () => {
       mockCacheHelper as any,
       mockCacheHelper as any,
       mockUserRoleService as any,
+      new UserAccessService(mockPrisma as any, mockCacheHelper as any),
     );
     vi.clearAllMocks();
     // 默认 $transaction 执行回调
