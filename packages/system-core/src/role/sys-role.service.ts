@@ -123,13 +123,20 @@ export class SysRoleService {
     }
   }
 
-  /** 非超管不能修改系统内置角色的授权，避免绕过超管维护 */
+  /**
+   * 非超管不能修改系统内置角色的授权，避免绕过超管维护
+   *
+   * @param role - 目标角色（至少包含 isSystem）
+   * @param currentUser - 当前登录用户
+   * @param message - 被拒绝时的错误信息（读/写场景措辞不同）
+   */
   private assertCanModifySystemRole(
     role: { isSystem: boolean },
     currentUser: CurrentUser,
+    message = "无权修改系统内置角色",
   ) {
     if (role.isSystem && !currentUser.isAdmin) {
-      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "无权修改系统内置角色" });
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message });
     }
   }
 
@@ -426,21 +433,50 @@ export class SysRoleService {
   /**
    * 获取角色关联的菜单ID列表
    *
+   * 授权详情等同 RBAC 配置地图，读取边界与写入一致：必须同时通过
+   * 系统内置角色与成员层级校验，避免持有 role:grant 的普通账号
+   * 枚举更高权角色的授权。
+   *
    * @param roleId - 角色ID
+   * @param currentUser - 当前登录用户
    * @returns 菜单ID数组
    */
-  async getRoleMenus(roleId: bigint) {
-    await findOrThrow(
+  async getRoleMenus(roleId: bigint, currentUser: CurrentUser) {
+    const role = await findOrThrow(
       (args) => this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
+    await this.assertCanReadRoleGrants(role, roleId, currentUser);
 
     const roleMenus = await this.prisma.sysRoleMenu.findMany({
       where: { roleId },
       select: { menuId: true },
     });
     return roleMenus.map((rm: { menuId: bigint }) => String(rm.menuId));
+  }
+
+  /**
+   * 读取角色授权详情（菜单/部门）的归属校验
+   *
+   * 与 assignMenus/assignDepts 的写校验保持一致：非超管不能查看
+   * 系统内置角色，也不能查看成员拥有更高权限的角色。
+   *
+   * @param role - 目标角色（至少包含 isSystem）
+   * @param roleId - 角色ID
+   * @param currentUser - 当前登录用户
+   */
+  private async assertCanReadRoleGrants(
+    role: { isSystem: boolean },
+    roleId: bigint,
+    currentUser: CurrentUser,
+  ): Promise<void> {
+    this.assertCanModifySystemRole(
+      role,
+      currentUser,
+      "无权查看系统内置角色授权",
+    );
+    await this.assertCanManageRoleMembers(roleId, currentUser);
   }
 
   /**
@@ -458,10 +494,12 @@ export class SysRoleService {
    *
    * @param deptIds - 待校验的部门 ID 数组
    * @param currentUser - 当前登录用户
+   * @param message - 越界时抛出的错误信息（读/写场景措辞不同）
    */
   private async assertDeptIdsInDataScope(
     deptIds: string[],
     currentUser: CurrentUser,
+    message = "不能分配超出自身数据权限范围的部门",
   ): Promise<void> {
     if (currentUser.isAdmin || deptIds.length === 0) return;
     for (const deptId of this.normalizeDeptIds(deptIds)) {
@@ -472,7 +510,7 @@ export class SysRoleService {
         this.prisma,
       );
       if (!allowed) {
-        throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配超出自身数据权限范围的部门" });
+        throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message });
       }
     }
   }
@@ -589,22 +627,37 @@ export class SysRoleService {
   /**
    * 获取角色自定义数据权限的部门 ID 列表
    *
+   * 返回的部门就是角色的数据权限边界，除归属校验外还要保证
+   * 非超管只能看到自己数据范围内的部门，否则读取接口会成为
+   * 绕过数据隔离的枚举通道。
+   *
    * @param roleId - 角色ID
+   * @param currentUser - 当前登录用户
    * @returns 部门 ID 字符串数组
    */
-  async getRoleDepts(roleId: bigint): Promise<string[]> {
-    await findOrThrow(
+  async getRoleDepts(
+    roleId: bigint,
+    currentUser: CurrentUser,
+  ): Promise<string[]> {
+    const role = await findOrThrow(
       (args) => this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
+    await this.assertCanReadRoleGrants(role, roleId, currentUser);
 
     const rows = await this.prisma.sysRoleDept.findMany({
       // 过滤历史遗留的已删除部门关联，避免前端回显后被后端校验拒绝
       where: { roleId, dept: NOT_DELETED_DEPT_FILTER },
       select: { deptId: true },
     });
-    return rows.map((row: { deptId: bigint }) => String(row.deptId));
+    const deptIds = rows.map((row: { deptId: bigint }) => String(row.deptId));
+    await this.assertDeptIdsInDataScope(
+      deptIds,
+      currentUser,
+      "无权查看超出自身数据权限范围的部门授权",
+    );
+    return deptIds;
   }
 
   /**

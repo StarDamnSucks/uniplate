@@ -214,9 +214,46 @@ describe("SysRoleService", () => {
         { deptId: BigInt(3) },
       ]);
 
-      const result = await service.getRoleDepts(BigInt(1));
+      const result = await service.getRoleDepts(BigInt(1), adminUser);
 
       expect(result).toEqual(["2", "3"]);
+    });
+
+    it("非超管不能读取系统内置角色的部门授权", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        isSystem: true,
+      });
+
+      await expect(
+        service.getRoleDepts(BigInt(1), normalUser),
+      ).rejects.toThrow("无权查看系统内置角色授权");
+      expect(mockPrisma.sysRoleDept.findMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能读取超出自身数据范围的部门授权", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(4),
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(async (args: any) => {
+        const where = args?.where ?? {};
+        if (where.userId === BigInt(2)) return [{ roleId: BigInt(2) }];
+        if (where.roleId === BigInt(4)) return []; // 目标角色没有成员
+        return [];
+      });
+      mockPrisma.sysRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2) },
+      ]);
+      mockCacheHelper.getOrSetVersioned.mockImplementation(
+        async (_key: string, _version: string, factory: () => unknown) =>
+          factory(),
+      );
+
+      await expect(
+        service.getRoleDepts(BigInt(4), normalUser),
+      ).rejects.toThrow("无权查看超出自身数据权限范围的部门授权");
     });
 
     it("assignDepts 应去重、校验并替换关联", async () => {
@@ -800,13 +837,13 @@ describe("SysRoleService", () => {
         { menuId: BigInt(10) },
         { menuId: BigInt(20) },
       ]);
-      const result = await service.getRoleMenus(BigInt(1));
+      const result = await service.getRoleMenus(BigInt(1), adminUser);
       expect(result).toEqual(["10", "20"]);
     });
 
     it("角色不存在时应抛出 NotFoundException", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue(null);
-      await expect(service.getRoleMenus(BigInt(999))).rejects.toThrow(
+      await expect(service.getRoleMenus(BigInt(999), adminUser)).rejects.toThrow(
         /角色.*不存在/,
       );
     });
@@ -814,8 +851,40 @@ describe("SysRoleService", () => {
     it("无菜单关联时应返回空数组", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
       mockPrisma.sysRoleMenu.findMany.mockResolvedValue([]);
-      const result = await service.getRoleMenus(BigInt(1));
+      const result = await service.getRoleMenus(BigInt(1), adminUser);
       expect(result).toEqual([]);
+    });
+
+    it("非超管不能读取系统内置角色的菜单授权", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        isSystem: true,
+      });
+
+      await expect(
+        service.getRoleMenus(BigInt(1), normalUser),
+      ).rejects.toThrow("无权查看系统内置角色授权");
+      expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管不能读取成员拥有更高权限的角色菜单授权", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(4),
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(async (args: any) => {
+        const where = args?.where ?? {};
+        if (where.userId === BigInt(2)) return [{ roleId: BigInt(2) }];
+        if (where.roleId === BigInt(4)) return [{ userId: BigInt(9) }];
+        if (where.userId?.in)
+          return [{ roleId: BigInt(2) }, { roleId: BigInt(5) }];
+        return [];
+      });
+
+      await expect(
+        service.getRoleMenus(BigInt(4), normalUser),
+      ).rejects.toThrow("无权操作拥有更高权限成员的角色");
+      expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
     });
   });
 
