@@ -12,7 +12,7 @@ import {
   setSessionEpochGetter,
   updateAccessToken,
 } from "@/lib/auth-bridge";
-import { getClientCookie } from "@/lib/cookie.client";
+import { getAuthCookie } from "@/lib/cookie.client";
 import {
   clearCachedCsrfToken,
   getCachedCsrfToken,
@@ -157,7 +157,8 @@ export async function refreshAccessToken(
 api.interceptors.request.use((config) => {
   // CSRF Token：以服务端实际比对的 Cookie 为准；内存缓存仅作 Cookie 不可读时的兜底。
   // 多标签页场景下 Cookie 会被其他标签页刷新轮换，优先读缓存会发送过期值导致 401。
-  const csrfToken = getClientCookie("csrf_token") || getCachedCsrfToken();
+  // 生产 HTTPS 下名为 __Host-csrf_token，这里两种写法都兼容
+  const csrfToken = getAuthCookie("csrf_token") || getCachedCsrfToken();
   if (csrfToken) {
     config.headers["X-CSRF-Token"] = csrfToken;
   }

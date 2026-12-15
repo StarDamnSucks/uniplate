@@ -2,6 +2,8 @@ import {
   setClientCookie,
   getClientCookie,
   deleteClientCookie,
+  getAuthCookie,
+  deleteAuthCookie,
 } from "../cookie.client";
 
 describe("cookie.client", () => {
@@ -30,5 +32,32 @@ describe("cookie.client", () => {
   it("编码特殊字符", () => {
     setClientCookie("special", "a=b&c=d");
     expect(getClientCookie("special")).toBe("a=b&c=d");
+  });
+
+  it("getAuthCookie 优先读取 __Host- 前缀", () => {
+    const getter = vi
+      .spyOn(document, "cookie", "get")
+      .mockReturnValue("csrf_token=legacy; __Host-csrf_token=host");
+
+    expect(getAuthCookie("csrf_token")).toBe("host");
+    getter.mockRestore();
+  });
+
+  it("getAuthCookie 兼容无前缀 Cookie", () => {
+    document.cookie = "csrf_token=legacy; path=/";
+
+    expect(getAuthCookie("csrf_token")).toBe("legacy");
+  });
+
+  it("deleteAuthCookie 同时删除两种名字", () => {
+    const setter = vi.spyOn(document, "cookie", "set");
+
+    deleteAuthCookie("csrf_token");
+
+    expect(setter.mock.calls.map(([value]) => value)).toEqual([
+      "__Host-csrf_token=; max-age=0; path=/; SameSite=Lax",
+      "csrf_token=; max-age=0; path=/; SameSite=Lax",
+    ]);
+    setter.mockRestore();
   });
 });

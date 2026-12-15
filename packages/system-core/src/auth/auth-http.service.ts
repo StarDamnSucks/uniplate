@@ -14,6 +14,7 @@ import { Injectable } from "@nestjs/common";
 import { Request } from "express";
 import { ExtractJwt } from "passport-jwt";
 import { getClientIp } from "@uniplate/server-core";
+import { getAuthCookieConfig } from "./set-auth-cookies";
 
 /** Refresh 令牌所需的 HTTP 参数 */
 export interface RefreshParams {
@@ -49,8 +50,10 @@ export class AuthHttpService {
    * @throws 如果缺少必要参数则由调用方处理
    */
   extractRefreshParams(req: Request): RefreshParams {
-    const refreshToken = req.cookies?.refresh_token ?? "";
-    const csrfToken = req.cookies?.csrf_token ?? "";
+    // Cookie 名随 Secure 变化（生产带 __Host- 前缀），读写必须用同一套规则
+    const names = getAuthCookieConfig(req);
+    const refreshToken = req.cookies?.[names.refreshToken] ?? "";
+    const csrfToken = req.cookies?.[names.csrfToken] ?? "";
     const csrfHeader = (req.headers["x-csrf-token"] as string) ?? "";
     return { refreshToken, csrfToken, csrfHeader };
   }
@@ -66,7 +69,8 @@ export class AuthHttpService {
     // 避免 `bearer <token>` 通过认证却未加入黑名单。
     const accessToken =
       ExtractJwt.fromAuthHeaderAsBearerToken()(req) ?? undefined;
-    const refreshToken = req.cookies?.refresh_token || undefined;
+    const { refreshToken: refreshCookie } = getAuthCookieConfig(req);
+    const refreshToken = req.cookies?.[refreshCookie] || undefined;
     return { accessToken, refreshToken };
   }
 
