@@ -16,28 +16,33 @@ import {
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
-import { MAX_PAGE_NUM, MAX_PAGE_SIZE } from '../utils/pagination';
+import {
+  DEFAULT_PAGE_NUM,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_NUM,
+  MAX_PAGE_SIZE,
+} from '../utils/pagination';
 import { Trim } from '../decorators/trim.decorator';
 
 /** 分页查询数据传输对象 */
 export class PaginationDto {
-  @ApiPropertyOptional({ description: '页码', default: 1 })
+  @ApiPropertyOptional({ description: '页码', default: DEFAULT_PAGE_NUM })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  // 与 getPaginationArgs 的钳制上限共用同一常量：越界直接 400，
+  // 与 getPaginationArgs 的上限共用同一常量：越界直接 400，
   // 而不是让服务端静默返回被钳制后的页码。
   @Max(MAX_PAGE_NUM, { message: '页码超出允许范围' })
-  pageNum?: number = 1;
+  pageNum?: number = DEFAULT_PAGE_NUM;
 
-  @ApiPropertyOptional({ description: '每页条数', default: 10 })
+  @ApiPropertyOptional({ description: '每页条数', default: DEFAULT_PAGE_SIZE })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(MAX_PAGE_SIZE)
-  pageSize?: number = 10;
+  pageSize?: number = DEFAULT_PAGE_SIZE;
 
   // 排序字段的取值白名单由各列表接口在服务层声明：DTO 只校验形状，
   // 白名单外字段由 buildOrderBy 返回 400。

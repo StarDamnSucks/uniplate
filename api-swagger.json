@@ -5458,13 +5458,11 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           },
           "deptName": {
             "type": "string",
@@ -5491,6 +5489,8 @@
           "username",
           "nickname",
           "status",
+          "createTime",
+          "updateTime",
           "roleIds",
           "roles"
         ]
@@ -5654,20 +5654,20 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           }
         },
         "required": [
           "userId",
           "username",
           "nickname",
-          "status"
+          "status",
+          "createTime",
+          "updateTime"
         ]
       },
       "BatchUpdateUserStatusDto": {
@@ -5863,8 +5863,7 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updaterId": {
             "type": "string",
@@ -5873,8 +5872,7 @@
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           },
           "deletedAt": {
             "type": "string",
@@ -5889,7 +5887,9 @@
           "roleSort",
           "dataScope",
           "status",
-          "isSystem"
+          "isSystem",
+          "createTime",
+          "updateTime"
         ]
       },
       "RoleListResponseDto": {
@@ -6125,8 +6125,7 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updaterId": {
             "type": "string",
@@ -6135,8 +6134,7 @@
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           },
           "deletedAt": {
             "type": "string",
@@ -6158,7 +6156,9 @@
           "orderNum",
           "parentId",
           "metaInfo",
-          "status"
+          "status",
+          "createTime",
+          "updateTime"
         ]
       },
       "CreateMenuDto": {
@@ -6374,8 +6374,7 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updaterId": {
             "type": "string",
@@ -6384,8 +6383,7 @@
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           },
           "deletedAt": {
             "type": "string",
@@ -6406,7 +6404,9 @@
           "ancestors",
           "deptName",
           "orderNum",
-          "status"
+          "status",
+          "createTime",
+          "updateTime"
         ]
       },
       "CreateDeptDto": {
@@ -6554,8 +6554,7 @@
           },
           "createTime": {
             "type": "string",
-            "description": "创建时间",
-            "nullable": true
+            "description": "创建时间"
           },
           "updaterId": {
             "type": "string",
@@ -6564,8 +6563,7 @@
           },
           "updateTime": {
             "type": "string",
-            "description": "更新时间",
-            "nullable": true
+            "description": "更新时间"
           },
           "deletedAt": {
             "type": "string",
@@ -6600,6 +6598,8 @@
           "deptName",
           "orderNum",
           "status",
+          "createTime",
+          "updateTime",
           "affectedRoleCount",
           "affectedRoleNames"
         ]
@@ -6905,8 +6905,7 @@
           },
           "loginTime": {
             "type": "string",
-            "description": "登录时间",
-            "nullable": true
+            "description": "登录时间"
           }
         },
         "required": [
@@ -6917,7 +6916,8 @@
           "browser",
           "operationSystem",
           "status",
-          "msg"
+          "msg",
+          "loginTime"
         ]
       },
       "LoginLogListResponseDto": {

@@ -51,10 +51,11 @@ export interface PaginationArgs {
   pageSize: number;
 }
 
-/** 默认分页配置 */
-const DEFAULT_PAGE_NUM = 1;
-const DEFAULT_PAGE_SIZE = 10;
-/** 单页最大条数（与 PaginationDto 的 @Max(100) 保持一致） */
+/** 默认页码（与 PaginationDto 的字段默认值共用） */
+export const DEFAULT_PAGE_NUM = 1;
+/** 默认每页条数（与 PaginationDto 的字段默认值共用） */
+export const DEFAULT_PAGE_SIZE = 10;
+/** 单页最大条数（PaginationDto 的 @Max 与解析层共用同一常量） */
 export const MAX_PAGE_SIZE = 100;
 /**
  * 最大页码，避免深分页把数据库拖入大 OFFSET 扫描。
@@ -69,26 +70,62 @@ export const MAX_PAGE_NUM = 10_000;
  * 解析分页查询参数，返回 Prisma 查询所需的 skip/take 值
  *
  * 统一处理 string/number 类型转换和默认值，避免各服务重复解析逻辑。
+ * 校验语义与 `PaginationDto` 一致：非法值抛出 400，而不是静默钳制。
  *
  * @param query - 可选的分页查询参数
  * @returns 分页参数对象，包含 skip、take、pageNum、pageSize
+ * @throws BadRequestException 页码/每页条数不是允许范围内的整数时抛出
  */
 export function getPaginationArgs(query?: PaginationQuery): PaginationArgs {
-  const rawPageNum = Number(query?.pageNum);
-  const rawPageSize = Number(query?.pageSize);
-  const pageNum =
-    Number.isFinite(rawPageNum) && rawPageNum >= 1
-      ? Math.min(Math.floor(rawPageNum), MAX_PAGE_NUM)
-      : DEFAULT_PAGE_NUM;
-  const pageSize = Number.isFinite(rawPageSize) && rawPageSize >= 1
-    ? Math.min(Math.floor(rawPageSize), MAX_PAGE_SIZE)
-    : DEFAULT_PAGE_SIZE;
+  const pageNum = parsePageParam(
+    query?.pageNum,
+    "页码",
+    DEFAULT_PAGE_NUM,
+    MAX_PAGE_NUM,
+  );
+  const pageSize = parsePageParam(
+    query?.pageSize,
+    "每页条数",
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+  );
   return {
     skip: (pageNum - 1) * pageSize,
     take: pageSize,
     pageNum,
     pageSize,
   };
+}
+
+/**
+ * 解析单个分页参数
+ *
+ * 与 `PaginationDto` 的校验语义保持一致：缺省时取默认值，显式传入非法值
+ * （0、负数、小数、NaN、超过上限）一律 400，而不是静默钳制或回退默认值，
+ * 否则非 HTTP 入口会拿到与用户请求不一致的页码。
+ *
+ * @param raw - 原始参数（字符串或数字）
+ * @param fieldName - 字段名（用于错误消息）
+ * @param fallback - 缺省值
+ * @param max - 允许的最大值
+ * @returns 合法的整数值
+ * @throws BadRequestException 参数不是 [1, max] 范围内的整数时抛出
+ */
+function parsePageParam(
+  raw: number | string | undefined,
+  fieldName: string,
+  fallback: number,
+  max: number,
+): number {
+  if (raw === undefined || raw === null) return fallback;
+  const value = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new BadRequestException({
+      code: ERROR_CODES.BAD_REQUEST,
+      message: `${fieldName}必须为 1-${max} 的整数`,
+    });
+  }
+  return value;
 }
 
 // ===================================================================

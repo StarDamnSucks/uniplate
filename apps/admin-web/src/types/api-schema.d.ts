@@ -800,9 +800,9 @@ export interface components {
             /** @description 最后登录时间 */
             loginDate?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
             /** @description 部门名称 */
             deptName?: string | null;
             /** @description 角色 ID 列表 */
@@ -891,9 +891,9 @@ export interface components {
             /** @description 最后登录时间 */
             loginDate?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
         };
         BatchUpdateUserStatusDto: {
             /** @description 用户ID列表 */
@@ -998,11 +998,11 @@ export interface components {
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新人 ID */
             updaterId?: string | null;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
             /** @description 软删除时间 */
             deletedAt?: string | null;
         };
@@ -1129,11 +1129,11 @@ export interface components {
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新人 ID */
             updaterId?: string | null;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
             /** @description 软删除时间 */
             deletedAt?: string | null;
             /** @description 子菜单 */
@@ -1266,11 +1266,11 @@ export interface components {
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新人 ID */
             updaterId?: string | null;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
             /** @description 软删除时间 */
             deletedAt?: string | null;
             /** @description 子部门 */
@@ -1362,11 +1362,11 @@ export interface components {
             /** @description 创建人 ID */
             creatorId?: string | null;
             /** @description 创建时间 */
-            createTime?: string | null;
+            createTime: string;
             /** @description 更新人 ID */
             updaterId?: string | null;
             /** @description 更新时间 */
-            updateTime?: string | null;
+            updateTime: string;
             /** @description 软删除时间 */
             deletedAt?: string | null;
             /** @description 子部门 */
@@ -1586,7 +1586,7 @@ export interface components {
              */
             msg: string;
             /** @description 登录时间 */
-            loginTime?: string | null;
+            loginTime: string;
         };
         LoginLogListResponseDto: {
             /**

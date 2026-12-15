@@ -4,7 +4,7 @@
  * 定义查询菜单树接口的请求参数结构
  */
 
-import { IsOptional, IsNumber, IsIn } from "class-validator";
+import { IsOptional, IsInt, IsIn } from "class-validator";
 import { Type } from "class-transformer";
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { MENU_TYPE_VALUES } from "@uniplate/contracts";
@@ -17,7 +17,7 @@ export class MenuTreeQueryDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @IsIn(MENU_TYPE_VALUES, { message: "菜单类型必须为 0、1 或 2" })
   menuType?: number;
 }

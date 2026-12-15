@@ -96,21 +96,13 @@ export class UserDetailResponseDto {
   })
   loginDate?: string | null;
 
-  /** 创建时间 */
-  @ApiPropertyOptional({
-    description: "创建时间",
-    type: String,
-    nullable: true,
-  })
-  createTime?: string | null;
+  /** 创建时间（数据库非空列，响应中必定存在） */
+  @ApiProperty({ description: "创建时间", type: String })
+  createTime!: string;
 
-  /** 更新时间 */
-  @ApiPropertyOptional({
-    description: "更新时间",
-    type: String,
-    nullable: true,
-  })
-  updateTime?: string | null;
+  /** 更新时间（数据库非空列，响应中必定存在） */
+  @ApiProperty({ description: "更新时间", type: String })
+  updateTime!: string;
 }
 
 /** 用户列表项响应 */

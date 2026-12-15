@@ -9,6 +9,7 @@
  */
 
 import type { CurrentUser } from "@uniplate/server-core";
+import { BadRequestException } from "@nestjs/common";
 import { SysUserService } from "../sys-user.service";
 import { UserAccessService } from "../user-access.service";
 
@@ -1188,28 +1189,22 @@ describe("SysUserService", () => {
       expect(result).toBeDefined();
     });
 
-    it("应处理超大分页参数", async () => {
+    it("超大分页参数应被拒绝", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([]);
       mockPrisma.sysUser.count.mockResolvedValue(0);
 
-      const result = await service.list({
-        pageNum: 1,
-        pageSize: 10000,
-      }, adminUser);
-
-      expect(result).toBeDefined();
+      await expect(
+        service.list({ pageNum: 1, pageSize: 10000 }, adminUser),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it("应处理负数分页参数", async () => {
+    it("负数分页参数应被拒绝", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([]);
       mockPrisma.sysUser.count.mockResolvedValue(0);
 
-      const result = await service.list({
-        pageNum: -1,
-        pageSize: -10,
-      }, adminUser);
-
-      expect(result).toBeDefined();
+      await expect(
+        service.list({ pageNum: -1, pageSize: -10 }, adminUser),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

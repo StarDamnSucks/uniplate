@@ -2,6 +2,7 @@
  * @file 角色表单 schema 与提交数据构建
  */
 import { z } from "zod";
+import { DATA_SCOPE_VALUES } from "@uniplate/contracts";
 import { parseDataScope, parseStatus } from "@/lib/enum-values";
 
 export const roleFormSchema = z.object({
@@ -26,7 +27,12 @@ export const roleFormSchema = z.object({
       (value) => Number(value) <= 2_147_483_647,
       "显示顺序不能超过 2147483647",
     ),
-  dataScope: z.string().regex(/^[1-5]$/, "数据权限范围必须为 1-5"),
+  dataScope: z
+    .string()
+    .refine(
+      (value) => DATA_SCOPE_VALUES.some((item) => String(item) === value),
+      "数据权限范围必须为 1-5",
+    ),
   status: z.string(),
   remark: z.string().max(512, "备注不能超过512个字符"),
 });

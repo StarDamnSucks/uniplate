@@ -4,9 +4,10 @@
  * 回归（第五轮 P3-16）：`PaginationDto` 曾允许 `pageNum` 到 1_000_000，
  * 而 `getPaginationArgs` 的上限是 10_000 且静默 clamp。请求 `pageNum=20000`
  * 会拿到第 10000 页的数据，前端「第 X / Y 页」与用户操作不符且没有任何提示。
- * 这里把「校验上限」与「解析上限」锁成同一个常量。
+ * 现在 DTO 与解析层共用同一上限，越界在两处都直接 400。
  */
 
+import { BadRequestException } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { describe, expect, it } from "vitest";
@@ -68,10 +69,13 @@ describe("PaginationDto", () => {
     );
   });
 
-  it("解析时仍应钳制到同一上限，作为 DTO 之外的兜底", () => {
-    // 非 HTTP 入口（内部调用、脚本）可能绕过 DTO，解析层必须继续兜底
-    const args = getPaginationArgs({ pageNum: MAX_PAGE_NUM + 1 });
-    expect(args.pageNum).toBe(MAX_PAGE_NUM);
-    expect(args.skip).toBe((MAX_PAGE_NUM - 1) * args.pageSize);
+  it("解析层与 DTO 使用同一上限：越界同样 400", () => {
+    // 非 HTTP 入口（内部调用、脚本）绕过 DTO 时，解析层不能静默返回被钳制的页码
+    expect(() => getPaginationArgs({ pageNum: MAX_PAGE_NUM + 1 })).toThrow(
+      BadRequestException,
+    );
+    expect(getPaginationArgs({ pageNum: MAX_PAGE_NUM }).pageNum).toBe(
+      MAX_PAGE_NUM,
+    );
   });
 });
