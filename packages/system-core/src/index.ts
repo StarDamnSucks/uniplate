@@ -39,6 +39,7 @@ export * from "./dept/sys-dept.module";
 export * from "./log/sys-log.module";
 export * from "./user/sys-user.service";
 export * from "./user/user-role.service";
+export * from "./user/user-access.service";
 export * from "./user/dto/create-user.dto";
 export * from "./user/dto/update-user.dto";
 export * from "./user/dto/reset-user-password.dto";

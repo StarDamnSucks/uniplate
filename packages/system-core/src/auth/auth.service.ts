@@ -18,9 +18,10 @@ import {
   Logger,
 } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
-import { PrismaService } from "@uniplate/server-core";
+import { PrismaService, type CurrentUser } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
+import { UserAccessService } from "../user/user-access.service";
 import { RefreshParams } from "./auth-http.service";
 import { AuthTokenService, UserInfo } from "./auth-token.service";
 import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
@@ -80,6 +81,7 @@ export class AuthService {
     private readonly userRole: UserRoleService,
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
+    private readonly userAccess: UserAccessService,
     private readonly privacyConsent: PrivacyConsentService,
   ) {}
 
@@ -645,13 +647,22 @@ export class AuthService {
   /**
    * 解除指定用户名的登录锁定（管理员操作）
    *
-   * @param username - 用户名
+   * 账号维度锁定没有自动解锁入口，因此这里必须复用用户域的访问控制：
+   * 只持有 system:user:edit 的操作者不能解锁数据范围外、超管或角色层级
+   * 高于自己的账号，否则账号锁定策略可被反复抵消。
+   *
+   * @param username - 目标用户名
+   * @param currentUser - 当前登录用户
    * @returns 是否成功与清理的计数键数量
    */
-  async unlockAccount(username: string) {
-    const cleared = await this.authSecurity.unlockAccount(username);
+  async unlockAccount(username: string, currentUser: CurrentUser) {
+    const target = await this.userAccess.findManageableUserByUsernameOrThrow(
+      username,
+      currentUser,
+    );
+    const cleared = await this.authSecurity.unlockAccount(target.username);
     this.logger.warn(
-      `管理员解除登录锁定: ${username.trim().toLowerCase()}（清理 ${cleared} 个计数键）`,
+      `管理员解除登录锁定: ${target.username.trim().toLowerCase()}（清理 ${cleared} 个计数键）`,
     );
     return { success: true, cleared };
   }

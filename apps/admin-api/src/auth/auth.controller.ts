@@ -247,8 +247,11 @@ export class AuthController {
   @RequirePermissions("system:user:edit")
   @ApiOperation({ summary: "解除登录锁定" })
   @ApiOkResponse({ type: UnlockAccountResponseDto })
-  async unlock(@Body() dto: UnlockAccountDto) {
-    return this.authService.unlockAccount(dto.username);
+  async unlock(
+    @Body() dto: UnlockAccountDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.authService.unlockAccount(dto.username, req.user!);
   }
 
   @Post("logout")

@@ -34,6 +34,7 @@ import { buildUserFilters, USER_SORT_WHITELIST } from "./dto/user-filter";
 import { pickDefined } from "@uniplate/server-core";
 import type { CurrentUser } from "@uniplate/server-core";
 import { UserRoleService } from "./user-role.service";
+import { UserAccessService } from "./user-access.service";
 import { CreateUserDto } from "./dto/create-user.dto";
 import { UpdateUserDto } from "./dto/update-user.dto";
 import { ResetUserPasswordDto } from "./dto/reset-user-password.dto";
@@ -92,6 +93,7 @@ export class SysUserService {
     private readonly cacheHelper: CacheHelper,
     private readonly rbacCache: RbacCacheService,
     private readonly userRoleService: UserRoleService,
+    private readonly userAccess: UserAccessService,
   ) {}
 
   // ===================================================================
@@ -157,91 +159,6 @@ export class SysUserService {
     const illegal = roleIds.some((id) => !allowed.has(String(BigInt(id))));
     if (illegal) {
       throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "不能授予自己未拥有的角色" });
-    }
-  }
-
-  /**
-   * 校验普通用户不能操作超级管理员账号
-   */
-  private assertNotManagingAdmin(
-    target: { isAdmin: boolean },
-    currentUser: CurrentUser,
-  ) {
-    if (target.isAdmin && !currentUser.isAdmin) {
-      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作超级管理员账号" });
-    }
-  }
-
-  /** 查询用户当前拥有的角色 ID 集合 */
-  private async getUserRoleIds(userId: bigint): Promise<Set<string>> {
-    const roles = await this.prisma.sysUserRole.findMany({
-      where: { userId },
-      select: { roleId: true },
-    });
-    return new Set(roles.map((item) => String(item.roleId)));
-  }
-
-  /**
-   * 校验操作者是否有权管理目标用户
-   *
-   * 密码重置、停用等敏感操作不能作用于拥有操作者未持有角色的用户，
-   * 避免同部门低权限账号重置高权限账号密码后接管。
-   */
-  private async assertCanManageTargetRoles(
-    targetUserId: bigint,
-    currentUser: CurrentUser,
-  ) {
-    if (currentUser.isAdmin) return;
-
-    const [operatorRoles, targetRoles] = await Promise.all([
-      this.getUserRoleIds(BigInt(currentUser.id)),
-      this.getUserRoleIds(targetUserId),
-    ]);
-    const hasHigherRole = [...targetRoles].some(
-      (roleId) => !operatorRoles.has(roleId),
-    );
-    if (hasHigherRole) {
-      throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作角色权限高于自己的用户" });
-    }
-  }
-
-  /**
-   * 批量校验多个目标用户的角色层级
-   *
-   * 一次查询目标角色，避免批量接口逐个查库；任一目标拥有操作者
-   * 未持有的角色即整批拒绝。
-   */
-  private async assertCanManageTargetRolesMany(
-    targetUserIds: bigint[],
-    currentUser: CurrentUser,
-  ) {
-    if (currentUser.isAdmin || targetUserIds.length === 0) return;
-
-    const [operatorRoles, targetRoles] = await Promise.all([
-      this.getUserRoleIds(BigInt(currentUser.id)),
-      this.prisma.sysUserRole.findMany({
-        where: { userId: { in: targetUserIds } },
-        select: { userId: true, roleId: true },
-      }),
-    ]);
-
-    const rolesByUser = new Map<string, Set<string>>();
-    for (const row of targetRoles) {
-      const key = String(row.userId);
-      const set = rolesByUser.get(key) ?? new Set<string>();
-      set.add(String(row.roleId));
-      rolesByUser.set(key, set);
-    }
-
-    for (const targetUserId of targetUserIds) {
-      const targetRoleIds = rolesByUser.get(String(targetUserId));
-      if (!targetRoleIds) continue;
-      const hasHigherRole = [...targetRoleIds].some(
-        (roleId) => !operatorRoles.has(roleId),
-      );
-      if (hasHigherRole) {
-        throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作角色权限高于自己的用户" });
-      }
     }
   }
 
@@ -503,7 +420,7 @@ export class SysUserService {
     existing: { username: string; deptId: bigint | null; isAdmin: boolean },
     currentUser: CurrentUser,
   ) {
-    this.assertNotManagingAdmin(existing, currentUser);
+    this.userAccess.assertNotManagingAdmin(existing, currentUser);
 
     if (!currentUser.isAdmin && id === BigInt(currentUser.id)) {
       if (data.status !== undefined || data.roleIds !== undefined) {
@@ -521,7 +438,7 @@ export class SysUserService {
       data.roleIds !== undefined ||
       (data.username !== undefined && data.username !== existing.username)
     ) {
-      await this.assertCanManageTargetRoles(id, currentUser);
+      await this.userAccess.assertCanManageTargetRoles(id, currentUser);
     }
 
     // 部门变更（含置空）会递增 authVersion 并可能让目标用户失去全部数据可见性，
@@ -534,7 +451,7 @@ export class SysUserService {
         if (nextDeptId === null && !currentUser.isAdmin) {
           throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "仅超级管理员可将用户部门置空" });
         }
-        await this.assertCanManageTargetRoles(id, currentUser);
+        await this.userAccess.assertCanManageTargetRoles(id, currentUser);
       }
     }
 
@@ -660,13 +577,13 @@ export class SysUserService {
   ) {
     const existing = await this.findUserInScopeOrThrow(id, currentUser);
 
-    this.assertNotManagingAdmin(existing, currentUser);
+    this.userAccess.assertNotManagingAdmin(existing, currentUser);
 
     if (id === BigInt(currentUser.id)) {
       throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "请通过修改密码接口修改自己的密码" });
     }
 
-    await this.assertCanManageTargetRoles(id, currentUser);
+    await this.userAccess.assertCanManageTargetRoles(id, currentUser);
 
     const password = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
 
@@ -708,11 +625,11 @@ export class SysUserService {
       throw new BadRequestException({ code: ERROR_CODES.USER_BAD_REQUEST, message: "不能删除当前登录用户" });
     }
     if (user.isAdmin) {
-      this.assertNotManagingAdmin(user, currentUser);
+      this.userAccess.assertNotManagingAdmin(user, currentUser);
       throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "超级管理员账号不允许删除" });
     }
 
-    await this.assertCanManageTargetRoles(id, currentUser);
+    await this.userAccess.assertCanManageTargetRoles(id, currentUser);
 
     await this.prisma.$transaction(async (tx) => {
       // 先锁用户行再删除角色关联：与 update 事务保持相同加锁顺序，
@@ -767,7 +684,7 @@ export class SysUserService {
       throw new ConflictException({ code: ERROR_CODES.USER_CONFLICT, message: "超级管理员账号不允许删除" });
     }
 
-    await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
+    await this.userAccess.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     const result = await this.prisma.$transaction(async (tx) => {
       // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
@@ -829,7 +746,7 @@ export class SysUserService {
       throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "无权操作超级管理员账号" });
     }
 
-    await this.assertCanManageTargetRolesMany(bigintIds, currentUser);
+    await this.userAccess.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     const result = await this.prisma.sysUser.updateMany({
       // 与上面的授权检查共用同一谓词：并发删除或移出数据范围时不会越权更新

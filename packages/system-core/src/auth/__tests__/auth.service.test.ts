@@ -11,7 +11,11 @@
  */
 
 import { AuthService } from "../auth.service";
-import { UnauthorizedException, Logger } from "@nestjs/common";
+import {
+  ForbiddenException,
+  UnauthorizedException,
+  Logger,
+} from "@nestjs/common";
 
 const { mockBcrypt } = vi.hoisted(() => ({
   mockBcrypt: {
@@ -81,6 +85,10 @@ describe("AuthService", () => {
     clearUserStatusCache: vi.fn(),
   };
 
+  const mockUserAccess = {
+    findManageableUserByUsernameOrThrow: vi.fn(),
+  };
+
   const mockPrivacyConsent = {
     recordLoginConsent: vi.fn(),
   };
@@ -147,6 +155,13 @@ describe("AuthService", () => {
     mockAuthSecurity.unlockAccount.mockResolvedValue(2);
     mockAuthUser.getUserRoleIds.mockResolvedValue(["1"]);
     mockUserRole.removeByUserIds.mockResolvedValue(undefined);
+    mockUserAccess.findManageableUserByUsernameOrThrow.mockResolvedValue({
+      userId: BigInt(2),
+      username: "admin",
+      isAdmin: false,
+      status: 1,
+      deptId: null,
+    });
     mockPrivacyConsent.recordLoginConsent.mockResolvedValue(undefined);
 
     authService = new AuthService(
@@ -158,6 +173,7 @@ describe("AuthService", () => {
       mockUserRole as any,
       mockPrisma as any,
       mockCacheHelper as any,
+      mockUserAccess as any,
       mockPrivacyConsent as any,
     );
   });
@@ -721,11 +737,36 @@ describe("AuthService", () => {
   });
 
   describe("unlockAccount", () => {
-    it("应委托安全服务清理失败计数并返回数量", async () => {
-      const result = await authService.unlockAccount("Admin");
+    const currentUser = {
+      id: "1",
+      username: "operator",
+      nickname: "操作员",
+      userType: 1,
+      isAdmin: false,
+      deptId: "10",
+      roleIds: ["1"],
+      status: 1,
+    } as any;
 
-      expect(mockAuthSecurity.unlockAccount).toHaveBeenCalledWith("Admin");
+    it("应先校验目标可管理，再委托安全服务清理失败计数", async () => {
+      const result = await authService.unlockAccount("Admin", currentUser);
+
+      expect(
+        mockUserAccess.findManageableUserByUsernameOrThrow,
+      ).toHaveBeenCalledWith("Admin", currentUser);
+      expect(mockAuthSecurity.unlockAccount).toHaveBeenCalledWith("admin");
       expect(result).toEqual({ success: true, cleared: 2 });
+    });
+
+    it("目标校验失败时不应清理失败计数", async () => {
+      mockUserAccess.findManageableUserByUsernameOrThrow.mockRejectedValueOnce(
+        new ForbiddenException("无权操作超级管理员账号"),
+      );
+
+      await expect(
+        authService.unlockAccount("admin", currentUser),
+      ).rejects.toThrow("无权操作超级管理员账号");
+      expect(mockAuthSecurity.unlockAccount).not.toHaveBeenCalled();
     });
   });
 
