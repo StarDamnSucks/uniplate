@@ -4390,9 +4390,9 @@ export interface operations {
                 status?: 0 | 1;
                 /** @description 业务类型 */
                 businessType?: number;
-                /** @description 开始时间 */
+                /** @description 开始时间（必须带时区，如 2026-01-01T00:00:00+08:00） */
                 startTime?: string;
-                /** @description 结束时间 */
+                /** @description 结束时间（必须带时区，如 2026-01-02T00:00:00+08:00） */
                 endTime?: string;
             };
             header?: never;
@@ -4718,9 +4718,9 @@ export interface operations {
                 ipaddr?: string;
                 /** @description 登录状态(1成功 0失败) */
                 status?: 0 | 1;
-                /** @description 开始时间 */
+                /** @description 开始时间（必须带时区，如 2026-01-01T00:00:00+08:00） */
                 startTime?: string;
-                /** @description 结束时间 */
+                /** @description 结束时间（必须带时区，如 2026-01-02T00:00:00+08:00） */
                 endTime?: string;
             };
             header?: never;

@@ -3934,8 +3934,9 @@
             "name": "startTime",
             "required": false,
             "in": "query",
-            "description": "开始时间",
+            "description": "开始时间（必须带时区，如 2026-01-01T00:00:00+08:00）",
             "schema": {
+              "example": "2026-01-01T00:00:00+08:00",
               "type": "string"
             }
           },
@@ -3943,8 +3944,9 @@
             "name": "endTime",
             "required": false,
             "in": "query",
-            "description": "结束时间",
+            "description": "结束时间（必须带时区，如 2026-01-02T00:00:00+08:00）",
             "schema": {
+              "example": "2026-01-02T00:00:00+08:00",
               "type": "string"
             }
           }
@@ -4452,8 +4454,9 @@
             "name": "startTime",
             "required": false,
             "in": "query",
-            "description": "开始时间",
+            "description": "开始时间（必须带时区，如 2026-01-01T00:00:00+08:00）",
             "schema": {
+              "example": "2026-01-01T00:00:00+08:00",
               "type": "string"
             }
           },
@@ -4461,8 +4464,9 @@
             "name": "endTime",
             "required": false,
             "in": "query",
-            "description": "结束时间",
+            "description": "结束时间（必须带时区，如 2026-01-02T00:00:00+08:00）",
             "schema": {
+              "example": "2026-01-02T00:00:00+08:00",
               "type": "string"
             }
           }
