@@ -431,6 +431,53 @@ describe("日志管理集成测试", () => {
       expect(archivedOps).toBe(1);
     });
 
+    it("清理归档表时应按 archived_at 删除过期行并保留未过期行", async () => {
+      const username = `itest_lg_purge_${ts}`;
+      const oldArchived = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+      const oldOpId = 9_000_000n + (BigInt(ts) % 1_000_000n);
+      const newOpId = oldOpId + 1n;
+      const oldLoginId = oldOpId + 2n;
+
+      await prisma.sysOperationLogArchive.create({
+        data: {
+          operationId: oldOpId,
+          username,
+          operationTime: oldArchived,
+          archivedAt: oldArchived,
+        },
+      });
+      await prisma.sysOperationLogArchive.create({
+        data: {
+          operationId: newOpId,
+          username,
+          operationTime: new Date(),
+        },
+      });
+      await prisma.sysLoginInfoArchive.create({
+        data: {
+          infoId: oldLoginId,
+          username,
+          loginTime: oldArchived,
+          archivedAt: oldArchived,
+        },
+      });
+
+      const result = await retention.purgeArchives(30);
+
+      expect(result.operationLogs).toBeGreaterThanOrEqual(1);
+      expect(result.loginLogs).toBeGreaterThanOrEqual(1);
+      const remainingOps = await prisma.sysOperationLogArchive.findMany({
+        where: { username },
+        select: { operationId: true },
+      });
+      expect(remainingOps.map((row) => row.operationId)).toEqual([newOpId]);
+      expect(
+        await prisma.sysLoginInfoArchive.count({
+          where: { infoId: oldLoginId },
+        }),
+      ).toBe(0);
+    });
+
     it("并发执行不产生重复归档", async () => {
       const concUsername = `itest_lg_conc_${ts}`;
       const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);

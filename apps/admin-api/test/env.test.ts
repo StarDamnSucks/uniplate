@@ -113,6 +113,25 @@ describe("validateEnv", () => {
     );
   });
 
+  it("解析归档表保留天数", () => {
+    expect(
+      validateEnv({
+        ...base,
+        LOG_ARCHIVE_RETENTION_DAYS: "365",
+      }).LOG_ARCHIVE_RETENTION_DAYS,
+    ).toBe(365);
+    expect(
+      validateEnv({ ...base, LOG_ARCHIVE_RETENTION_DAYS: "" })
+        .LOG_ARCHIVE_RETENTION_DAYS,
+    ).toBeUndefined();
+  });
+
+  it("拒绝非法的归档表保留天数", () => {
+    expect(() =>
+      validateEnv({ ...base, LOG_ARCHIVE_RETENTION_DAYS: "-1" }),
+    ).toThrow(/LOG_ARCHIVE_RETENTION_DAYS/);
+  });
+
   it("解析日志归档批大小与最大批次", () => {
     const env = validateEnv({
       ...base,
