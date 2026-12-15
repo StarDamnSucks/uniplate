@@ -6,6 +6,7 @@ function createService() {
   const evalMock = vi.fn();
   const redis = {
     getClient: () => ({ eval: evalMock }),
+    get: vi.fn(),
     set: vi.fn().mockResolvedValue(undefined),
     del: vi.fn(),
   };
@@ -117,6 +118,20 @@ describe("AuthTokenRotationService.storeRotationJti", () => {
     expect(redis.set).toHaveBeenCalledWith("auth:rt:1", "jti-abc", 604800);
   });
 
+  it("应同时存储 token family，供复用检测区分新旧会话", async () => {
+    const { service, redis, jwt } = createService();
+    jwt.decode.mockReturnValue({ jti: "jti-abc", fam: "fam-1" });
+
+    await service.storeRotationJti(BigInt(1), "refresh-token");
+
+    expect(redis.set).toHaveBeenCalledWith("auth:rt:1", "jti-abc", 604800);
+    expect(redis.set).toHaveBeenCalledWith(
+      "auth:rt:fam:1",
+      "fam-1",
+      604800,
+    );
+  });
+
   it("Token 缺少 jti 时不应写入 Redis", async () => {
     const { service, redis, jwt } = createService();
     jwt.decode.mockReturnValue({ iat: 100 });
@@ -124,5 +139,59 @@ describe("AuthTokenRotationService.storeRotationJti", () => {
     await service.storeRotationJti(BigInt(1), "refresh-token");
 
     expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("AuthTokenRotationService.clearRotationKey", () => {
+  it("应同时清理 jti 与 family 状态", async () => {
+    const { service, redis } = createService();
+
+    await service.clearRotationKey(1);
+
+    expect(redis.del).toHaveBeenCalledWith("auth:rt:1");
+    expect(redis.del).toHaveBeenCalledWith("auth:rt:fam:1");
+  });
+});
+
+describe("AuthTokenRotationService.detectReuse", () => {
+  it("同一 family 内已轮换的旧 token 重放应判定为复用", async () => {
+    const { service, redis } = createService();
+    redis.get.mockResolvedValue("fam-current");
+
+    const result = await service.detectReuse(
+      BigInt(1),
+      "jti-old",
+      "fam-current",
+    );
+
+    expect(result).toEqual({ reuse: true });
+    expect(redis.get).toHaveBeenCalledWith("auth:rt:fam:1");
+  });
+
+  it("已被新登录取代的旧 family 重放不应吊销当前会话", async () => {
+    const { service, redis } = createService();
+    redis.get.mockResolvedValue("fam-current");
+
+    const result = await service.detectReuse(BigInt(1), "jti-old", "fam-old");
+
+    expect(result).toEqual({ reuse: false });
+  });
+
+  it("family 状态缺失时应保守判定为复用", async () => {
+    const { service, redis } = createService();
+    redis.get.mockResolvedValue(null);
+
+    const result = await service.detectReuse(BigInt(1), "jti-old", "fam-old");
+
+    expect(result).toEqual({ reuse: true });
+  });
+
+  it("Redis 不可用时应保守判定为复用", async () => {
+    const { service, redis } = createService();
+    redis.get.mockRejectedValue(new Error("redis down"));
+
+    const result = await service.detectReuse(BigInt(1), "jti-old", "fam-old");
+
+    expect(result).toEqual({ reuse: true });
   });
 });

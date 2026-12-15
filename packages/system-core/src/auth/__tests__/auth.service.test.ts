@@ -37,6 +37,7 @@ describe("AuthService", () => {
     verifyAccessToken: vi.fn(),
     validateRefreshToken: vi.fn(),
     revokeSessionIfMatches: vi.fn(),
+    revokeSessionByHash: vi.fn(),
   };
 
   const mockAuthTokenBlacklist = {
@@ -47,6 +48,7 @@ describe("AuthService", () => {
     verifyRotation: vi.fn(),
     storeRotationJti: vi.fn(),
     clearRotationKey: vi.fn(),
+    detectReuse: vi.fn(),
   };
 
   const mockAuthSecurity = {
@@ -123,6 +125,8 @@ describe("AuthService", () => {
     mockAuthTokenBlacklist.blacklistAccessToken.mockResolvedValue(undefined);
     mockAuthToken.clearRefreshToken.mockResolvedValue(undefined);
     mockAuthToken.revokeSessionIfMatches.mockResolvedValue(true);
+    mockAuthToken.revokeSessionByHash.mockResolvedValue(true);
+    mockAuthTokenRotation.detectReuse.mockResolvedValue({ reuse: false });
     mockAuthToken.verifyAccessToken.mockImplementation(() => {
       throw new UnauthorizedException("invalid");
     });
@@ -487,6 +491,79 @@ describe("AuthService", () => {
       ).rejects.toThrow("刷新令牌无效");
     });
 
+    it("旧 Refresh Token 复用时应吊销当前会话并记录安全告警", async () => {
+      mockAuthToken.verifyRefreshToken.mockReturnValue({
+        sub: "1",
+        jti: "jti-old",
+        fam: "fam-1",
+        iat: 100,
+      });
+      mockAuthUser.findById.mockResolvedValue(mockUser);
+      mockAuthToken.validateRefreshToken.mockResolvedValue(false);
+      mockAuthTokenRotation.detectReuse.mockResolvedValue({ reuse: true });
+
+      await expect(
+        authService.refresh({
+          refreshToken: "old-rt",
+          csrfToken: "csrf",
+          csrfHeader: "csrf",
+          ip: "10.0.0.1",
+          userAgent: "unit-test",
+        }),
+      ).rejects.toThrow("刷新令牌无效");
+
+      expect(mockAuthTokenRotation.detectReuse).toHaveBeenCalledWith(
+        BigInt(1),
+        "jti-old",
+        "fam-1",
+      );
+      expect(mockAuthToken.revokeSessionByHash).toHaveBeenCalledWith(
+        BigInt(1),
+        "stored-hash",
+      );
+      expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(
+        BigInt(1),
+      );
+      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(BigInt(1));
+      expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
+        entity: "user",
+        id: BigInt(1),
+        fields: ["status"],
+      });
+      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          username: "admin",
+          status: 0,
+          msg: expect.stringContaining("刷新令牌复用"),
+        }),
+      });
+    });
+
+    it("旧会话 family 的 Refresh Token 重放不应吊销当前会话", async () => {
+      mockAuthToken.verifyRefreshToken.mockReturnValue({
+        sub: "1",
+        jti: "jti-old",
+        fam: "fam-old",
+        iat: 100,
+      });
+      mockAuthUser.findById.mockResolvedValue(mockUser);
+      mockAuthToken.validateRefreshToken.mockResolvedValue(false);
+      mockAuthTokenRotation.detectReuse.mockResolvedValue({ reuse: false });
+
+      await expect(
+        authService.refresh({
+          refreshToken: "old-rt",
+          csrfToken: "csrf",
+          csrfHeader: "csrf",
+        }),
+      ).rejects.toThrow("刷新令牌无效");
+
+      expect(mockAuthToken.revokeSessionByHash).not.toHaveBeenCalled();
+      expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
+      expect(mockAuthSecurity.clearCsrfToken).not.toHaveBeenCalled();
+      expect(mockPrisma.sysLoginInfo.create).not.toHaveBeenCalled();
+    });
+
     it("Token 重用检测失败时应抛出异常", async () => {
       mockAuthToken.verifyRefreshToken.mockReturnValue({
         sub: "1",
@@ -842,6 +919,8 @@ describe("AuthService", () => {
       if (result2.status === "rejected") {
         expect(result2.reason.message).toContain("刷新令牌已失效");
       }
+      // 竞态失败方只应返回 401，不得把刚成功的新会话一并吊销
+      expect(mockAuthToken.revokeSessionByHash).not.toHaveBeenCalled();
     });
 
     it("第一个请求成功后第二个请求应因哈希不匹配而失败", async () => {

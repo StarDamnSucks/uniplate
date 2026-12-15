@@ -104,6 +104,50 @@ describe("AuthTokenService refresh token 哈希", () => {
     });
   });
 
+  it("Refresh Token 应携带 token family，轮换时保持同一 family", async () => {
+    mockJwt.sign
+      .mockReturnValueOnce("access-token")
+      .mockReturnValueOnce("refresh-token");
+
+    await service.generateTokens(
+      {
+        userId: BigInt(1),
+        username: "admin",
+        nickname: "Admin",
+        isAdmin: true,
+        deptId: null,
+        status: 1,
+        roleIds: ["1"],
+      },
+      1000,
+      "fam-1",
+    );
+
+    expect(mockJwt.sign.mock.calls[1][0]).toMatchObject({
+      tokenType: "refresh",
+      sessionStart: 1000,
+      fam: "fam-1",
+    });
+  });
+
+  it("首次签发应生成随机 token family", async () => {
+    mockJwt.sign
+      .mockReturnValueOnce("access-token")
+      .mockReturnValueOnce("refresh-token");
+
+    await service.generateTokens({
+      userId: BigInt(1),
+      username: "admin",
+      nickname: "Admin",
+      isAdmin: true,
+      deptId: null,
+      status: 1,
+      roleIds: ["1"],
+    });
+
+    expect(mockJwt.sign.mock.calls[1][0].fam).toEqual(expect.any(String));
+  });
+
   it("verifyRefreshToken 应拒绝 Access Token", () => {
     mockJwt.verify.mockReturnValue({ sub: "1", tokenType: "access" });
 
@@ -208,6 +252,29 @@ describe("AuthTokenService refresh token 哈希", () => {
       expect(mockPrisma.sysUser.updateMany.mock.calls[1][0]).toMatchObject({
         where: { userId: BigInt(1), refreshTokenHash: legacyHash },
       });
+    });
+  });
+
+  describe("revokeSessionByHash", () => {
+    it("应按读到的当前哈希条件吊销会话并递增 authVersion", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.revokeSessionByHash(BigInt(1), "stored-hash"),
+      ).resolves.toBe(true);
+
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), refreshTokenHash: "stored-hash" },
+        data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+      });
+    });
+
+    it("哈希已变化时不应吊销（避免误伤新会话）", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.revokeSessionByHash(BigInt(1), "stale-hash"),
+      ).resolves.toBe(false);
     });
   });
 

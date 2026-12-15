@@ -102,7 +102,10 @@ export class AuthTokenRotationService {
           return { valid: false, reason: "令牌已失效，请重新登录" };
         }
 
-        // 数据库已换成新 Token：拒绝旧请求，但不撤销新会话
+        // 数据库已换成新 Token：拒绝旧请求，但不撤销新会话。
+        // 这里只可能是「校验哈希 → Rotation 检测」之间的并发轮换：
+        // 请求携带的 Token 刚刚通过了数据库哈希校验，撤销会误伤刚成功
+        // 的并发刷新。真正的复用（哈希已不匹配）在 AuthService 中处理。
         this.logger.warn(
           `检测到旧 Refresh Token 请求，用户 ${userId} 已有新会话，拒绝旧请求`,
         );
@@ -137,6 +140,7 @@ export class AuthTokenRotationService {
   async storeRotationJti(userId: bigint, refreshToken: string): Promise<void> {
     const rtPayload = this.jwtService.decode(refreshToken) as {
       jti?: string;
+      fam?: string;
     } | null;
     if (rtPayload?.jti) {
       try {
@@ -145,9 +149,53 @@ export class AuthTokenRotationService {
           rtPayload.jti,
           REFRESH_TOKEN_TTL,
         );
+        if (rtPayload.fam) {
+          await this.redis.set(
+            `auth:rt:fam:${userId}`,
+            rtPayload.fam,
+            REFRESH_TOKEN_TTL,
+          );
+        }
       } catch {
         // Redis 写入失败不影响主流程
       }
+    }
+  }
+
+  /**
+   * 判断一个「JWT 合法但哈希已不是当前值」的 Refresh Token 是否属于复用
+   *
+   * 单会话策略下数据库只保存当前会话的哈希，无法直接区分：
+   * - 当前 token family 内的旧 Token 被重放（攻击者复用，应吊销会话）；
+   * - 已被新登录取代的旧 family 的 Token 被重放（只是过期会话，不能
+   *   据此把用户刚建立的新会话踢下线，否则旧 Token 就成了 DoS 工具）。
+   *
+   * Redis 中保存当前 family 标识；family 不一致时判定为非复用。
+   * family 状态缺失（Redis 重启/不可用/旧版本 Token）时保守判定为复用。
+   *
+   * @param userId - 用户 ID
+   * @param payloadJti - 请求携带的 Refresh Token jti
+   * @param payloadFamily - 请求携带的 Refresh Token family
+   * @returns { reuse: true } 表示应吊销当前会话
+   */
+  async detectReuse(
+    userId: bigint,
+    payloadJti?: string,
+    payloadFamily?: string,
+  ): Promise<{ reuse: boolean }> {
+    if (!payloadJti) return { reuse: true };
+    try {
+      const currentFamily = await this.redis.get(`auth:rt:fam:${userId}`);
+      if (currentFamily && payloadFamily && currentFamily !== payloadFamily) {
+        return { reuse: false };
+      }
+      return { reuse: true };
+    } catch (error) {
+      this.logger.error(
+        `复用检测读取 family 状态失败，按复用处理（用户 ${userId}）`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return { reuse: true };
     }
   }
 
@@ -159,6 +207,7 @@ export class AuthTokenRotationService {
   async clearRotationKey(userId: number | bigint | string): Promise<void> {
     try {
       await this.redis.del(`auth:rt:${userId}`);
+      await this.redis.del(`auth:rt:fam:${userId}`);
     } catch {
       // Redis 操作失败不影响主流程
     }
