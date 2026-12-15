@@ -28,6 +28,26 @@ describe("createPinoHttpOptions", () => {
     );
   });
 
+  it("访问日志只记录 path，不落查询串中的 PII", () => {
+    const options = createPinoHttpOptions("production");
+    const serializer = options.serializers?.req as (req: unknown) => {
+      url: string;
+    };
+    const req = {
+      id: "req-1",
+      method: "GET",
+      url: "/sys-users?email=alice@example.com&username=alice",
+      headers: {},
+      socket: { remoteAddress: "127.0.0.1", remotePort: 1234 },
+    };
+
+    const serialized = serializer(req);
+
+    expect(serialized.url).toBe("/sys-users");
+    expect(JSON.stringify(serialized)).not.toContain("alice@example.com");
+    expect(JSON.stringify(serialized)).not.toContain("username=alice");
+  });
+
   it("不记录健康检查与指标请求", () => {
     const options = createPinoHttpOptions("production");
     const ignore = (

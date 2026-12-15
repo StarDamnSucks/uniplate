@@ -37,6 +37,14 @@ import {
 } from "./auth.constants";
 
 /**
+ * 登录失败统一文案
+ *
+ * 不区分「用户不存在 / 密码错误 / 账号已停用」：登录日志对持有
+ * `monitor:logininfor:list` 的角色可见，区分原因等于提供账号枚举能力。
+ */
+const LOGIN_FAILURE_MESSAGE = "用户名或密码错误";
+
+/**
  * 认证服务（编排层）
  *
  * 协调 login/refresh/logout 流程，不包含具体实现细节。
@@ -93,7 +101,13 @@ export class AuthService {
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
-      await this.recordLoginLog(username, ip, 0, "用户不存在", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
@@ -105,12 +119,24 @@ export class AuthService {
     );
     const passwordValid = await bcrypt.compare(password, user.password);
     if (!passwordValid) {
-      await this.recordLoginLog(username, ip, 0, "密码错误", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     if (user.status !== 1) {
-      await this.recordLoginLog(username, ip, 0, "账号已停用", userAgent);
+      await this.recordLoginLog(
+        username,
+        ip,
+        0,
+        LOGIN_FAILURE_MESSAGE,
+        userAgent,
+      );
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 

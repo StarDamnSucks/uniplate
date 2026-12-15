@@ -10,12 +10,10 @@
  * 这里处理的是自由文本。
  */
 
+import { buildSensitiveKeyValuePattern } from "../constants/sensitive-keys";
+
 /** 默认截断长度（字符） */
 const DEFAULT_MAX_LENGTH = 300;
-
-/** 需要整体打码的敏感键名 */
-const SECRET_KEY_PATTERN =
-  /(password|passwd|pwd|token|secret|authorization|api[_-]?key)\s*[:=]\s*\S+/gi;
 
 /** 绝对路径片段（POSIX），如 /Users/app/src/user.service.ts */
 const POSIX_PATH_PATTERN = /(?:\/[\w.@+-]+){2,}\/?/g;
@@ -48,7 +46,8 @@ export function sanitizeErrorText(
   if (typeof text !== "string" || text.length === 0) return "";
 
   let result = text.replace(/\s+/g, " ").trim();
-  result = result.replace(SECRET_KEY_PATTERN, "$1=***");
+  // 与 maskSensitiveFields 共用同一份敏感键清单
+  result = result.replace(buildSensitiveKeyValuePattern(), "$1=***");
   result = result.replace(POSIX_PATH_PATTERN, "<path>");
   result = result.replace(BACKTICK_IDENTIFIER_PATTERN, "<identifier>");
 

@@ -38,6 +38,20 @@ describe("sanitizeErrorText", () => {
     expect(result).toContain("token=***");
   });
 
+  it("应与结构化脱敏共用键清单（cookie/openid/pwd/private_key）", () => {
+    const result = sanitizeErrorText(
+      "cookie=session=abc123; openid=o-123 unionid: u-123 pwd=hunter2 " +
+        "private_key=-----BEGIN----- passwd: p@ss",
+    );
+
+    expect(result).not.toContain("abc123");
+    expect(result).not.toContain("o-123");
+    expect(result).not.toContain("u-123");
+    expect(result).not.toContain("hunter2");
+    expect(result).not.toContain("BEGIN");
+    expect(result).not.toContain("p@ss");
+  });
+
   it("应截断超长文本并追加省略号", () => {
     const result = sanitizeErrorText("x".repeat(500), 100);
 
