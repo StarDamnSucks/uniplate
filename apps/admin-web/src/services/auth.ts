@@ -1,4 +1,5 @@
 import type {
+  AccountDataExport,
   CurrentUserResponse,
   LoginDto,
   LoginResponse,
@@ -48,6 +49,23 @@ export function changePassword(data: {
   newPassword: string;
 }) {
   return api.post<SuccessResponse>("/auth/change-password", data).then(unwrap);
+}
+
+/** 导出当前用户的个人数据（结构化 JSON，由页面负责下载） */
+export function exportAccountData() {
+  return api.get<AccountDataExport>("/auth/export-data").then(unwrap);
+}
+
+/**
+ * 注销当前账号
+ *
+ * 服务端会匿名化账号并撤销全部会话；成功后清空本地 CSRF 缓存。
+ */
+export function deleteAccount(password: string) {
+  return api
+    .post<SuccessResponse>("/auth/delete-account", { password })
+    .then(unwrap)
+    .finally(() => clearCachedCsrfToken());
 }
 
 /** 用户登出 */

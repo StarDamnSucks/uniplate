@@ -1,4 +1,4 @@
-import { EllipsisVertical, LogOut } from "lucide-react";
+import { EllipsisVertical, LogOut, UserRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -113,6 +113,10 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => navigate("/account")}>
+              <UserRound />
+              账户设置
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={handleLogout}>
               <LogOut />
               退出登录

@@ -12,6 +12,7 @@
 
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
   Logger,
@@ -26,9 +27,13 @@ import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
 import { AuthTokenRotationService } from "./auth-token-rotation.service";
 import { AuthSecurityService } from "./auth-security.service";
 import { AuthUserService } from "./auth-user.service";
+import { UserRoleService } from "../user/user-role.service";
 import { PrivacyConsentService } from "./privacy-consent.service";
 import { parseUserAgent } from "./user-agent";
 import { getStaticIpLocation, lookupIpLocation } from "./ip-location";
+import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
+import { buildAnonymizedUserUpdate } from "../user/user-anonymization";
+import { AccountDataExportDto } from "./dto/account-data-export.dto";
 import {
   ACCOUNT_LOCKOUT_TTL,
   BCRYPT_SALT_ROUNDS,
@@ -44,6 +49,14 @@ import {
  * `monitor:logininfor:list` 的角色可见，区分原因等于提供账号枚举能力。
  */
 const LOGIN_FAILURE_MESSAGE = "用户名或密码错误";
+
+/**
+ * 个人数据导出中每类记录的最大条数
+ *
+ * 日志表可能积累多年数据，一次性全量导出会打爆内存；导出文件附带的
+ * notice 会说明这是有上限的摘要，完整审计数据仍需通过日志保留策略处理。
+ */
+const EXPORT_ROW_LIMIT = 5000;
 
 /**
  * 认证服务（编排层）
@@ -64,6 +77,7 @@ export class AuthService {
     private readonly authTokenRotation: AuthTokenRotationService,
     private readonly authSecurity: AuthSecurityService,
     private readonly authUser: AuthUserService,
+    private readonly userRole: UserRoleService,
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
     private readonly privacyConsent: PrivacyConsentService,
@@ -243,7 +257,13 @@ export class AuthService {
       refreshToken,
       storedHash,
     );
-    if (!tokenValid) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效" });
+    if (!tokenValid) {
+      // JWT 合法但哈希已不是当前值：可能是当前会话的旧 Token 被复用，
+      // 也可能是已被新登录取代的旧会话重放。前者吊销当前会话并告警，
+      // 后者只拒绝请求，避免旧 Token 变成踢人工具。
+      await this.handleRefreshTokenReuse(user, payload, storedHash, params);
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效" });
+    }
 
     // ---- Rotation 检测 ----
     const rotation = await this.authTokenRotation.verifyRotation(
@@ -274,6 +294,8 @@ export class AuthService {
     const tokens = await this.authToken.generateTokens(
       userInfo,
       payload.sessionStart ?? payload.iat,
+      payload.fam ??
+        String(payload.sessionStart ?? payload.iat ?? ""),
     );
     const storeResult = await this.authToken.storeRefreshToken(
       user.userId,
@@ -499,6 +521,78 @@ export class AuthService {
   // ===================================================================
 
   /**
+   * 处理 Refresh Token 复用
+   *
+   * 仅在确认是当前 token family 的旧 Token 被重放时吊销会话：
+   * 清空 Refresh Token 哈希、递增 authVersion（旧 Access Token 立即失效）、
+   * 清理 Rotation/CSRF 状态并写入安全告警日志。
+   *
+   * 条件更新锁定请求开始时读到的哈希：若期间用户重新登录，不会误伤新会话。
+   *
+   * @param user - 请求开始时查到的用户
+   * @param payload - 已通过 JWT 校验的 Refresh Token payload
+   * @param storedHash - 请求开始时数据库中的 refreshTokenHash
+   * @param params - 刷新请求参数（含 IP/User-Agent，用于审计日志）
+   */
+  private async handleRefreshTokenReuse(
+    user: { userId: bigint; username: string },
+    payload: { jti?: string; fam?: string },
+    storedHash: string,
+    params: RefreshParams,
+  ): Promise<void> {
+    const { reuse } = await this.authTokenRotation.detectReuse(
+      user.userId,
+      payload.jti,
+      payload.fam,
+    );
+    if (!reuse) {
+      this.logger.warn(
+        `旧会话的 Refresh Token 重放，已忽略（用户 ${user.userId}）`,
+      );
+      return;
+    }
+
+    let revoked = false;
+    try {
+      revoked = await this.authToken.revokeSessionByHash(
+        user.userId,
+        storedHash,
+      );
+    } catch (error) {
+      // 吊销失败不能把原本的 401 变成 500；至少留下告警供排查
+      this.logger.error(
+        `Refresh Token 复用后吊销会话失败（用户 ${user.userId}）`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return;
+    }
+    if (!revoked) {
+      this.logger.warn(
+        `检测到 Refresh Token 复用，但当前会话已变化，跳过吊销（用户 ${user.userId}）`,
+      );
+      return;
+    }
+
+    await this.rbacCache.invalidateFor({
+      entity: "user",
+      id: user.userId,
+      fields: ["status"],
+    });
+    await this.authTokenRotation.clearRotationKey(user.userId);
+    await this.authSecurity.clearCsrfToken(user.userId);
+    this.logger.error(
+      `检测到 Refresh Token 复用，已吊销会话（用户 ${user.userId}）`,
+    );
+    await this.recordLoginLog(
+      user.username,
+      params.ip,
+      0,
+      "检测到刷新令牌复用，已吊销会话，请重新登录",
+      params.userAgent,
+    );
+  }
+
+  /**
    * 记录登录日志
    *
    * 登录成功或失败时异步记录日志。日志写入失败不影响登录流程。
@@ -572,5 +666,258 @@ export class AuthService {
    */
   async getCurrentUser(userId: number | string) {
     return this.authUser.getCurrentUser(userId);
+  }
+
+  /**
+   * 注销当前用户账号（自助注销）
+   *
+   * 校验密码后软删除并匿名化 PII，同时清空 Refresh Token、递增
+   * authVersion、清理角色关联与缓存，使该账号所有会话立即失效。
+   * 超级管理员不允许自助注销，避免把系统锁死。
+   *
+   * @param userId - 当前用户 ID
+   * @param password - 当前密码（二次确认）
+   * @param accessToken - 当前 Access Token（可选，加入黑名单）
+   * @returns 操作成功标识
+   */
+  async deleteAccount(
+    userId: number | string | bigint,
+    password: string,
+    accessToken?: string,
+  ) {
+    const id = BigInt(userId);
+    const user = await this.prisma.sysUser.findFirst({
+      where: { userId: id },
+      select: { password: true, status: true, isAdmin: true },
+    });
+    if (!user || user.status !== 1) {
+      throw new UnauthorizedException({
+        code: ERROR_CODES.AUTH_ACCOUNT_DISABLED,
+        message: "用户不存在或已停用",
+      });
+    }
+    if (user.isAdmin) {
+      throw new ForbiddenException({
+        code: ERROR_CODES.AUTH_FORBIDDEN,
+        message: "超级管理员账号不能注销",
+      });
+    }
+
+    const valid = await bcrypt.compare(password, user.password);
+    if (!valid) {
+      throw new BadRequestException({
+        code: ERROR_CODES.AUTH_PASSWORD_INCORRECT,
+        message: "密码不正确",
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.sysUser.updateMany({
+        where: { userId: id },
+        data: buildAnonymizedUserUpdate(id),
+      });
+      if (updated.count === 0) {
+        throw new UnauthorizedException({
+          code: ERROR_CODES.UNAUTHORIZED,
+          message: "用户不存在",
+        });
+      }
+      await this.userRole.removeByUserIds(tx, [id]);
+    });
+
+    await this.rbacCache.invalidateFor({
+      entity: "user",
+      id,
+      fields: ["status", "permissions"],
+    });
+    await this.authTokenRotation.clearRotationKey(id);
+    await this.authSecurity.clearCsrfToken(id);
+    if (accessToken) {
+      await this.authTokenBlacklist.blacklistAccessToken(accessToken);
+    }
+
+    return { success: true };
+  }
+
+  /**
+   * 导出当前用户的个人数据
+   *
+   * 汇总账号资料、角色、登录记录与操作记录（含归档表），供用户行使
+   * 数据访问/可携带权。只查询当前登录用户自己的数据；密码哈希、
+   * Refresh Token 等认证凭据永不导出。
+   *
+   * @param userId - 当前用户 ID
+   * @returns 结构化导出数据
+   */
+  async exportAccountData(
+    userId: number | string | bigint,
+  ): Promise<AccountDataExportDto> {
+    const id = BigInt(userId);
+    const user = await this.prisma.sysUser.findFirst({
+      where: { userId: id },
+      select: {
+        userId: true,
+        username: true,
+        nickname: true,
+        email: true,
+        phoneNumber: true,
+        avatar: true,
+        status: true,
+        deptId: true,
+        loginIp: true,
+        loginDate: true,
+        createTime: true,
+        updateTime: true,
+        remark: true,
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException({
+        code: ERROR_CODES.UNAUTHORIZED,
+        message: "用户不存在",
+      });
+    }
+
+    const [
+      userRoles,
+      dept,
+      loginOnline,
+      loginArchived,
+      operationOnline,
+      operationArchived,
+    ] = await Promise.all([
+      this.prisma.sysUserRole.findMany({
+        where: { userId: id, role: ACTIVE_ROLE_FILTER },
+        select: {
+          role: { select: { roleId: true, roleKey: true, roleName: true } },
+        },
+      }),
+      user.deptId
+        ? this.prisma.sysDept.findFirst({
+            where: { deptId: user.deptId },
+            select: { deptId: true, deptName: true },
+          })
+        : Promise.resolve(null),
+      this.prisma.sysLoginInfo.findMany({
+        where: { username: user.username },
+        orderBy: { loginTime: "desc" },
+        take: EXPORT_ROW_LIMIT,
+        select: {
+          loginTime: true,
+          ipAddress: true,
+          loginLocation: true,
+          browser: true,
+          operationSystem: true,
+          status: true,
+          msg: true,
+        },
+      }),
+      this.prisma.sysLoginInfoArchive.findMany({
+        where: { username: user.username },
+        orderBy: { loginTime: "desc" },
+        take: EXPORT_ROW_LIMIT,
+        select: {
+          loginTime: true,
+          ipAddress: true,
+          loginLocation: true,
+          browser: true,
+          operationSystem: true,
+          status: true,
+          msg: true,
+        },
+      }),
+      this.prisma.sysOperationLog.findMany({
+        where: { userId: id },
+        orderBy: { operationTime: "desc" },
+        take: EXPORT_ROW_LIMIT,
+        select: {
+          operationTime: true,
+          requestModule: true,
+          requestUrl: true,
+          operatorIp: true,
+          status: true,
+          costTime: true,
+        },
+      }),
+      this.prisma.sysOperationLogArchive.findMany({
+        where: { userId: id },
+        orderBy: { operationTime: "desc" },
+        take: EXPORT_ROW_LIMIT,
+        select: {
+          operationTime: true,
+          requestModule: true,
+          requestUrl: true,
+          operatorIp: true,
+          status: true,
+          costTime: true,
+        },
+      }),
+    ]);
+
+    const loginHistory = [
+      ...loginOnline.map((row) => ({ ...row, archived: false })),
+      ...loginArchived.map((row) => ({ ...row, archived: true })),
+    ]
+      .sort((a, b) => b.loginTime.getTime() - a.loginTime.getTime())
+      .slice(0, EXPORT_ROW_LIMIT)
+      .map((row) => ({
+        loginTime: row.loginTime.toISOString(),
+        ipAddress: row.ipAddress,
+        loginLocation: row.loginLocation,
+        browser: row.browser,
+        operationSystem: row.operationSystem,
+        status: row.status,
+        msg: row.msg,
+        archived: row.archived,
+      }));
+
+    const operationHistory = [
+      ...operationOnline.map((row) => ({ ...row, archived: false })),
+      ...operationArchived.map((row) => ({ ...row, archived: true })),
+    ]
+      .sort((a, b) => b.operationTime.getTime() - a.operationTime.getTime())
+      .slice(0, EXPORT_ROW_LIMIT)
+      .map((row) => ({
+        operationTime: row.operationTime.toISOString(),
+        requestModule: row.requestModule,
+        requestUrl: row.requestUrl,
+        operatorIp: row.operatorIp,
+        status: row.status,
+        costTime: row.costTime,
+        archived: row.archived,
+      }));
+
+    return {
+      exportedAt: new Date().toISOString(),
+      formatVersion: 1,
+      account: {
+        id: String(user.userId),
+        username: user.username,
+        nickname: user.nickname,
+        email: user.email ?? "",
+        phoneNumber: user.phoneNumber ?? "",
+        avatar: user.avatar ?? "",
+        status: user.status,
+        deptId: user.deptId === null ? null : String(user.deptId),
+        deptName: dept?.deptName ?? null,
+        loginIp: user.loginIp ?? "",
+        loginDate: user.loginDate?.toISOString() ?? null,
+        createTime: user.createTime.toISOString(),
+        updateTime: user.updateTime.toISOString(),
+        remark: user.remark ?? null,
+      },
+      roles: userRoles.map(({ role }) => ({
+        id: String(role.roleId),
+        key: role.roleKey,
+        name: role.roleName,
+      })),
+      loginHistory,
+      operationHistory,
+      notice:
+        "本文件仅包含当前账号可自助访问的数据：账号资料、角色关联、登录记录与操作记录" +
+        `（每类最多 ${EXPORT_ROW_LIMIT} 条，含已归档记录）。` +
+        "密码哈希、刷新令牌等认证凭据不会导出。" +
+        "安全审计日志按系统日志保留策略保存；注销账号后账号资料会被匿名化，角色关联会被删除。",
+    };
   }
 }

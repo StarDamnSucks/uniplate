@@ -10,7 +10,7 @@
  * - 解析 `CASES` 字面量拿到矩阵已覆盖的 `METHOD path` 集合；
  * - 两者做差集，非空即失败。
  *
- * 白名单只允许「登录即可」的三个自服务接口（与 route-permission-gate 一致），
+ * 白名单只允许「登录即可」的自服务接口（与 route-permission-gate 一致），
  * 避免用豁免清单把新路由悄悄放走。
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -33,6 +33,8 @@ const LOGIN_ONLY_ROUTES = new Set([
   "get /auth/me",
   "post /auth/change-password",
   "get /sys-menus/tree",
+  "get /auth/export-data",
+  "post /auth/delete-account",
 ]);
 
 /** 递归收集目录下的 .ts 文件 */

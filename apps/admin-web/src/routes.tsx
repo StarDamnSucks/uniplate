@@ -27,6 +27,9 @@ const NotFoundPage = lazy(() => import("./pages/not-found/page"));
 // 工作台
 const DefaultDashboard = lazy(() => import("./pages/dashboard/default/page"));
 
+// 账户设置
+const AccountPage = lazy(() => import("./pages/account/page"));
+
 // 系统管理
 const UsersPage = lazy(() => import("./pages/system/users/page"));
 const RolesPage = lazy(() => import("./pages/system/roles/page"));
@@ -132,6 +135,9 @@ export function AppRoutes() {
             <Route index element={<Navigate to="default" replace />} />
             <Route path="default" {...lazyElement(DefaultDashboard)} />
           </Route>
+
+          {/* 账户设置 */}
+          <Route path="account" {...lazyElement(AccountPage)} />
 
           {/* 系统管理 */}
           <Route path="system">

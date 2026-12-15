@@ -33,9 +33,11 @@ import {
 import {
   AuthHttpService,
   AuthService,
+  AccountDataExportDto,
   clearAuthCookies,
   CurrentUserResponseDto,
   ChangePasswordDto,
+  DeleteAccountDto,
   LoginDto,
   LoginResponseDto,
   Public,
@@ -192,6 +194,45 @@ export class AuthController {
       dto.newPassword,
       accessToken,
     );
+  }
+
+  /**
+   * 导出当前用户个人数据
+   *
+   * 返回账号资料、角色、登录与操作记录的 JSON，由前端负责下载成文件。
+   */
+  @Get("export-data")
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: "导出个人数据" })
+  @ApiOkResponse({ type: AccountDataExportDto })
+  async exportData(@Req() req: AuthenticatedRequest) {
+    return this.authService.exportAccountData(req.user!.id);
+  }
+
+  /**
+   * 注销当前账号
+   *
+   * 密码二次确认后匿名化账号并撤销全部会话；成功后清除认证 Cookie。
+   */
+  @Post("delete-account")
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @BizLog({ businessType: 2, module: "认证" })
+  @HttpCode(200)
+  @ApiOperation({ summary: "注销账号" })
+  @ApiOkResponse({ type: SuccessResponseDto })
+  async deleteAccount(
+    @Body() dto: DeleteAccountDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { accessToken } = this.authHttp.extractLogoutParams(req);
+    const result = await this.authService.deleteAccount(
+      req.user!.id,
+      dto.password,
+      accessToken,
+    );
+    clearAuthCookies(res, req);
+    return result;
   }
 
   /**

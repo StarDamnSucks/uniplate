@@ -19,6 +19,8 @@ const mockAuthService = {
   login: vi.fn(),
   refresh: vi.fn(),
   logoutByRefreshToken: vi.fn(),
+  exportAccountData: vi.fn(),
+  deleteAccount: vi.fn(),
 };
 
 describe("认证模块 (controller)", () => {
@@ -200,7 +202,63 @@ describe("认证模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.success).toBe(true);
+      });
+    });
+  });
+
+  describe("GET /auth/export-data", () => {
+    it("应返回当前用户的导出数据", () => {
+      mockAuthService.exportAccountData.mockResolvedValue({
+        formatVersion: 1,
+        account: { id: "1", username: "admin" },
+        roles: [],
+        loginHistory: [],
+        operationHistory: [],
+        notice: "说明",
+      });
+
+      return request(app.getHttpServer())
+        .get("/auth/export-data")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.account.id).toBe("1");
+          expect(mockAuthService.exportAccountData).toHaveBeenCalledWith("1");
         });
+    });
+  });
+
+  describe("POST /auth/delete-account", () => {
+    it("注销成功应返回 success 并清除认证 Cookie", () => {
+      mockAuthService.deleteAccount.mockResolvedValue({ success: true });
+
+      return request(app.getHttpServer())
+        .post("/auth/delete-account")
+        .send({ password: "Passw0rd!" })
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.success).toBe(true);
+          expect(mockAuthService.deleteAccount).toHaveBeenCalledWith(
+            "1",
+            "Passw0rd!",
+            undefined,
+          );
+          const cookies = res.headers["set-cookie"];
+          const cookieText = Array.isArray(cookies)
+            ? cookies.join(";")
+            : (cookies ?? "");
+          expect(cookieText).toContain("refresh_token=");
+        });
+    });
+
+    it("缺少密码应返回 400", async () => {
+      await request(app.getHttpServer())
+        .post("/auth/delete-account")
+        .send({})
+        .expect(400);
+
+      expect(mockAuthService.deleteAccount).not.toHaveBeenCalled();
     });
   });
 });

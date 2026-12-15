@@ -40,6 +40,7 @@ import { ResetUserPasswordDto } from "./dto/reset-user-password.dto";
 import { ListUserDto } from "./dto/list-user.dto";
 import { BatchRemoveUserDto } from "./dto/batch-remove-user.dto";
 import { BatchUpdateUserStatusDto } from "./dto/batch-update-user-status.dto";
+import { buildAnonymizedUserUpdate } from "./user-anonymization";
 
 /**
  * 用户管理服务
@@ -692,11 +693,13 @@ export class SysUserService {
   /**
    * 删除用户（逻辑删除）
    *
+   * 软删除的同时匿名化 PII（邮箱/手机号/头像/登录 IP/密码哈希等），
+   * 并递增 authVersion、清空 Refresh Token，确保会话立即失效。
    * 软删除扩展自动保证 update 条件包含 deletedAt: null，
-   * 防止对已删除记录重复操作
+   * 防止对已删除记录重复操作。
    *
    * @param id - 用户ID
-   * @returns 更新后的用户对象
+   * @returns 操作成功标识
    */
   async remove(id: bigint, currentUser: CurrentUser) {
     const user = await this.findUserInScopeOrThrow(id, currentUser);
@@ -714,17 +717,13 @@ export class SysUserService {
     await this.prisma.$transaction(async (tx) => {
       // 先锁用户行再删除角色关联：与 update 事务保持相同加锁顺序，
       // 避免「用户行 ↔ 用户角色表」交叉等待导致死锁。
-      try {
-        await tx.sysUser.update({
-          where: { userId: id },
-          data: {
-            deletedAt: new Date(),
-            refreshTokenHash: null,
-            authVersion: { increment: 1 },
-          },
-        });
-      } catch (e: unknown) {
-        handlePrismaError(e, { notFoundMessage: "用户不存在" });
+      const updated = await tx.sysUser.updateMany({
+        where: { userId: id },
+        data: buildAnonymizedUserUpdate(id),
+      });
+      // 并发删除时软删除扩展会把 deletedAt: null 注入 where，命中 0 行
+      if (updated.count === 0) {
+        throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "用户不存在" });
       }
       await this.userRoleService.removeByUserIds(tx, [id]);
     });
@@ -740,6 +739,8 @@ export class SysUserService {
    *
    * 复用单条删除的安全规则：禁止删除当前登录用户与超级管理员。
    * 任一所选用户不存在或不允许删除时整批拒绝，避免部分成功。
+   * 与单条删除一致，逐行匿名化 PII（用户名需按行生成随机值，无法用
+   * 一条 updateMany 完成）。
    */
   async batchRemove(dto: BatchRemoveUserDto, currentUser: CurrentUser) {
     const uniqueIds = [...new Set(dto.ids)];
@@ -770,16 +771,20 @@ export class SysUserService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
-      const updated = await tx.sysUser.updateMany({
-        where: { userId: { in: bigintIds } },
-        data: {
-          deletedAt: new Date(),
-          refreshTokenHash: null,
-          authVersion: { increment: 1 },
-        },
-      });
+      const now = new Date();
+      let count = 0;
+      for (const id of bigintIds) {
+        const updated = await tx.sysUser.updateMany({
+          where: { userId: id },
+          data: buildAnonymizedUserUpdate(id, now),
+        });
+        if (updated.count === 0) {
+          throw new NotFoundException({ code: ERROR_CODES.USER_NOT_FOUND, message: "部分用户不存在" });
+        }
+        count += updated.count;
+      }
       await this.userRoleService.removeByUserIds(tx, bigintIds);
-      return updated;
+      return { count };
     });
 
     await this.rbacCache.invalidateFor({

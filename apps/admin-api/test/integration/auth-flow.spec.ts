@@ -181,14 +181,13 @@ describe("认证流程集成测试", () => {
       expect(res.status).toBe(401);
     });
 
-    it("刷新后应能访问受保护资源", async () => {
+    it("旧 Refresh Token 重放后新 Access Token 也应失效（会话已吊销）", async () => {
       const res = await request(app.getHttpServer())
         .get("/sys-users")
         .set("Authorization", `Bearer ${accessToken}`)
         .query({ pageNum: 1, pageSize: 10 });
 
-      expect(res.status).toBe(200);
-      expect(res.body.code).toBe(0);
+      expect(res.status).toBe(401);
     });
   });
 
