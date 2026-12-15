@@ -21,6 +21,30 @@ describe("maskSensitiveFields", () => {
     });
   });
 
+  it("凭据、Cookie 与第三方身份标识应被完全脱敏", () => {
+    expect(
+      maskSensitiveFields({
+        cookie: "session=abc",
+        setCookie: "session=abc",
+        openid: "o-123",
+        unionId: "u-123",
+        passwd: "p",
+        pwd: "p",
+        privateKey: "key",
+        "x-api-key": "key",
+      }),
+    ).toEqual({
+      cookie: "***",
+      setCookie: "***",
+      openid: "***",
+      unionId: "***",
+      passwd: "***",
+      pwd: "***",
+      privateKey: "***",
+      "x-api-key": "***",
+    });
+  });
+
   it("部分脱敏白名单的每个键名都应命中（含 camelCase）", () => {
     // 白名单键与入参大小写不一致时曾静默失效：表里的 idCard/bankCardNo 永远匹配不上。
     expect(

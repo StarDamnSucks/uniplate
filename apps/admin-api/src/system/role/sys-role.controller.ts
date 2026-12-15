@@ -123,23 +123,28 @@ export class SysRoleController {
 
   /** 获取角色关联的菜单ID列表 */
   @Get(":id/menus")
-  @RequirePermissions("system:role:list")
+  @RequirePermissions("system:role:grant")
   @ApiOperation({ summary: "获取角色菜单" })
   @ApiOkResponse({ type: [String] })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
-  async getRoleMenus(@Param("id", ParseBigIntPipe) id: bigint) {
-    return this.sysRoleService.getRoleMenus(id);
+  async getRoleMenus(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysRoleService.getRoleMenus(id, req.user!);
   }
 
-  /** 分配角色菜单（全量替换） */
   /** 获取角色自定义数据权限部门 */
   @Get(":id/depts")
-  @RequirePermissions("system:role:list")
+  @RequirePermissions("system:role:grant")
   @ApiOperation({ summary: "获取角色部门数据权限" })
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
   @ApiOkResponse({ type: [String] })
-  async getRoleDepts(@Param("id", ParseBigIntPipe) id: bigint) {
-    return this.sysRoleService.getRoleDepts(id);
+  async getRoleDepts(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysRoleService.getRoleDepts(id, req.user!);
   }
 
   /** 分配角色自定义数据权限部门 */
@@ -158,6 +163,7 @@ export class SysRoleController {
     return this.sysRoleService.assignDepts(id, dto.deptIds, req.user!);
   }
 
+  /** 分配角色菜单（全量替换） */
   @Put(":id/menus")
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 2, module: "角色管理" })

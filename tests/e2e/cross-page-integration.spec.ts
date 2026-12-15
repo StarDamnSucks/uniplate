@@ -49,7 +49,8 @@ test.describe("跨页面集成测试", () => {
           status: 0,
         });
         expect(failed.total).toBe(1);
-        expect(failed.rows[0]?.msg).toBe("用户不存在");
+        // 失败原因统一为通用文案，避免登录日志成为账号枚举工具
+        expect(failed.rows[0]?.msg).toBe("用户名或密码错误");
       });
 
       await test.step("页面筛选失败登录日志并查看结果", async () => {

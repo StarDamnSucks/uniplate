@@ -26,7 +26,10 @@
 部署时请特别注意：
 
 - `JWT_SECRET` 必须是至少 32 位的随机串，禁止使用示例值。
-- 生产环境必须通过 HTTPS 访问：前置网关终结 TLS 并传递 `X-Forwarded-Proto: https`。
+- 生产环境必须通过 HTTPS 访问并启用 HSTS：认证 Cookie 使用 `__Host-` 前缀
+  （Secure + Path=/ + 无 Domain），明文 HTTP 下浏览器不会保存或发送它们；
+  生产构建的页面在明文 HTTP 下会自动跳转 HTTPS。`X-Forwarded-Proto` 只用于
+  展示/日志，不作为 Cookie Secure 的判断依据，网关仍应覆盖而不是透传该头。
 - `TRUST_PROXY` 不能在生产环境设为 `true`；启用 `ADMIN_IP_ALLOWLIST` 时必须配置可校验的来源。
 - `CORS_ORIGIN` 必须等于浏览器实际访问的来源（含 scheme），且不能使用 `*`（认证依赖 credentials）。
 - `METRICS_ENABLED=true` 时生产环境必须配置 `METRICS_TOKEN`。

@@ -167,6 +167,9 @@ describe("AuthService", () => {
       await expect(authService.login("admin", "wrong")).rejects.toThrow(
         UnauthorizedException,
       );
+      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msg: "用户名或密码错误" }),
+      });
     });
 
     it("账号已停用时应抛出 UnauthorizedException", async () => {
@@ -179,6 +182,9 @@ describe("AuthService", () => {
       await expect(authService.login("admin", "correct")).rejects.toThrow(
         UnauthorizedException,
       );
+      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msg: "用户名或密码错误" }),
+      });
     });
 
     it("登录失败次数过多时应抛出锁定提示", async () => {
@@ -320,7 +326,7 @@ describe("AuthService", () => {
         data: expect.objectContaining({
           username: "nobody",
           status: 0,
-          msg: "用户不存在",
+          msg: "用户名或密码错误",
         }),
       });
     });
