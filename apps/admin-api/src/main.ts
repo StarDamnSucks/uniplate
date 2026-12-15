@@ -95,11 +95,13 @@ async function bootstrap() {
 
   // 启用 CORS 跨域支持（支持逗号分隔的多源配置）
   const corsOrigins = resolveCorsOrigins(env.CORS_ORIGIN);
-  // 携带 credentials 时不能直接使用 "*"；origin: true 会回显请求 Origin
+  // 携带 credentials 时不能直接使用 "*"；origin: true 会回显请求 Origin。
+  // env.ts 已在启动阶段拒绝该组合，这里再关闭 credentials 兜底，
+  // 避免绕过校验的调用方把任意 Origin 反射成受信来源。
   const allowAllOrigins = corsOrigins.includes("*");
   app.enableCors({
     origin: allowAllOrigins ? true : corsOrigins,
-    credentials: true,
+    credentials: !allowAllOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
   });

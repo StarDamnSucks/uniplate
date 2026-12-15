@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_CORS_ORIGIN,
+  normalizeOrigin,
   normalizeOriginHost,
   resolveCorsOrigins,
 } from "@/config/cors";
@@ -53,5 +54,27 @@ describe("normalizeOriginHost", () => {
     expect(normalizeOriginHost("")).toBeNull();
     expect(normalizeOriginHost(undefined)).toBeNull();
     expect(normalizeOriginHost("not-a-url")).toBeNull();
+  });
+});
+
+describe("normalizeOrigin", () => {
+  it("保留 scheme 并归一化默认端口", () => {
+    expect(normalizeOrigin("https://admin.example:443")).toBe(
+      "https://admin.example",
+    );
+    expect(normalizeOrigin("http://admin.example")).toBe(
+      "http://admin.example",
+    );
+    // 同一 host 的不同 scheme 必须得到不同结果
+    expect(normalizeOrigin("http://admin.example")).not.toBe(
+      normalizeOrigin("https://admin.example"),
+    );
+  });
+
+  it("对 null 字面量、空值与非法 URL 返回 null", () => {
+    expect(normalizeOrigin("null")).toBeNull();
+    expect(normalizeOrigin("")).toBeNull();
+    expect(normalizeOrigin(undefined)).toBeNull();
+    expect(normalizeOrigin("not-a-url")).toBeNull();
   });
 });

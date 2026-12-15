@@ -43,6 +43,24 @@ export function normalizeOriginHost(origin?: string | null): string | null {
   }
 }
 
+/**
+ * 归一化完整来源（scheme + host + port）
+ *
+ * 与只比较 host 不同，`http://admin.example` 与 `https://admin.example`
+ * 会得到不同结果：同源判断不能用 HTTP 页面借 HTTPS 白名单。
+ *
+ * @param origin - 来源原始值
+ * @returns 规范化后的 origin；值为 `null`/`"null"`/非法 URL 时返回 null
+ */
+export function normalizeOrigin(origin?: string | null): string | null {
+  if (!origin || origin === "null") return null;
+  try {
+    return new URL(origin).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** 回环地址（含端口）判断，用于非生产环境的 Swagger 自测 */
 function isLoopbackHost(host: string): boolean {
   const hostname = host.startsWith("[")
@@ -57,15 +75,17 @@ function isLoopbackHost(host: string): boolean {
  * 判断请求来源是否可信
  *
  * 规则（从严到宽）：
- * 1. 配置了 `*` → 全部放行（与 CORS 配置一致）；
- * 2. `Origin` 精确命中 `CORS_ORIGIN` 列表 → 放行；
- * 3. 同源请求（`Origin.host === Host`）且该 host 属于已配置来源；
- * 4. 同源请求且 host 是回环地址（`localhost`/`127.0.0.1`/`::1`）。
+ * 1. 配置了 `*` → 全部放行（与 CORS 配置一致；env.ts 已禁止带 credentials 的通配符）；
+ * 2. `Origin` 按完整来源（scheme + host + port）命中 `CORS_ORIGIN` 列表 → 放行；
+ * 3. 同源请求（`Origin.host === Host`）且 host 是回环地址
+ *    （`localhost`/`127.0.0.1`/`::1`）。
  *
  * 关键点：**不能仅凭 `Origin.host === Host` 就放行**。DNS rebinding 场景下
  * 攻击者域名解析到本机 IP，浏览器会同时发送 `Host: evil.example` 与
  * `Origin: http://evil.example`，两者相等；因此同源必须再校验 host 是
  * 已知来源或回环地址。回环豁免用于 Swagger Try it out 与本地 docker run。
+ * 同源比较同样必须带上 scheme：`Origin: http://admin.example` 与
+ * `CORS_ORIGIN=https://admin.example` 虽然 host 相同，也不能互相借用白名单。
  *
  * 非浏览器客户端（无 `Origin`）不受影响，返回 true。
  *
@@ -81,18 +101,21 @@ export function isTrustedRequestOrigin(
   if (!origin) return true;
   const allowed = resolveCorsOrigins(rawCorsOrigin);
   if (allowed.includes("*")) return true;
-  if (allowed.includes(origin)) return true;
+
+  const normalizedOrigin = normalizeOrigin(origin);
+  if (!normalizedOrigin) return false;
+
+  // 白名单按完整来源比较：scheme/端口不同即视为不同源，
+  // 避免 `Origin: http://admin.example` 命中 `https://admin.example`。
+  const allowedOrigins = new Set(
+    allowed
+      .map((item) => normalizeOrigin(item))
+      .filter((item): item is string => Boolean(item)),
+  );
+  if (allowedOrigins.has(normalizedOrigin)) return true;
 
   const originHost = normalizeOriginHost(origin);
   if (!originHost || !host || originHost !== host) return false;
-
-  // 同源：host 必须是显式配置的来源，避免 DNS rebinding 借用任意 Host
-  const allowedHosts = new Set(
-    allowed
-      .map((item) => normalizeOriginHost(item))
-      .filter((item): item is string => Boolean(item)),
-  );
-  if (allowedHosts.has(host)) return true;
 
   // 回环地址在所有环境都放行：浏览器无法把请求 Host 伪造成 localhost，
   // 因此这不构成 DNS rebinding 通道；它保证 Swagger Try it out 与
