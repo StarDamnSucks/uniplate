@@ -6,6 +6,8 @@ import type {
   LoginLogResponse,
   OperationLogListResponse,
   OperationLogResponse,
+  SensitiveAccessDto,
+  SuccessResponse,
 } from "@/types/api";
 import api, { transformPaginated, unwrap } from "./api";
 import { transformOperationLog, transformLoginLog } from "./transform/index";
@@ -80,6 +82,18 @@ export function getLoginLogs(params: ListLoginLogParams, signal?: AbortSignal) {
 /** 删除登录日志 */
 export function deleteLoginLog(id: string) {
   return api.delete<LoginLogResponse>(`/sys-logs/logins/${id}`).then(unwrap);
+}
+
+/**
+ * 记录敏感信息查看审计
+ *
+ * 展开手机号、邮箱、IP 等敏感字段前调用；只上报场景、字段名与目标主键，
+ * 不上报明文值。
+ */
+export function recordSensitiveAccess(dto: SensitiveAccessDto) {
+  return api
+    .post<SuccessResponse>("/sys-logs/sensitive-access", dto)
+    .then(unwrap);
 }
 
 /** 批量清理登录日志 */

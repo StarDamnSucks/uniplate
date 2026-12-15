@@ -11,6 +11,7 @@ import {
 import { CrudPage } from "@/components/crud/crud-page";
 import { PERMISSIONS } from "@/config/permissions";
 import { DataTable } from "@/components/crud/data-table";
+import { SensitiveValue } from "@/components/sensitive-value";
 import { CrudFilters } from "@/components/crud/crud-toolbar";
 import { DeleteConfirmDialog } from "@/components/crud/delete-confirm-dialog";
 import {
@@ -135,9 +136,15 @@ export function DeptTable({
         header: "联系电话",
         size: 150,
         cell: ({ row }: { row: { original: SysDept } }) => (
-          <span className="text-sm text-muted-foreground">
-            {row.original.phone || "-"}
-          </span>
+          <SensitiveValue
+            value={row.original.phone}
+            kind="phone"
+            scene="dept-list"
+            field="phone"
+            targetId={String(row.original.id)}
+            permission={PERMISSIONS.systemDeptList}
+            className="text-sm text-muted-foreground"
+          />
         ),
       },
       {
@@ -146,9 +153,15 @@ export function DeptTable({
         header: "邮箱",
         size: 200,
         cell: ({ row }: { row: { original: SysDept } }) => (
-          <span className="text-sm text-muted-foreground">
-            {row.original.email || "-"}
-          </span>
+          <SensitiveValue
+            value={row.original.email}
+            kind="email"
+            scene="dept-list"
+            field="email"
+            targetId={String(row.original.id)}
+            permission={PERMISSIONS.systemDeptList}
+            className="text-sm text-muted-foreground"
+          />
         ),
       },
       createStatusColumn<SysDept>(),

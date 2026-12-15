@@ -5,6 +5,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { Trash2 } from "lucide-react";
 
 import { PermissionGate } from "@/components/permission-gate";
+import { SensitiveValue } from "@/components/sensitive-value";
 import { PERMISSIONS } from "@/config/permissions";
 import { Button } from "@/components/ui/button";
 import { MetaBadge } from "@/components/crud/status-badge";
@@ -34,7 +35,15 @@ export function createLoginLogColumns({
       accessorKey: "ipaddr",
       header: "IP 地址",
       cell: ({ row }) => (
-        <span className="font-mono text-sm">{row.original.ipaddr || "-"}</span>
+        <SensitiveValue
+          value={row.original.ipaddr}
+          kind="ip"
+          scene="login-log"
+          field="ipaddr"
+          targetId={row.original.id}
+          permission={PERMISSIONS.monitorLogininforList}
+          className="font-mono text-sm"
+        />
       ),
     },
     {

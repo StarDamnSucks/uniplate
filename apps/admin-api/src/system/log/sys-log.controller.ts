@@ -7,9 +7,19 @@
  * - DELETE /sys-logs/operations/:id  删除操作日志
  * - GET    /sys-logs/logins          获取登录日志列表
  * - DELETE /sys-logs/logins/:id      删除登录日志
+ * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
  */
 
-import { Controller, Get, Delete, Param, Query } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  Delete,
+  Post,
+  Body,
+  Param,
+  Query,
+  HttpCode,
+} from "@nestjs/common";
 import { ParseBigIntPipe } from "@uniplate/server-core";
 import {
   ApiTags,
@@ -25,10 +35,14 @@ import {
   LoginLogListResponseDto,
   OperationLogListResponseDto,
   OperationLogResponseDto,
+  SensitiveAccessDto,
 } from "@uniplate/system-core";
 import { ListOperationLogDto } from "@uniplate/system-core";
 import { ListLoginLogDto } from "@uniplate/system-core";
-import { RequirePermissions } from "@uniplate/system-core";
+import {
+  RequireAnyPermissions,
+  RequirePermissions,
+} from "@uniplate/system-core";
 import { BizLog } from "@uniplate/server-core";
 import {
   CountResponseDto,
@@ -134,5 +148,26 @@ export class SysLogController {
   @ApiParam({ name: "id", type: String, description: "主键 ID" })
   async deleteLoginLog(@Param("id", ParseBigIntPipe) id: bigint) {
     return this.sysLogService.deleteLoginLog(id);
+  }
+
+  /**
+   * 记录敏感信息查看审计
+   *
+   * 前端展开手机号、邮箱、IP 等敏感字段前调用；请求体只包含场景、
+   * 字段名与目标记录主键，明文值不会上传。审计日志由 @BizLog 统一写入。
+   */
+  @Post("sensitive-access")
+  @Throttle({ default: { limit: 60, ttl: 60000 } }) // 查看操作限流：每分钟60次
+  @HttpCode(200)
+  @BizLog({ businessType: 9, module: "敏感信息查看" })
+  @RequireAnyPermissions(
+    "system:user:list",
+    "system:dept:list",
+    "monitor:logininfor:list",
+  )
+  @ApiOperation({ summary: "记录敏感信息查看审计" })
+  @ApiOkResponse({ type: SuccessResponseDto })
+  async recordSensitiveAccess(@Body() _dto: SensitiveAccessDto) {
+    return { success: true };
   }
 }
