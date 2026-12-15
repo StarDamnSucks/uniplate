@@ -63,11 +63,13 @@ export class AuthTokenService {
    *
    * @param user - 用户信息对象（含 roleIds）
    * @param sessionStart - 会话起始时间（秒）；刷新时沿用首次登录值
+   * @param sessionFamily - 会话 family 标识；同一登录会话的历次轮换保持不变
    * @returns 包含 accessToken 和 refreshToken 的对象
    */
   async generateTokens(
     user: UserInfo,
     sessionStart = Math.floor(Date.now() / 1000),
+    sessionFamily: string = randomUUID(),
   ) {
     const payload = {
       sub: user.userId.toString(), // 使用字符串避免 BigInt 精度丢失
@@ -86,6 +88,8 @@ export class AuthTokenService {
     });
     // Refresh Token 只需 sub（用户ID）+ jti（会话标识）+ tokenType；
     // jti 用于隔离同一用户的不同会话，tokenType 防止 Refresh Token 被当作 Access Token 使用。
+    // fam 标识同一次登录的 token family：轮换时保持不变，新登录生成新值，
+    // 用于复用检测时区分「当前会话被重放」与「已被新登录取代的旧会话重放」。
     const refreshJti = randomUUID();
     const refreshToken = this.jwtService.sign(
       {
@@ -93,6 +97,7 @@ export class AuthTokenService {
         jti: refreshJti,
         tokenType: "refresh",
         sessionStart,
+        fam: sessionFamily,
       },
       { expiresIn: "7d" },
     );
@@ -111,6 +116,7 @@ export class AuthTokenService {
     jti?: string;
     tokenType?: string;
     sessionStart?: number;
+    fam?: string;
     iat?: number;
   } {
     try {
@@ -119,6 +125,7 @@ export class AuthTokenService {
         jti?: string;
         tokenType?: string;
         sessionStart?: number;
+        fam?: string;
         iat?: number;
       };
       // 白名单：只接受显式签发的 refresh 令牌，且必须带 jti
@@ -141,6 +148,7 @@ export class AuthTokenService {
         jti?: string;
         tokenType?: string;
         sessionStart?: number;
+        fam?: string;
         iat?: number;
       };
     } catch (error) {
@@ -192,6 +200,28 @@ export class AuthTokenService {
       return legacy.count > 0;
     }
     return false;
+  }
+
+  /**
+   * 按调用方读到的当前哈希条件吊销会话
+   *
+   * 用于 Refresh Token 复用检测：请求携带的旧 Token 已不是数据库中的
+   * 当前值，但它所属会话（family）仍是当前会话，因此需要吊销「当前」
+   * 会话。条件锁定读到的哈希，避免误伤期间刚完成的新登录。
+   *
+   * @param userId - 用户 ID
+   * @param expectedHash - 请求开始处理时读到的 refreshTokenHash
+   * @returns true 表示确实吊销了当前会话
+   */
+  async revokeSessionByHash(
+    userId: bigint,
+    expectedHash: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.sysUser.updateMany({
+      where: { userId, refreshTokenHash: expectedHash },
+      data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+    });
+    return result.count > 0;
   }
 
   /**

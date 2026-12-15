@@ -24,6 +24,10 @@ export interface RefreshParams {
   csrfToken: string;
   /** 请求头中的 CSRF Token */
   csrfHeader: string;
+  /** 客户端 IP（可选，用于复用告警的审计日志） */
+  ip?: string;
+  /** 客户端 User-Agent（可选，用于复用告警的审计日志） */
+  userAgent?: string;
 }
 
 /** 登出所需的 HTTP 参数 */
@@ -55,7 +59,13 @@ export class AuthHttpService {
     const refreshToken = req.cookies?.[names.refreshToken] ?? "";
     const csrfToken = req.cookies?.[names.csrfToken] ?? "";
     const csrfHeader = (req.headers["x-csrf-token"] as string) ?? "";
-    return { refreshToken, csrfToken, csrfHeader };
+    return {
+      refreshToken,
+      csrfToken,
+      csrfHeader,
+      ip: this.extractClientIp(req),
+      userAgent: (req.headers["user-agent"] as string) || "",
+    };
   }
 
   /**

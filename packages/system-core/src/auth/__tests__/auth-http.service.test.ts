@@ -36,6 +36,8 @@ describe("AuthHttpService", () => {
       refreshToken: "host-rt",
       csrfToken: "host-csrf",
       csrfHeader: "host-csrf",
+      ip: "0.0.0.0",
+      userAgent: "",
     });
   });
 
@@ -50,6 +52,25 @@ describe("AuthHttpService", () => {
       refreshToken: "rt",
       csrfToken: "csrf",
       csrfHeader: "csrf",
+      ip: "0.0.0.0",
+      userAgent: "",
+    });
+  });
+
+  it("刷新参数应携带客户端 IP 与 User-Agent 供复用告警审计", () => {
+    process.env.NODE_ENV = "development";
+    const req = {
+      ip: "10.1.2.3",
+      cookies: { refresh_token: "rt", csrf_token: "csrf" },
+      headers: {
+        "x-csrf-token": "csrf",
+        "user-agent": "vitest-agent",
+      },
+    } as unknown as Request;
+
+    expect(service.extractRefreshParams(req)).toMatchObject({
+      ip: "10.1.2.3",
+      userAgent: "vitest-agent",
     });
   });
 
@@ -74,6 +95,8 @@ describe("AuthHttpService", () => {
       refreshToken: "",
       csrfToken: "",
       csrfHeader: "",
+      ip: "0.0.0.0",
+      userAgent: "",
     });
     expect(service.extractLogoutParams(req)).toEqual({
       accessToken: undefined,

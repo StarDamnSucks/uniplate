@@ -257,7 +257,13 @@ export class AuthService {
       refreshToken,
       storedHash,
     );
-    if (!tokenValid) throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效" });
+    if (!tokenValid) {
+      // JWT 合法但哈希已不是当前值：可能是当前会话的旧 Token 被复用，
+      // 也可能是已被新登录取代的旧会话重放。前者吊销当前会话并告警，
+      // 后者只拒绝请求，避免旧 Token 变成踢人工具。
+      await this.handleRefreshTokenReuse(user, payload, storedHash, params);
+      throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效" });
+    }
 
     // ---- Rotation 检测 ----
     const rotation = await this.authTokenRotation.verifyRotation(
@@ -288,6 +294,8 @@ export class AuthService {
     const tokens = await this.authToken.generateTokens(
       userInfo,
       payload.sessionStart ?? payload.iat,
+      payload.fam ??
+        String(payload.sessionStart ?? payload.iat ?? ""),
     );
     const storeResult = await this.authToken.storeRefreshToken(
       user.userId,
@@ -511,6 +519,78 @@ export class AuthService {
   // ===================================================================
   // 私有辅助方法
   // ===================================================================
+
+  /**
+   * 处理 Refresh Token 复用
+   *
+   * 仅在确认是当前 token family 的旧 Token 被重放时吊销会话：
+   * 清空 Refresh Token 哈希、递增 authVersion（旧 Access Token 立即失效）、
+   * 清理 Rotation/CSRF 状态并写入安全告警日志。
+   *
+   * 条件更新锁定请求开始时读到的哈希：若期间用户重新登录，不会误伤新会话。
+   *
+   * @param user - 请求开始时查到的用户
+   * @param payload - 已通过 JWT 校验的 Refresh Token payload
+   * @param storedHash - 请求开始时数据库中的 refreshTokenHash
+   * @param params - 刷新请求参数（含 IP/User-Agent，用于审计日志）
+   */
+  private async handleRefreshTokenReuse(
+    user: { userId: bigint; username: string },
+    payload: { jti?: string; fam?: string },
+    storedHash: string,
+    params: RefreshParams,
+  ): Promise<void> {
+    const { reuse } = await this.authTokenRotation.detectReuse(
+      user.userId,
+      payload.jti,
+      payload.fam,
+    );
+    if (!reuse) {
+      this.logger.warn(
+        `旧会话的 Refresh Token 重放，已忽略（用户 ${user.userId}）`,
+      );
+      return;
+    }
+
+    let revoked = false;
+    try {
+      revoked = await this.authToken.revokeSessionByHash(
+        user.userId,
+        storedHash,
+      );
+    } catch (error) {
+      // 吊销失败不能把原本的 401 变成 500；至少留下告警供排查
+      this.logger.error(
+        `Refresh Token 复用后吊销会话失败（用户 ${user.userId}）`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return;
+    }
+    if (!revoked) {
+      this.logger.warn(
+        `检测到 Refresh Token 复用，但当前会话已变化，跳过吊销（用户 ${user.userId}）`,
+      );
+      return;
+    }
+
+    await this.rbacCache.invalidateFor({
+      entity: "user",
+      id: user.userId,
+      fields: ["status"],
+    });
+    await this.authTokenRotation.clearRotationKey(user.userId);
+    await this.authSecurity.clearCsrfToken(user.userId);
+    this.logger.error(
+      `检测到 Refresh Token 复用，已吊销会话（用户 ${user.userId}）`,
+    );
+    await this.recordLoginLog(
+      user.username,
+      params.ip,
+      0,
+      "检测到刷新令牌复用，已吊销会话，请重新登录",
+      params.userAgent,
+    );
+  }
 
   /**
    * 记录登录日志
