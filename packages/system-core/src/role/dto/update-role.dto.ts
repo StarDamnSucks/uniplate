@@ -16,7 +16,7 @@ import {
   Matches,
 } from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { Trim } from "@uniplate/server-core";
+import { IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import {
   DATA_SCOPE_VALUES,
@@ -26,7 +26,7 @@ import {
 /** 更新角色请求数据传输对象 */
 export class UpdateRoleDto {
   @ApiPropertyOptional({ description: "角色名称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "角色名称不能为空" })
   @IsString()
@@ -34,7 +34,7 @@ export class UpdateRoleDto {
   roleName?: string;
 
   @ApiPropertyOptional({ description: "角色标识" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "角色标识不能为空" })
   @IsString()
@@ -45,7 +45,7 @@ export class UpdateRoleDto {
   roleKey?: string;
 
   @ApiPropertyOptional({ description: "显示顺序" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "显示顺序不能为负数" })
@@ -56,7 +56,7 @@ export class UpdateRoleDto {
     description: "数据权限范围(1-5)",
     enum: [...DATA_SCOPE_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(DATA_SCOPE_VALUES, { message: "数据权限范围必须为 1-5" })
@@ -66,7 +66,7 @@ export class UpdateRoleDto {
     description: "状态(1正常 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })

@@ -15,17 +15,16 @@ import {
   Min,
   Matches,
   Validate,
-  ValidateIf,
 } from "class-validator";
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { MENU_TYPE_VALUES, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 更新菜单请求数据传输对象 */
 export class UpdateMenuDto {
   @ApiPropertyOptional({ description: "菜单名称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Trim()
   @IsNotEmpty({ message: "菜单名称不能为空" })
   @IsString()
@@ -36,7 +35,7 @@ export class UpdateMenuDto {
     description: "菜单类型(0目录 1菜单 2按钮)",
     enum: [...MENU_TYPE_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(MENU_TYPE_VALUES, {
@@ -45,7 +44,7 @@ export class UpdateMenuDto {
   menuType?: number;
 
   @ApiPropertyOptional({ description: "显示排序" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0, { message: "显示排序不能为负数" })
@@ -53,14 +52,14 @@ export class UpdateMenuDto {
   orderNum?: number;
 
   @ApiPropertyOptional({ description: "路由名称" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(255, { message: "路由名称不能超过255个字符" })
   routerName?: string;
 
   @ApiPropertyOptional({ description: "父菜单ID" })
   // 显式传入 null 时必须走类型校验返回 400，不能落到服务层 BigInt(null) 抛 500
-  @ValidateIf((o: UpdateMenuDto) => o.parentId !== undefined)
+  @IsOptionalNotNull()
   @IsBigIntId({
     allowZero: true,
     message: "父菜单ID必须为非负整数字符串且不能超出 int8 范围",
@@ -101,7 +100,7 @@ export class UpdateMenuDto {
   permission?: string | null;
 
   @ApiPropertyOptional({ description: "元信息(JSON字符串)" })
-  @IsOptional()
+  @IsOptionalNotNull()
   @IsString()
   @MaxLength(1024, { message: "元信息不能超过1024个字符" })
   @Validate(
@@ -122,7 +121,7 @@ export class UpdateMenuDto {
     description: "状态(1启用 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @IsOptional()
+  @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
