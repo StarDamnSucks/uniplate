@@ -66,6 +66,7 @@ model SysLoginInfoArchive {
   archivedAt      DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
 
   @@index([loginTime])
+  @@index([archivedAt])
   @@map("sys_login_info_archive")
 }
 
@@ -149,6 +150,7 @@ model SysOperationLogArchive {
   archivedAt       DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
 
   @@index([operationTime])
+  @@index([archivedAt])
   @@map("sys_operation_log_archive")
 }
 

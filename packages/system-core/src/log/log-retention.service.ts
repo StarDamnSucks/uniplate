@@ -30,6 +30,16 @@ export interface LogCleanupResult {
   conflicted: boolean;
 }
 
+/** 归档表清理结果 */
+export interface LogArchivePurgeResult {
+  /** 从操作日志归档表删除的条数 */
+  operationLogs: number;
+  /** 从登录日志归档表删除的条数 */
+  loginLogs: number;
+  /** 是否达到最大批次上限（可能仍有积压） */
+  truncated: boolean;
+}
+
 const DEFAULT_BATCH_SIZE = 5000;
 const MAX_BATCH_SIZE = 50000;
 const DEFAULT_MAX_BATCHES = 100;
@@ -44,6 +54,15 @@ const MAX_MAX_BATCHES = 1000;
  * 单删却只要 7 天」这种口径不一致。
  */
 export const DEFAULT_LOG_RETENTION_DAYS = 180;
+
+/**
+ * 归档表的默认保留天数
+ *
+ * 归档表保存的是已移出在线表的日志（含 username、IP、UA），不是永久存储：
+ * 没有上限就等于永不删除。默认 365 天，与在线表默认 180 天合计约 18 个月；
+ * 显式设置 LOG_ARCHIVE_RETENTION_DAYS=0 可关闭清理。
+ */
+export const DEFAULT_LOG_ARCHIVE_RETENTION_DAYS = 365;
 
 /**
  * 操作日志归档的内容指纹
@@ -89,6 +108,12 @@ interface DomainArchiveResult {
   conflicted: boolean;
 }
 
+/** 单域归档表清理结果 */
+interface DomainPurgeResult {
+  deleted: number;
+  truncated: boolean;
+}
+
 @Injectable()
 export class LogRetentionService {
   private readonly logger = new Logger(LogRetentionService.name);
@@ -116,6 +141,7 @@ export class LogRetentionService {
     // 空字符串（compose 里的空默认值）视为未配置，使用默认保留天数
     const raw = process.env.LOG_RETENTION_DAYS?.trim();
     const days = raw ? Number(raw) : DEFAULT_LOG_RETENTION_DAYS;
+    // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
     if (!Number.isFinite(days) || days <= 0) return;
 
     try {
@@ -123,6 +149,22 @@ export class LogRetentionService {
     } catch (error) {
       this.logger.error(
         "定时归档过期日志失败",
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
+    // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
+    const archiveRaw = process.env.LOG_ARCHIVE_RETENTION_DAYS?.trim();
+    const archiveDays = archiveRaw
+      ? Number(archiveRaw)
+      : DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
+    if (!Number.isFinite(archiveDays) || archiveDays <= 0) return;
+
+    try {
+      await this.purgeArchives(archiveDays);
+    } catch (error) {
+      this.logger.error(
+        "定时清理归档日志失败",
         error instanceof Error ? error.stack : String(error),
       );
     }
@@ -168,20 +210,12 @@ export class LogRetentionService {
 
     // 多副本/定时任务与手动清理可能并发：用 Redis 锁互斥，避免重复扫描
     // 与归档表写入放大。Redis 故障时降级为不加锁（与缓存降级策略一致）。
-    // 锁 TTL 按单轮最大批量估算，避免极端配置下锁提前过期导致双实例并发。
-    const lockTtlSeconds = Math.min(
-      3600,
-      Math.max(
-        LogRetentionService.LOCK_TTL_SECONDS,
-        Math.ceil((batchSize * maxBatches) / 1000),
-      ),
+    const guard = await this.startArchiveLock(
+      batchSize,
+      maxBatches,
+      Boolean(options?.throwOnBusy),
     );
-    const lock = await this.acquireLock(lockTtlSeconds);
-    if (!lock) {
-      if (options?.throwOnBusy) {
-        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档任务正在运行，请稍后重试" });
-      }
-      this.logger.warn("日志归档任务已在运行，跳过本次执行");
+    if (!guard) {
       return {
         operationLogs: 0,
         loginLogs: 0,
@@ -189,32 +223,6 @@ export class LogRetentionService {
         conflicted: false,
       };
     }
-
-    // Redis 不可用时默认仍降级执行（归档幂等，不能因缓存故障停掉保留策略）；
-    // 多实例部署可设 LOG_ARCHIVE_REQUIRE_LOCK=true，宁可不归档也不要并发重复扫描。
-    if (!lock.owner && process.env.LOG_ARCHIVE_REQUIRE_LOCK === "true") {
-      if (options?.throwOnBusy) {
-        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档锁不可用，请稍后重试" });
-      }
-      this.logger.warn(
-        "Redis 不可用且 LOG_ARCHIVE_REQUIRE_LOCK=true，跳过本次归档",
-      );
-      return {
-        operationLogs: 0,
-        loginLogs: 0,
-        truncated: false,
-        conflicted: false,
-      };
-    }
-
-    // 大批量归档可能超过锁 TTL：定期续期，避免锁过期后另一个实例并发归档
-    const renewTimer: ReturnType<typeof setInterval> | undefined = lock.owner
-      ? setInterval(
-          () => void this.renewLock(lock.owner, lockTtlSeconds),
-          LogRetentionService.renewIntervalMs(lockTtlSeconds),
-        )
-      : undefined;
-    renewTimer?.unref?.();
 
     try {
       let operations: DomainArchiveResult = {
@@ -276,9 +284,183 @@ export class LogRetentionService {
         conflicted: operations.conflicted || logins.conflicted,
       };
     } finally {
-      if (renewTimer) clearInterval(renewTimer);
-      await this.releaseLock(lock.owner);
+      await guard.release();
     }
+  }
+
+  /**
+   * 清理超过保留期的归档日志
+   *
+   * 归档表同样含个人数据（username、IP、UA），必须有保留上限；
+   * 按 archived_at（实际搬入时间）计算，超期直接物理删除。
+   *
+   * @param retentionDays - 归档表保留天数（必须大于 0）
+   */
+  async purgeArchives(retentionDays: number): Promise<LogArchivePurgeResult> {
+    if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+      throw new Error("retentionDays 必须为大于 0 的数字");
+    }
+
+    const cutoff = new Date(
+      Date.now() - retentionDays * 24 * 60 * 60 * 1000,
+    );
+    return this.purgeArchiveBefore(cutoff);
+  }
+
+  /**
+   * 删除 archived_at 早于 cutoff 的归档日志
+   *
+   * 与归档任务共用同一把锁；分批删除并用 SKIP LOCKED，
+   * 避免长事务与并发实例互相阻塞。
+   *
+   * @param cutoff - 归档截止时间（archived_at 早于该时间的行被删除）
+   * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
+   */
+  async purgeArchiveBefore(
+    cutoff: Date,
+    options?: { throwOnBusy?: boolean },
+  ): Promise<LogArchivePurgeResult> {
+    const batchSize = readPositiveIntEnv(
+      "LOG_ARCHIVE_BATCH_SIZE",
+      DEFAULT_BATCH_SIZE,
+      MAX_BATCH_SIZE,
+    );
+    const maxBatches = readPositiveIntEnv(
+      "LOG_ARCHIVE_MAX_BATCHES",
+      DEFAULT_MAX_BATCHES,
+      MAX_MAX_BATCHES,
+    );
+
+    const guard = await this.startArchiveLock(
+      batchSize,
+      maxBatches,
+      Boolean(options?.throwOnBusy),
+    );
+    if (!guard) {
+      return { operationLogs: 0, loginLogs: 0, truncated: false };
+    }
+
+    try {
+      let operation: DomainPurgeResult = { deleted: 0, truncated: false };
+      let login: DomainPurgeResult = { deleted: 0, truncated: false };
+      let firstError: unknown;
+
+      try {
+        operation = await this.purgeArchiveDomain(
+          "operation",
+          cutoff,
+          batchSize,
+          maxBatches,
+        );
+      } catch (error) {
+        firstError = error;
+        this.logger.error(
+          "清理操作日志归档表失败，继续尝试登录日志归档表",
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      try {
+        login = await this.purgeArchiveDomain(
+          "login",
+          cutoff,
+          batchSize,
+          maxBatches,
+        );
+      } catch (error) {
+        firstError ??= error;
+        this.logger.error(
+          "清理登录日志归档表失败",
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      if (firstError) {
+        throw firstError;
+      }
+
+      this.logger.log(
+        `已清理 ${operation.deleted} 条操作日志归档、` +
+          `${login.deleted} 条登录日志归档` +
+          `（archived_at 早于 ${cutoff.toISOString()}）`,
+      );
+
+      return {
+        operationLogs: operation.deleted,
+        loginLogs: login.deleted,
+        truncated: operation.truncated || login.truncated,
+      };
+    } finally {
+      await guard.release();
+    }
+  }
+
+  /**
+   * 分批清理单域归档表
+   *
+   * @param domain - 日志域
+   * @param cutoff - 归档截止时间
+   * @param batchSize - 单批条数
+   * @param maxBatches - 单轮最大批次
+   */
+  private async purgeArchiveDomain(
+    domain: LogDomain,
+    cutoff: Date,
+    batchSize: number,
+    maxBatches: number,
+  ): Promise<DomainPurgeResult> {
+    let deletedTotal = 0;
+
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      const rows =
+        domain === "operation"
+          ? await this.prisma.$queryRaw<Array<{ deleted: number }>>`
+              WITH doomed AS (
+                SELECT a.operation_id
+                FROM sys_operation_log_archive a
+                WHERE a.archived_at < ${cutoff}
+                ORDER BY a.archived_at, a.operation_id
+                LIMIT ${batchSize}
+                FOR UPDATE SKIP LOCKED
+              ),
+              deleted AS (
+                DELETE FROM sys_operation_log_archive a
+                USING doomed d
+                WHERE a.operation_id = d.operation_id
+                RETURNING 1
+              )
+              SELECT count(*)::int AS deleted FROM deleted
+            `
+          : await this.prisma.$queryRaw<Array<{ deleted: number }>>`
+              WITH doomed AS (
+                SELECT a.info_id
+                FROM sys_login_info_archive a
+                WHERE a.archived_at < ${cutoff}
+                ORDER BY a.archived_at, a.info_id
+                LIMIT ${batchSize}
+                FOR UPDATE SKIP LOCKED
+              ),
+              deleted AS (
+                DELETE FROM sys_login_info_archive a
+                USING doomed d
+                WHERE a.info_id = d.info_id
+                RETURNING 1
+              )
+              SELECT count(*)::int AS deleted FROM deleted
+            `;
+
+      const deleted = Number(rows[0]?.deleted ?? 0);
+      deletedTotal += deleted;
+      if (deleted < batchSize) {
+        return { deleted: deletedTotal, truncated: false };
+      }
+    }
+
+    this.logger.warn(
+      `${domain === "operation" ? "操作日志" : "登录日志"}归档表清理达到最大批次 ` +
+        `${maxBatches}，可能仍有积压`,
+    );
+    return { deleted: deletedTotal, truncated: true };
   }
 
   /**
@@ -408,6 +590,68 @@ export class LogRetentionService {
     if (Number(row?.online ?? 0) === 0) return "missing";
     // 兜底：既没删掉也没检测到冲突，保守拒绝删除
     return "conflict";
+  }
+
+  /**
+   * 获取归档互斥锁并启动续期
+   *
+   * 归档与归档表清理共用同一把锁：两者都读写归档表，串行执行避免
+   * 并发扫描与写入放大。
+   *
+   * @param batchSize - 单批条数（用于估算锁 TTL）
+   * @param maxBatches - 单轮最大批次（用于估算锁 TTL）
+   * @param throwOnBusy - 锁被占用时抛 409，而不是静默跳过
+   * @returns 成功时返回 `release`；按策略跳过时返回 null
+   */
+  private async startArchiveLock(
+    batchSize: number,
+    maxBatches: number,
+    throwOnBusy: boolean,
+  ): Promise<{ release: () => Promise<void> } | null> {
+    // 锁 TTL 按单轮最大批量估算，避免极端配置下锁提前过期导致双实例并发。
+    const lockTtlSeconds = Math.min(
+      3600,
+      Math.max(
+        LogRetentionService.LOCK_TTL_SECONDS,
+        Math.ceil((batchSize * maxBatches) / 1000),
+      ),
+    );
+    const lock = await this.acquireLock(lockTtlSeconds);
+    if (!lock) {
+      if (throwOnBusy) {
+        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档任务正在运行，请稍后重试" });
+      }
+      this.logger.warn("日志归档任务已在运行，跳过本次执行");
+      return null;
+    }
+
+    // Redis 不可用时默认仍降级执行（归档幂等，不能因缓存故障停掉保留策略）；
+    // 多实例部署可设 LOG_ARCHIVE_REQUIRE_LOCK=true，宁可不归档也不要并发重复扫描。
+    if (!lock.owner && process.env.LOG_ARCHIVE_REQUIRE_LOCK === "true") {
+      if (throwOnBusy) {
+        throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档锁不可用，请稍后重试" });
+      }
+      this.logger.warn(
+        "Redis 不可用且 LOG_ARCHIVE_REQUIRE_LOCK=true，跳过本次执行",
+      );
+      return null;
+    }
+
+    // 大批量归档可能超过锁 TTL：定期续期，避免锁过期后另一个实例并发归档
+    const renewTimer: ReturnType<typeof setInterval> | undefined = lock.owner
+      ? setInterval(
+          () => void this.renewLock(lock.owner, lockTtlSeconds),
+          LogRetentionService.renewIntervalMs(lockTtlSeconds),
+        )
+      : undefined;
+    renewTimer?.unref?.();
+
+    return {
+      release: async () => {
+        if (renewTimer) clearInterval(renewTimer);
+        await this.releaseLock(lock.owner);
+      },
+    };
   }
 
   /**

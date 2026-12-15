@@ -3,10 +3,13 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { LogRetentionService } from "../log-retention.service";
 
 type ArchiveResult = { deleted: number; inserted: number; conflicted?: number };
+type PurgeResult = { deleted: number };
 
 /** 归档查询 mock：按队列顺序返回结果，可注入 Error 模拟失败 */
 function createPrisma() {
   const queue: Array<ArchiveResult | Error> = [];
+  /** 归档表清理查询的结果队列（SQL 含 doomed 标记） */
+  const purgeQueue: Array<PurgeResult | Error> = [];
   let pendingResult = false;
   const $queryRaw = vi.fn(async (...args: unknown[]) => {
     // 探测「是否仍有积压」的查询不消费队列，默认返回无积压
@@ -17,6 +20,11 @@ function createPrisma() {
     if (sql.includes("AS pending")) {
       return [{ pending: pendingResult }];
     }
+    if (sql.includes("doomed")) {
+      const next = purgeQueue.shift();
+      if (next instanceof Error) throw next;
+      return [{ deleted: next?.deleted ?? 0 }];
+    }
 
     const next = queue.shift();
     if (next instanceof Error) throw next;
@@ -25,6 +33,7 @@ function createPrisma() {
   return {
     $queryRaw,
     queue,
+    purgeQueue,
     setPending: (value: boolean) => {
       pendingResult = value;
     },
@@ -174,6 +183,7 @@ describe("LogRetentionService 归档", () => {
 
   it("配置保留天数后定时任务应执行归档", async () => {
     vi.stubEnv("LOG_RETENTION_DAYS", "90");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "0");
     prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
 
     await service.handleCron();
@@ -456,6 +466,140 @@ describe("LogRetentionService 归档", () => {
         expect.any(String),
       );
     });
+  });
+});
+
+describe("LogRetentionService 归档表清理", () => {
+  let prisma: ReturnType<typeof createPrisma>;
+  let redis: ReturnType<typeof createRedis>;
+  let service: LogRetentionService;
+
+  beforeEach(() => {
+    prisma = createPrisma();
+    redis = createRedis();
+    service = new LogRetentionService(prisma as any, redis as any);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** 只统计真正打到归档表清理的查询（SQL 含 doomed 标记） */
+  const purgeCalls = () =>
+    prisma.$queryRaw.mock.calls.filter((call) =>
+      String(call[0]).includes("doomed"),
+    );
+
+  it("应按 archived_at 分批删除两类归档表", async () => {
+    vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "2");
+    prisma.purgeQueue.push({ deleted: 2 }, { deleted: 0 }, { deleted: 1 });
+
+    const result = await service.purgeArchives(365);
+
+    expect(result).toEqual({
+      operationLogs: 2,
+      loginLogs: 1,
+      truncated: false,
+    });
+    expect(purgeCalls()).toHaveLength(3);
+    const firstArgs = purgeCalls()[0];
+    // 按 archived_at 的截止时间与批大小都应作为参数传入
+    expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
+    expect(firstArgs).toContain(2);
+    expect(String(firstArgs[0])).toContain("archived_at");
+  });
+
+  it("未配置归档保留期时应按默认 365 天清理", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
+
+    await service.handleCron();
+
+    const purge = purgeCalls();
+    expect(purge).toHaveLength(2);
+    const cutoff = purge[0].find((arg) => arg instanceof Date) as Date;
+    const expected = Date.now() - 365 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(cutoff.getTime() - expected)).toBeLessThan(5000);
+  });
+
+  it("LOG_ARCHIVE_RETENTION_DAYS=0 时跳过归档表清理", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "0");
+    prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
+
+    await service.handleCron();
+
+    expect(purgeCalls()).toHaveLength(0);
+  });
+
+  it("达到最大批次时应标记 truncated 并告警", async () => {
+    vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "2");
+    vi.stubEnv("LOG_ARCHIVE_MAX_BATCHES", "2");
+    prisma.purgeQueue.push({ deleted: 2 }, { deleted: 2 }, { deleted: 0 });
+    const warn = vi
+      .spyOn(Logger.prototype, "warn")
+      .mockImplementation(() => {});
+
+    const result = await service.purgeArchives(365);
+
+    expect(result).toEqual({
+      operationLogs: 4,
+      loginLogs: 0,
+      truncated: true,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("达到最大批次"),
+    );
+  });
+
+  it("锁被占用时定时清理应跳过，手动清理应报冲突", async () => {
+    redis = createRedis(null);
+    service = new LogRetentionService(prisma as any, redis as any);
+    vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
+
+    await expect(service.purgeArchives(365)).resolves.toEqual({
+      operationLogs: 0,
+      loginLogs: 0,
+      truncated: false,
+    });
+    await expect(
+      service.purgeArchiveBefore(new Date(), { throwOnBusy: true }),
+    ).rejects.toThrow("正在运行");
+    expect(purgeCalls()).toHaveLength(0);
+  });
+
+  it("操作日志归档表清理失败时仍清理登录日志并抛出首个错误", async () => {
+    prisma.purgeQueue.push(new Error("operation purge failed"), {
+      deleted: 0,
+    });
+
+    await expect(service.purgeArchives(365)).rejects.toThrow(
+      "operation purge failed",
+    );
+    expect(purgeCalls()).toHaveLength(2);
+  });
+
+  it("归档保留天数非法时应拒绝执行", async () => {
+    await expect(service.purgeArchives(0)).rejects.toThrow("retentionDays");
+    await expect(service.purgeArchives(Number.NaN)).rejects.toThrow(
+      "retentionDays",
+    );
+    expect(purgeCalls()).toHaveLength(0);
+  });
+
+  it("定时任务中归档表清理失败不应崩溃", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
+    const error = vi
+      .spyOn(Logger.prototype, "error")
+      .mockImplementation(() => {});
+    vi.spyOn(service, "purgeArchives").mockRejectedValueOnce(new Error("boom"));
+
+    await expect(service.handleCron()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith(
+      "定时清理归档日志失败",
+      expect.any(String),
+    );
   });
 });
 

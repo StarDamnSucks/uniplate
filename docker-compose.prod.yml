@@ -211,6 +211,8 @@ services:
       IP_GEO_API_URL: ${IP_GEO_API_URL:-}
       # 在线日志表保留天数，0 表示不归档
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
+      # 归档表保留天数（按 archived_at），0 表示不清理；总保留期约为两者之和
+      LOG_ARCHIVE_RETENTION_DAYS: ${LOG_ARCHIVE_RETENTION_DAYS:-365}
       # 过期日志搬入归档表的单批条数与每类日志最大批次数
       LOG_ARCHIVE_BATCH_SIZE: ${LOG_ARCHIVE_BATCH_SIZE:-5000}
       LOG_ARCHIVE_MAX_BATCHES: ${LOG_ARCHIVE_MAX_BATCHES:-100}
