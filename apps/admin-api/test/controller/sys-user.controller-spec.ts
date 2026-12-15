@@ -116,6 +116,64 @@ describe("用户管理模块 (controller)", () => {
         });
     });
 
+    it("空串状态参数应按未传处理，而不是静默筛选停用", () => {
+      mockSysUserService.list.mockResolvedValue({
+        rows: [mockUser],
+        total: 1,
+        pageNum: 1,
+        pageSize: 10,
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-users?status=")
+        .expect(200)
+        .expect(() => {
+          const [query] = mockSysUserService.list.mock.calls[0] as [
+            Record<string, unknown>,
+          ];
+          expect(query.status).toBeUndefined();
+        });
+    });
+
+    it("status=0 应保留为明确的停用筛选", () => {
+      mockSysUserService.list.mockResolvedValue({
+        rows: [],
+        total: 0,
+        pageNum: 1,
+        pageSize: 10,
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-users?status=0")
+        .expect(200)
+        .expect(() => {
+          expect(mockSysUserService.list).toHaveBeenCalledWith(
+            expect.objectContaining({ status: 0 }),
+            expect.anything(),
+          );
+        });
+    });
+
+    it("空串分页参数不应返回 400", () => {
+      mockSysUserService.list.mockResolvedValue({
+        rows: [mockUser],
+        total: 1,
+        pageNum: 1,
+        pageSize: 10,
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-users?pageNum=&pageSize=")
+        .expect(200)
+        .expect(() => {
+          const [query] = mockSysUserService.list.mock.calls[0] as [
+            Record<string, unknown>,
+          ];
+          expect(query.pageNum).toBeUndefined();
+          expect(query.pageSize).toBeUndefined();
+        });
+    });
+
     it("支持分页参数", () => {
       mockSysUserService.list.mockResolvedValue({
         rows: [mockUser],

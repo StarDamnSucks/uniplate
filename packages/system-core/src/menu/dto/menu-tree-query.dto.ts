@@ -5,8 +5,8 @@
  */
 
 import { IsOptional, IsInt, IsIn } from "class-validator";
-import { Type } from "class-transformer";
 import { ApiPropertyOptional } from "@nestjs/swagger";
+import { ToNumber } from "@uniplate/server-core";
 import { MENU_TYPE_VALUES } from "@uniplate/contracts";
 
 /** 菜单树查询参数 DTO */
@@ -16,7 +16,7 @@ export class MenuTreeQueryDto {
     enum: [...MENU_TYPE_VALUES],
   })
   @IsOptional()
-  @Type(() => Number)
+  @ToNumber()
   @IsInt()
   @IsIn(MENU_TYPE_VALUES, { message: "菜单类型必须为 0、1 或 2" })
   menuType?: number;

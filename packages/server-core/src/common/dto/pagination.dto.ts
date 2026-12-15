@@ -14,7 +14,6 @@ import {
   Min,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 
 import {
   DEFAULT_PAGE_NUM,
@@ -23,12 +22,13 @@ import {
   MAX_PAGE_SIZE,
 } from '../utils/pagination';
 import { Trim } from '../decorators/trim.decorator';
+import { ToNumber } from '../decorators/to-number.decorator';
 
 /** 分页查询数据传输对象 */
 export class PaginationDto {
   @ApiPropertyOptional({ description: '页码', default: DEFAULT_PAGE_NUM })
   @IsOptional()
-  @Type(() => Number)
+  @ToNumber()
   @IsInt()
   @Min(1)
   // 与 getPaginationArgs 的上限共用同一常量：越界直接 400，
@@ -38,7 +38,7 @@ export class PaginationDto {
 
   @ApiPropertyOptional({ description: '每页条数', default: DEFAULT_PAGE_SIZE })
   @IsOptional()
-  @Type(() => Number)
+  @ToNumber()
   @IsInt()
   @Min(1)
   @Max(MAX_PAGE_SIZE)

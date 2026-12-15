@@ -31,6 +31,7 @@ export * from "./common/interfaces/operation-log-writer";
 export * from "./common/build-tree";
 export * from "./common/decorators/biz-log.decorator";
 export * from "./common/decorators/trim.decorator";
+export * from "./common/decorators/to-number.decorator";
 export * from "./common/guards/throttler.guard";
 export * from "./common/guards/ip-allowlist.guard";
 export * from "./common/app-providers";
