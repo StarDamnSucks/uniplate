@@ -26,7 +26,12 @@ import { ToNumber } from '../decorators/to-number.decorator';
 
 /** 分页查询数据传输对象 */
 export class PaginationDto {
-  @ApiPropertyOptional({ description: '页码', default: DEFAULT_PAGE_NUM })
+  @ApiPropertyOptional({
+    description: '页码',
+    default: DEFAULT_PAGE_NUM,
+    minimum: 1,
+    maximum: MAX_PAGE_NUM,
+  })
   @IsOptional()
   @ToNumber()
   @IsInt()
@@ -36,7 +41,12 @@ export class PaginationDto {
   @Max(MAX_PAGE_NUM, { message: '页码超出允许范围' })
   pageNum?: number = DEFAULT_PAGE_NUM;
 
-  @ApiPropertyOptional({ description: '每页条数', default: DEFAULT_PAGE_SIZE })
+  @ApiPropertyOptional({
+    description: '每页条数',
+    default: DEFAULT_PAGE_SIZE,
+    minimum: 1,
+    maximum: MAX_PAGE_SIZE,
+  })
   @IsOptional()
   @ToNumber()
   @IsInt()

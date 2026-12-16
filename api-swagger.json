@@ -786,6 +786,8 @@
             "in": "query",
             "description": "页码",
             "schema": {
+              "minimum": 1,
+              "maximum": 10000,
               "default": 1,
               "type": "number"
             }
@@ -796,6 +798,8 @@
             "in": "query",
             "description": "每页条数",
             "schema": {
+              "minimum": 1,
+              "maximum": 100,
               "default": 10,
               "type": "number"
             }
@@ -1760,6 +1764,8 @@
             "in": "query",
             "description": "页码",
             "schema": {
+              "minimum": 1,
+              "maximum": 10000,
               "default": 1,
               "type": "number"
             }
@@ -1770,6 +1776,8 @@
             "in": "query",
             "description": "每页条数",
             "schema": {
+              "minimum": 1,
+              "maximum": 100,
               "default": 10,
               "type": "number"
             }
@@ -3844,6 +3852,8 @@
             "in": "query",
             "description": "页码",
             "schema": {
+              "minimum": 1,
+              "maximum": 10000,
               "default": 1,
               "type": "number"
             }
@@ -3854,6 +3864,8 @@
             "in": "query",
             "description": "每页条数",
             "schema": {
+              "minimum": 1,
+              "maximum": 100,
               "default": 10,
               "type": "number"
             }
@@ -3927,6 +3939,8 @@
             "in": "query",
             "description": "业务类型",
             "schema": {
+              "minimum": 0,
+              "maximum": 32767,
               "type": "number"
             }
           },
@@ -4382,6 +4396,8 @@
             "in": "query",
             "description": "页码",
             "schema": {
+              "minimum": 1,
+              "maximum": 10000,
               "default": 1,
               "type": "number"
             }
@@ -4392,6 +4408,8 @@
             "in": "query",
             "description": "每页条数",
             "schema": {
+              "minimum": 1,
+              "maximum": 100,
               "default": 10,
               "type": "number"
             }
@@ -5939,7 +5957,9 @@
           "roleSort": {
             "type": "number",
             "description": "显示顺序",
-            "default": 0
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "dataScope": {
             "type": "number",
@@ -5993,7 +6013,9 @@
           },
           "roleSort": {
             "type": "number",
-            "description": "显示顺序"
+            "description": "显示顺序",
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "dataScope": {
             "type": "number",
@@ -6181,7 +6203,9 @@
           "orderNum": {
             "type": "number",
             "description": "显示排序",
-            "default": 0
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "routerName": {
             "type": "string",
@@ -6244,7 +6268,9 @@
           },
           "orderNum": {
             "type": "number",
-            "description": "显示排序"
+            "description": "显示排序",
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "routerName": {
             "type": "string",
@@ -6424,7 +6450,9 @@
           "orderNum": {
             "type": "number",
             "description": "显示顺序",
-            "default": 0
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "leader": {
             "type": "string",
@@ -6468,7 +6496,9 @@
           },
           "orderNum": {
             "type": "number",
-            "description": "显示顺序"
+            "description": "显示顺序",
+            "minimum": 0,
+            "maximum": 2147483647
           },
           "leader": {
             "type": "string",

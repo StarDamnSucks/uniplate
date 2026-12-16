@@ -46,7 +46,12 @@ export class CreateRoleDto {
   })
   roleKey!: string;
 
-  @ApiPropertyOptional({ description: "显示顺序", default: 0 })
+  @ApiPropertyOptional({
+    description: "显示顺序",
+    default: 0,
+    minimum: 0,
+    maximum: 2_147_483_647,
+  })
   @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
@@ -78,6 +83,7 @@ export class CreateRoleDto {
 
   @ApiPropertyOptional({ description: "备注", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(512, { message: "备注不能超过512个字符" })
   remark?: string | null;

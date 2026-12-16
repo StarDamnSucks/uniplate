@@ -16,7 +16,7 @@
  */
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { Injectable, InternalServerErrorException, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "@uniplate/server-core";
@@ -259,7 +259,12 @@ export class AuthTokenService {
   private hashRefreshToken(token: string): string {
     const secret = process.env.JWT_SECRET;
     if (!secret) {
-      throw new Error("JWT_SECRET 未设置，无法哈希 Refresh Token");
+      // 启动时 env.ts 已校验过 JWT_SECRET，这里只是防御性兜底：
+      // 属于服务端配置错误，用 5xx 领域异常而不是裸 Error。
+      throw new InternalServerErrorException({
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message: "认证服务配置错误：JWT_SECRET 未设置",
+      });
     }
     return createHmac("sha256", secret).update(token).digest("hex");
   }

@@ -57,7 +57,11 @@ export class ListOperationLogDto extends PaginationDto {
   @IsIn(LOG_STATUS_VALUES, { message: '状态必须为 0(失败) 或 1(成功)' })
   status?: number;
 
-  @ApiPropertyOptional({ description: '业务类型' })
+  @ApiPropertyOptional({
+    description: '业务类型',
+    minimum: 0,
+    maximum: 32767,
+  })
   @IsOptional()
   @ToNumber()
   @IsInt()

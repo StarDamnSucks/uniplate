@@ -15,6 +15,7 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   UnauthorizedException,
   Inject,
 } from "@nestjs/common";
@@ -44,7 +45,7 @@ export class PermissionsGuard implements CanActivate {
    * 校验当前请求是否具有访问权限
    *
    * @param context - 执行上下文，包含请求信息和路由元数据
-   * @returns true 允许访问，false 拒绝访问（返回 403）
+   * @returns true 允许访问；权限不足时抛出 403 ForbiddenException
    */
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // 从路由处理器和控制器类上获取所需的权限标识
@@ -84,14 +85,20 @@ export class PermissionsGuard implements CanActivate {
 
     // AND 语义：必须拥有全部 RequirePermissions 声明的权限
     if (!requiredPermissions.every((perm) => userPermissions.has(perm))) {
-      return false;
+      throw new ForbiddenException({
+        code: ERROR_CODES.RBAC_FORBIDDEN,
+        message: "权限不足，无法访问该资源",
+      });
     }
     // anyOf 语义：命中任意一个 RequireAnyPermissions 声明的权限即可
     if (
       requiredAnyPermissions.length > 0 &&
       !requiredAnyPermissions.some((perm) => userPermissions.has(perm))
     ) {
-      return false;
+      throw new ForbiddenException({
+        code: ERROR_CODES.RBAC_FORBIDDEN,
+        message: "权限不足，无法访问该资源",
+      });
     }
     return true;
   }

@@ -155,20 +155,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
         }
       }
 
-      // HttpException 的消息通常是主动抛出的安全文案（如 503 健康检查），
-      // 仅在 production 隐藏 5xx；未处理异常另见下方分支。
-      if (process.env.NODE_ENV === "production") {
-        if (status >= 500) {
+      // HttpException 的消息通常是主动抛出的安全文案（如 503 健康检查）。
+      // 5xx 无论环境都写日志（非生产同样需要堆栈定位），仅生产环境隐藏消息。
+      if (status >= 500) {
+        if (process.env.NODE_ENV === "production") {
           message = "服务器内部错误";
-          this.logException("Server error:", exception);
-        } else if (status >= 400) {
-          // 精确匹配 Prisma 错误码（如 P2002 表示唯一约束冲突）并替换为通用提示
-          // 避免误伤正常错误消息中的关键词（如 "constraint" 出现在业务校验消息中）
-          if (exception instanceof Error && "code" in exception) {
-            const prismaCode = (exception as { code: string }).code;
-            if (/^P\d{4}$/.test(prismaCode)) {
-              message = "数据校验失败";
-            }
+        }
+        this.logException("Server error:", exception);
+      } else if (process.env.NODE_ENV === "production" && status >= 400) {
+        // 精确匹配 Prisma 错误码（如 P2002 表示唯一约束冲突）并替换为通用提示
+        // 避免误伤正常错误消息中的关键词（如 "constraint" 出现在业务校验消息中）
+        if (exception instanceof Error && "code" in exception) {
+          const prismaCode = (exception as { code: string }).code;
+          if (/^P\d{4}$/.test(prismaCode)) {
+            message = "数据校验失败";
           }
         }
       }
@@ -210,6 +210,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     } else {
       // 非 Error 类型的异常（如 string、number）
+      this.logException("Unknown exception:", exception);
       message =
         process.env.NODE_ENV === "development"
           ? `未知异常: ${String(exception)}`

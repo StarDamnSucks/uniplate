@@ -39,7 +39,11 @@ export class UpdateDeptDto {
   })
   parentId?: string;
 
-  @ApiPropertyOptional({ description: "显示顺序" })
+  @ApiPropertyOptional({
+    description: "显示顺序",
+    minimum: 0,
+    maximum: 2_147_483_647,
+  })
   @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
@@ -49,6 +53,7 @@ export class UpdateDeptDto {
 
   @ApiPropertyOptional({ description: "负责人", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(64, { message: "负责人不能超过64个字符" })
   leader?: string | null;
@@ -59,6 +64,7 @@ export class UpdateDeptDto {
     nullable: true,
   })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(18, { message: "联系电话不能超过18个字符" })
   // 只限制长度：历史数据里的座机/分机号不应阻塞部门编辑，
@@ -67,6 +73,7 @@ export class UpdateDeptDto {
 
   @ApiPropertyOptional({ description: "邮箱", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsEmail({}, { message: "邮箱格式不正确" })
   @MaxLength(128, { message: "邮箱不能超过128个字符" })
   @IsString()

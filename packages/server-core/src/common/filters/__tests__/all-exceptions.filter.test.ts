@@ -11,8 +11,6 @@ import { AllExceptionsFilter } from "../all-exceptions.filter";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { ERROR_CODES } from "@uniplate/contracts";
 
-import { BizException } from "../../exceptions/biz.exception";
-
 describe("AllExceptionsFilter", () => {
   let filter: AllExceptionsFilter;
   let mockResponse: any;
@@ -238,11 +236,10 @@ describe("AllExceptionsFilter", () => {
     }
   });
 
-  it("BizException 应使用自带业务错误码", () => {
-    const exception = new BizException(
-      ERROR_CODES.AUTH_INVALID_CREDENTIALS,
-      "用户名或密码错误",
-      401,
+  it("HttpException 携带业务错误码时应原样使用", () => {
+    const exception = new HttpException(
+      { code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" },
+      HttpStatus.UNAUTHORIZED,
     );
 
     filter.catch(exception, mockHost);
@@ -251,6 +248,27 @@ describe("AllExceptionsFilter", () => {
     expect(mockResponse.json).toHaveBeenCalledWith({
       code: ERROR_CODES.AUTH_INVALID_CREDENTIALS,
       message: "用户名或密码错误",
+      data: null,
+    });
+  });
+
+  it("非生产环境的 5xx HttpException 也应写错误日志", () => {
+    vi.stubEnv("NODE_ENV", "test");
+    const errorSpy = vi
+      .spyOn((filter as any).logger, "error")
+      .mockImplementation(() => undefined);
+    const exception = new HttpException(
+      "upstream failed",
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(mockResponse.status).toHaveBeenCalledWith(503);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: ERROR_CODES.SERVICE_UNAVAILABLE,
+      message: "upstream failed",
       data: null,
     });
   });

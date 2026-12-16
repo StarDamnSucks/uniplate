@@ -18,6 +18,8 @@
  * 必须在调用处显式过滤 deletedAt / deleted_at。
  */
 
+import { SoftDeleteError } from "../../../common/exceptions/soft-delete.error";
+
 /** 启用软删除的模型列表（关联表如 SysUserRole、日志表如 SysOperationLog 不使用软删除） */
 const SOFT_DELETE_MODELS = ["SysUser", "SysRole", "SysMenu", "SysDept"];
 
@@ -110,7 +112,7 @@ export const softDeleteExtension = {
           // upsert 在软删除模型上语义不明确：where 带 deletedAt:null 时
           // 已删记录匹配不到，会走 create；带显式主键会 P2002，不带主键
           // 则被部分唯一索引放行，产生「一死一活」两条同名记录。
-          throw new Error(
+          throw new SoftDeleteError(
             `[soft-delete] ${model}.upsert() 语义不明确（可能复活已删除记录或产生重复行）。` +
               "请改用 findFirst + update/create；恢复已删除记录请使用 restoreSoftDeleted()。",
           );
@@ -121,7 +123,7 @@ export const softDeleteExtension = {
       /** 删除操作：拦截硬删除，抛出异常引导开发者使用软删除 */
       async delete({ args, query, model }: any) {
         if (isSoftDeleteModel(model)) {
-          throw new Error(
+          throw new SoftDeleteError(
             `[soft-delete] ${model}.delete() 已被禁用，请使用 update({ where: ..., data: { deletedAt: new Date() } }) 实现软删除`,
           );
         }
@@ -129,7 +131,7 @@ export const softDeleteExtension = {
       },
       async deleteMany({ args, query, model }: any) {
         if (isSoftDeleteModel(model)) {
-          throw new Error(
+          throw new SoftDeleteError(
             `[soft-delete] ${model}.deleteMany() 已被禁用，请使用 updateMany({ where: ..., data: { deletedAt: new Date() } }) 实现软删除`,
           );
         }

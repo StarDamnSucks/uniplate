@@ -3,10 +3,12 @@
  */
 import { IsNotEmpty, IsString, MaxLength } from "class-validator";
 import { ApiProperty } from "@nestjs/swagger";
+import { Trim } from "@uniplate/server-core";
 
 /** 解除登录锁定请求 */
 export class UnlockAccountDto {
   @ApiProperty({ description: "用户名", example: "admin" })
+  @Trim()
   @IsNotEmpty({ message: "用户名不能为空" })
   @IsString()
   @MaxLength(64, { message: "用户名不能超过64个字符" })
