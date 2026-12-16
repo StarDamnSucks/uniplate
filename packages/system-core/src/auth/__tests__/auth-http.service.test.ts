@@ -5,8 +5,8 @@
  * 读写两侧必须一致，否则会出现「登录写进去、刷新读不出来」。
  */
 
-import type { Request } from "express";
 import { AuthHttpService } from "../auth-http.service";
+import type { HttpRequestLike } from "../http-context";
 
 describe("AuthHttpService", () => {
   const originalNodeEnv = process.env.NODE_ENV;
@@ -22,7 +22,7 @@ describe("AuthHttpService", () => {
 
   it("生产环境从 __Host- Cookie 读取 refresh/csrf", () => {
     process.env.NODE_ENV = "production";
-    const req = {
+    const req: HttpRequestLike = {
       cookies: {
         "__Host-refresh_token": "host-rt",
         "__Host-csrf_token": "host-csrf",
@@ -30,7 +30,7 @@ describe("AuthHttpService", () => {
         csrf_token: "legacy-csrf",
       },
       headers: { "x-csrf-token": "host-csrf" },
-    } as unknown as Request;
+    };
 
     expect(service.extractRefreshParams(req)).toEqual({
       refreshToken: "host-rt",
@@ -43,10 +43,10 @@ describe("AuthHttpService", () => {
 
   it("开发环境读取无前缀 Cookie", () => {
     process.env.NODE_ENV = "development";
-    const req = {
+    const req: HttpRequestLike = {
       cookies: { refresh_token: "rt", csrf_token: "csrf" },
       headers: { "x-csrf-token": "csrf" },
-    } as unknown as Request;
+    };
 
     expect(service.extractRefreshParams(req)).toEqual({
       refreshToken: "rt",
@@ -59,14 +59,14 @@ describe("AuthHttpService", () => {
 
   it("刷新参数应携带客户端 IP 与 User-Agent 供复用告警审计", () => {
     process.env.NODE_ENV = "development";
-    const req = {
+    const req: HttpRequestLike = {
       ip: "10.1.2.3",
       cookies: { refresh_token: "rt", csrf_token: "csrf" },
       headers: {
         "x-csrf-token": "csrf",
         "user-agent": "vitest-agent",
       },
-    } as unknown as Request;
+    };
 
     expect(service.extractRefreshParams(req)).toMatchObject({
       ip: "10.1.2.3",
@@ -76,10 +76,10 @@ describe("AuthHttpService", () => {
 
   it("登出参数按同一套 Cookie 名读取 refresh token", () => {
     process.env.NODE_ENV = "production";
-    const req = {
+    const req: HttpRequestLike = {
       cookies: { "__Host-refresh_token": "host-rt" },
       headers: { authorization: "Bearer access-token" },
-    } as unknown as Request;
+    };
 
     expect(service.extractLogoutParams(req)).toEqual({
       accessToken: "access-token",
@@ -89,7 +89,7 @@ describe("AuthHttpService", () => {
 
   it("缺少 Cookie 时返回空字符串/undefined", () => {
     process.env.NODE_ENV = "development";
-    const req = { cookies: {}, headers: {} } as unknown as Request;
+    const req: HttpRequestLike = { cookies: {}, headers: {} };
 
     expect(service.extractRefreshParams(req)).toEqual({
       refreshToken: "",

@@ -8,9 +8,10 @@
 
 import { UnauthorizedException } from "@nestjs/common";
 import { JwtStrategy } from "../jwt.strategy";
+import type { HttpRequestLike } from "../http-context";
 
-/** 模拟请求对象（必须包含 headers，否则 ExtractJwt 会抛 TypeError） */
-const mockReq = { headers: {} } as any;
+/** 模拟请求对象（最小请求接口只需要 headers） */
+const mockReq: HttpRequestLike = { headers: {} };
 
 describe("JwtStrategy", () => {
   let strategy: JwtStrategy;
@@ -182,9 +183,9 @@ describe("JwtStrategy", () => {
   });
 
   it("Redis 故障时黑名单检查放行，状态校验回退数据库", async () => {
-    const req = {
+    const req: HttpRequestLike = {
       headers: { authorization: "Bearer some-access-token" },
-    } as any;
+    };
     mockRedis.get.mockImplementation((key: string) =>
       key.startsWith("auth:blacklist:")
         ? Promise.reject(new Error("redis down"))

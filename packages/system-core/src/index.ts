@@ -35,6 +35,13 @@ export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
 
 // ── 响应辅助 ──
 export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";
+export type {
+  HttpCookieOptions,
+  HttpHeaders,
+  HttpRequestLike,
+  HttpResponseLike,
+  SecureRequest,
+} from "./auth/http-context";
 export { buildDataScopeFilter } from "./rbac/data-scope";
 
 // ── HTTP 契约 DTO（controller 直接引用） ──
