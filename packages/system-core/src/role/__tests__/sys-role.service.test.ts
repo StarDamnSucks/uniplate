@@ -1050,6 +1050,13 @@ describe("SysRoleService", () => {
         service.assignMenus(BigInt(4), ["10"], normalUser),
       ).rejects.toThrow("不能授予自身不具备的权限");
       expect(mockPrisma.sysRoleMenu.createMany).not.toHaveBeenCalled();
+
+      // 回归 #51：FOR SHARE 查询必须选出 permission，否则子集校验拿到的恒为
+      // undefined，`missing` 永远为空，校验形同虚设。
+      const shareSql = (
+        mockPrisma.$queryRaw.mock.calls[0][0] as { strings: string[] }
+      ).strings.join(" ");
+      expect(shareSql).toMatch(/SELECT\s+menu_id\s*,\s*permission/);
     });
   });
 

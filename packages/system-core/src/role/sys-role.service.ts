@@ -738,7 +738,7 @@ export class SysRoleService {
           Array<{ menu_id: bigint; permission: string | null }>
         >(
           Prisma.sql`
-            SELECT menu_id
+            SELECT menu_id, permission
             FROM sys_menu
             WHERE menu_id IN (${Prisma.join(
               uniqueMenuIds.map((id) => BigInt(id)),
