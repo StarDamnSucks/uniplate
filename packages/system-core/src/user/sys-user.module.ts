@@ -8,10 +8,22 @@
 import { Module } from "@nestjs/common";
 import { SysUserService } from "./sys-user.service";
 import { UserRoleService } from "./user-role.service";
-import { UserAccessService } from "./user-access.service";
+import { UserAuthzService } from "./user-authz.service";
+import { UserQueryService } from "./user-query.service";
+import { UserWriteService } from "./user-write.service";
 
 @Module({
-  providers: [SysUserService, UserRoleService, UserAccessService],
-  exports: [SysUserService, UserRoleService, UserAccessService],
+  providers: [
+    SysUserService,
+    UserRoleService,
+    UserAuthzService,
+    UserQueryService,
+    UserWriteService,
+  ],
+  exports: [
+    SysUserService,
+    UserRoleService,
+    UserAuthzService,
+  ],
 })
 export class SysUserModule {}

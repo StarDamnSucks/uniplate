@@ -31,7 +31,7 @@ const SOFT_DELETE_RELATIONS = ["role", "dept", "menu"] as const;
  * 只能用于「只取展示字段、不参与鉴权与写入」的场景。
  */
 const ALLOWLIST: Record<string, string> = {
-  "packages/system-core/src/user/sys-user.service.ts:dept":
+  "packages/system-core/src/user/user-read-model.ts:dept":
     "仅取 deptName 用于用户列表展示；用户已绑定的部门即使被软删也应保留名称，" +
     "写成过滤会让历史数据显示为空。该字段不参与鉴权或写入，且删除部门时" +
     "已禁止删除仍有用户绑定的部门。",
