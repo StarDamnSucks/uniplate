@@ -31,8 +31,7 @@ import { AuthUserService } from "./auth-user.service";
 import { constantTimeEqual } from "./constant-time-equal";
 import { UserRoleService } from "../user/user-role.service";
 import { PrivacyConsentService } from "./privacy-consent.service";
-import { parseUserAgent } from "./user-agent";
-import { getStaticIpLocation, lookupIpLocation } from "./ip-location";
+import { LoginLogWriter } from "../log/login-log-writer.service";
 import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
 import { buildAnonymizedUserUpdate } from "../user/user-anonymization";
 import { AccountDataExportDto } from "./dto/account-data-export.dto";
@@ -84,6 +83,7 @@ export class AuthService {
     private readonly rbacCache: RbacCacheService,
     private readonly userAccess: UserAccessService,
     private readonly privacyConsent: PrivacyConsentService,
+    private readonly loginLog: LoginLogWriter,
   ) {}
 
   /**
@@ -120,13 +120,13 @@ export class AuthService {
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
-      await this.recordLoginLog(
+      await this.loginLog.record({
         username,
         ip,
-        0,
-        LOGIN_FAILURE_MESSAGE,
+        status: 0,
+        msg: LOGIN_FAILURE_MESSAGE,
         userAgent,
-      );
+      });
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
@@ -140,24 +140,24 @@ export class AuthService {
         ACCOUNT_LOCKOUT_TTL,
         MAX_ACCOUNT_LOGIN_ATTEMPTS,
       );
-      await this.recordLoginLog(
+      await this.loginLog.record({
         username,
         ip,
-        0,
-        LOGIN_FAILURE_MESSAGE,
+        status: 0,
+        msg: LOGIN_FAILURE_MESSAGE,
         userAgent,
-      );
+      });
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
     if (user.status !== 1) {
-      await this.recordLoginLog(
+      await this.loginLog.record({
         username,
         ip,
-        0,
-        LOGIN_FAILURE_MESSAGE,
+        status: 0,
+        msg: LOGIN_FAILURE_MESSAGE,
         userAgent,
-      );
+      });
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
@@ -186,7 +186,13 @@ export class AuthService {
     // 此时继续返回 accessToken 只会得到一个 15 分钟内可用、却永远无法续期的
     // 会话，与 refresh 路径保持一致：失败即 401。
     if (!stored.success) {
-      await this.recordLoginLog(username, ip, 0, "会话创建失败", userAgent);
+      await this.loginLog.record({
+        username,
+        ip,
+        status: 0,
+        msg: "会话创建失败",
+        userAgent,
+      });
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
     await this.authTokenRotation.storeRotationJti(user.userId, refreshToken);
@@ -204,7 +210,7 @@ export class AuthService {
       refreshJti,
     );
 
-    await this.recordLoginLog(username, ip, 1, "", userAgent);
+    await this.loginLog.record({ username, ip, status: 1, userAgent });
     await this.authUser.updateLoginInfo(user.userId, ip);
     // 登录成功即视为同意当前隐私政策；同一版本幂等，版本升级后追加新记录。
     await this.privacyConsent.recordLoginConsent(user.userId, ip, userAgent);
@@ -589,63 +595,13 @@ export class AuthService {
     this.logger.error(
       `检测到 Refresh Token 复用，已吊销会话（用户 ${user.userId}）`,
     );
-    await this.recordLoginLog(
-      user.username,
-      params.ip,
-      0,
-      "检测到刷新令牌复用，已吊销会话，请重新登录",
-      params.userAgent,
-    );
-  }
-
-  /**
-   * 记录登录日志
-   *
-   * 登录成功或失败时异步记录日志。日志写入失败不影响登录流程。
-   */
-  private async recordLoginLog(
-    username: string,
-    ip?: string,
-    status = 0,
-    msg = "",
-    userAgent?: string,
-  ) {
-    try {
-      const parsedAgent = parseUserAgent(userAgent);
-      const staticLocation = ip ? getStaticIpLocation(ip) : "";
-      const info = await this.prisma.sysLoginInfo.create({
-        data: {
-          username,
-          ipAddress: ip || "",
-          loginLocation: staticLocation ?? "",
-          browser: parsedAgent.browser,
-          operationSystem: parsedAgent.os,
-          status,
-          msg,
-          loginTime: new Date(),
-        },
-      });
-
-      // 公网 IP 且配置了 Geo API 时异步补全，不阻塞登录响应
-      if (ip && staticLocation === null) {
-        void lookupIpLocation(ip)
-          .then((location) => {
-            if (!location) return;
-            return this.prisma.sysLoginInfo.update({
-              where: { infoId: info.infoId },
-              data: { loginLocation: location },
-            });
-          })
-          .catch((error: unknown) => {
-            this.logger.warn(
-              "登录地点补全失败",
-              error instanceof Error ? error.message : String(error),
-            );
-          });
-      }
-    } catch {
-      // 登录日志记录失败不应影响登录流程
-    }
+    await this.loginLog.record({
+      username: user.username,
+      ip: params.ip,
+      status: 0,
+      msg: "检测到刷新令牌复用，已吊销会话，请重新登录",
+      userAgent: params.userAgent,
+    });
   }
 
   /**

@@ -93,6 +93,10 @@ describe("AuthService", () => {
     recordLoginConsent: vi.fn(),
   };
 
+  const mockLoginLogWriter = {
+    record: vi.fn(),
+  };
+
   const mockPrisma = {
     $transaction: vi.fn(),
     sysUser: {
@@ -108,7 +112,6 @@ describe("AuthService", () => {
       findFirst: vi.fn(),
     },
     sysLoginInfo: {
-      create: vi.fn(),
       findMany: vi.fn(),
     },
     sysLoginInfoArchive: {
@@ -163,6 +166,7 @@ describe("AuthService", () => {
       deptId: null,
     });
     mockPrivacyConsent.recordLoginConsent.mockResolvedValue(undefined);
+    mockLoginLogWriter.record.mockResolvedValue(undefined);
 
     authService = new AuthService(
       mockAuthToken as any,
@@ -175,6 +179,7 @@ describe("AuthService", () => {
       mockCacheHelper as any,
       mockUserAccess as any,
       mockPrivacyConsent as any,
+      mockLoginLogWriter as any,
     );
   });
 
@@ -211,9 +216,9 @@ describe("AuthService", () => {
       await expect(authService.login("admin", "wrong")).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ msg: "用户名或密码错误" }),
-      });
+      expect(mockLoginLogWriter.record).toHaveBeenCalledWith(
+        expect.objectContaining({ msg: "用户名或密码错误" }),
+      );
     });
 
     it("账号已停用时应抛出 UnauthorizedException", async () => {
@@ -226,9 +231,9 @@ describe("AuthService", () => {
       await expect(authService.login("admin", "correct")).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({ msg: "用户名或密码错误" }),
-      });
+      expect(mockLoginLogWriter.record).toHaveBeenCalledWith(
+        expect.objectContaining({ msg: "用户名或密码错误" }),
+      );
     });
 
     it("登录失败次数过多时应抛出锁定提示", async () => {
@@ -387,12 +392,12 @@ describe("AuthService", () => {
 
       await authService.login("admin", "admin123");
 
-      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
+      expect(mockLoginLogWriter.record).toHaveBeenCalledWith(
+        expect.objectContaining({
           username: "admin",
           status: 1,
         }),
-      });
+      );
     });
 
     it("用户不存在时记录登录失败日志", async () => {
@@ -404,13 +409,13 @@ describe("AuthService", () => {
         await authService.login("nobody", "password");
       } catch {}
 
-      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
+      expect(mockLoginLogWriter.record).toHaveBeenCalledWith(
+        expect.objectContaining({
           username: "nobody",
           status: 0,
           msg: "用户名或密码错误",
         }),
-      });
+      );
     });
 
     it("超长用户名写入登录日志时应完整保留", async () => {
@@ -423,8 +428,8 @@ describe("AuthService", () => {
         authService.login(longUsername, "password123"),
       ).rejects.toThrow("用户名或密码错误");
 
-      const data = mockPrisma.sysLoginInfo.create.mock.calls[0][0].data;
-      expect(data.username).toHaveLength(64);
+      const event = mockLoginLogWriter.record.mock.calls[0][0];
+      expect(event.username).toHaveLength(64);
     });
   });
 
@@ -584,13 +589,13 @@ describe("AuthService", () => {
         id: BigInt(1),
         fields: ["status"],
       });
-      expect(mockPrisma.sysLoginInfo.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
+      expect(mockLoginLogWriter.record).toHaveBeenCalledWith(
+        expect.objectContaining({
           username: "admin",
           status: 0,
           msg: expect.stringContaining("刷新令牌复用"),
         }),
-      });
+      );
     });
 
     it("旧会话 family 的 Refresh Token 重放不应吊销当前会话", async () => {
@@ -615,7 +620,7 @@ describe("AuthService", () => {
       expect(mockAuthToken.revokeSessionByHash).not.toHaveBeenCalled();
       expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
       expect(mockAuthSecurity.clearCsrfToken).not.toHaveBeenCalled();
-      expect(mockPrisma.sysLoginInfo.create).not.toHaveBeenCalled();
+      expect(mockLoginLogWriter.record).not.toHaveBeenCalled();
     });
 
     it("Token 重用检测失败时应抛出异常", async () => {

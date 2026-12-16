@@ -1,8 +1,8 @@
 /**
  * @file 日志管理模块
  *
- * 注册日志域服务与 `OperationLogWriter` 实现。PrismaService / RedisService /
- * CacheHelper 由 @Global 模块提供，无需在此重复导入。
+ * 注册日志域服务、`OperationLogWriter` 与登录日志写入器实现。PrismaService /
+ * RedisService / CacheHelper 由 @Global 模块提供，无需在此重复导入。
  *
  * 标记 @Global：AppModule 的全局 OperationLogInterceptor 需要注入
  * `OPERATION_LOG_WRITER`，而 AppModule 不直接导入 SystemModule。
@@ -15,6 +15,7 @@ import { ScheduleModule } from "@nestjs/schedule";
 import { OPERATION_LOG_WRITER } from "@uniplate/server-core";
 
 import { LogRetentionService } from "./log-retention.service";
+import { LoginLogWriter } from "./login-log-writer.service";
 import { PrismaOperationLogWriter } from "./operation-log-writer.service";
 import { SysLogService } from "./sys-log.service";
 
@@ -24,12 +25,13 @@ import { SysLogService } from "./sys-log.service";
   providers: [
     SysLogService,
     LogRetentionService,
+    LoginLogWriter,
     PrismaOperationLogWriter,
     {
       provide: OPERATION_LOG_WRITER,
       useExisting: PrismaOperationLogWriter,
     },
   ],
-  exports: [SysLogService, OPERATION_LOG_WRITER],
+  exports: [SysLogService, LoginLogWriter, OPERATION_LOG_WRITER],
 })
 export class SysLogModule {}
