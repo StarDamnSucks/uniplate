@@ -7,13 +7,10 @@ import {
   IpAllowlistGuard,
 } from "@uniplate/server-core";
 
-import {
-  CORE_GUARDS,
-  JwtAuthGuard,
-  MustChangePasswordGuard,
-  PermissionsGuard,
-  buildCoreGuardProviders,
-} from "../index";
+import { CORE_GUARDS, buildCoreGuardProviders } from "../guards";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { MustChangePasswordGuard } from "../auth/must-change-password.guard";
+import { PermissionsGuard } from "../rbac/permissions.guard";
 
 describe("CORE_GUARDS", () => {
   it("顺序固定", () => {

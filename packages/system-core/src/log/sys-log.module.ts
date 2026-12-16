@@ -6,8 +6,12 @@
  *
  * 标记 @Global：AppModule 的全局 OperationLogInterceptor 需要注入
  * `OPERATION_LOG_WRITER`，而 AppModule 不直接导入 SystemModule。
+ *
+ * ScheduleModule 由本模块（定时任务的宿主）显式装配：LogRetentionService
+ * 依赖 SchedulerRegistry 注册每日归档任务，不能指望消费方恰好全局导入。
  */
 import { Global, Module } from "@nestjs/common";
+import { ScheduleModule } from "@nestjs/schedule";
 import { OPERATION_LOG_WRITER } from "@uniplate/server-core";
 
 import { LogRetentionService } from "./log-retention.service";
@@ -16,6 +20,7 @@ import { SysLogService } from "./sys-log.service";
 
 @Global()
 @Module({
+  imports: [ScheduleModule.forRoot()],
   providers: [
     SysLogService,
     LogRetentionService,

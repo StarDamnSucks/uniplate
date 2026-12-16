@@ -5,8 +5,8 @@
  * 所有功能模块无需单独导入即可使用
  */
 
-import { Global, Module } from '@nestjs/common';
-import { PrismaService } from './prisma.service';
+import { Global, Module } from "@nestjs/common";
+import { PrismaService } from "./prisma.service";
 
 @Global()
 @Module({

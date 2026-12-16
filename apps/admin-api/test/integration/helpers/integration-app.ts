@@ -24,6 +24,7 @@
 
 import { Test, TestingModule } from "@nestjs/testing";
 import { ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import { CanActivate, INestApplication } from "@nestjs/common";
 import cookieParser from "cookie-parser";
 import { CORE_GLOBAL_PROVIDERS } from "@uniplate/server-core";
@@ -105,8 +106,15 @@ export async function createIntegrationApp(
 ): Promise<INestApplication> {
   const imports = [
     ...INFRA_MODULES,
-    // DevSkipThrottlerGuard 需要 ThrottlerModule 提供 storage；测试环境会跳过限流
-    ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: 100 }] }),
+    // DevSkipThrottlerGuard 需要 ThrottlerModule 提供 storage。存储与生产一致走
+    // Redis（内存存储会让多实例/并发用例与真实行为脱节）；测试环境本身跳过限流。
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        throttlers: [{ ttl: 60_000, limit: 100 }],
+        storage: new ThrottlerStorageRedisService(redis.getClient()),
+      }),
+    }),
     ...(options.extraImports || []),
     ...(options.modules || []),
   ];
