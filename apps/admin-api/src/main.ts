@@ -105,6 +105,10 @@ async function bootstrap() {
     credentials: !allowAllOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
+    // 前端要读取请求 ID 才能把报错与后端日志对上
+    exposedHeaders: ["X-Request-Id"],
+    // 预检结果缓存 10 分钟，减少 OPTIONS 往返
+    maxAge: 600,
   });
 
   // 启用 Cookie 解析，用于读取 refreshToken 和 csrfToken

@@ -550,6 +550,8 @@ describe("LogRetentionService 归档", () => {
         .mockImplementation(() => {});
       // cleanup 内部会把首个错误抛给调用方，定时任务负责吞掉并记日志
       vi.spyOn(service, "cleanup").mockRejectedValueOnce(new Error("boom"));
+      // 跳过重试退避等待
+      (service as any).sleep = vi.fn().mockResolvedValue(undefined);
 
       await expect(service.handleCron()).resolves.toBeUndefined();
       expect(error).toHaveBeenCalledWith(
@@ -685,6 +687,8 @@ describe("LogRetentionService 归档表清理", () => {
       .spyOn(Logger.prototype, "error")
       .mockImplementation(() => {});
     vi.spyOn(service, "purgeArchives").mockRejectedValueOnce(new Error("boom"));
+    // 跳过重试退避等待
+    (service as any).sleep = vi.fn().mockResolvedValue(undefined);
 
     await expect(service.handleCron()).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(
@@ -735,5 +739,34 @@ describe("LogRetentionService 定时任务", () => {
   it("没有调度器时不应注册任务", () => {
     const service = new LogRetentionService({} as any, {} as any);
     expect(() => service.onModuleInit()).not.toThrow();
+  });
+
+  it("关闭时应停止并移除定时任务", () => {
+    const stop = vi.fn();
+    const deleteCronJob = vi.fn();
+    const service = new LogRetentionService({} as any, {} as any, {
+      addCronJob: vi.fn(),
+      getCronJob: vi.fn().mockReturnValue({ stop }),
+      deleteCronJob,
+    } as any);
+
+    service.onModuleDestroy();
+
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(deleteCronJob).toHaveBeenCalledWith("log-retention");
+  });
+
+  it("关闭后失败任务不应继续重试", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    const service = new LogRetentionService({} as any, {} as any);
+    const cleanup = vi
+      .spyOn(service, "cleanup")
+      .mockRejectedValue(new Error("boom"));
+    (service as any).sleep = vi.fn().mockResolvedValue(undefined);
+
+    service.onModuleDestroy();
+    await service.handleCron();
+
+    expect(cleanup).not.toHaveBeenCalled();
   });
 });

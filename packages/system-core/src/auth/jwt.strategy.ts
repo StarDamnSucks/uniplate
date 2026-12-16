@@ -23,7 +23,11 @@ import * as crypto from "crypto";
 import { CurrentUser } from "@uniplate/server-core";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
-import { CACHE_TTL, REDIS_KEYS } from "@uniplate/server-core";
+import {
+  CACHE_TTL,
+  REDIS_KEYS,
+  withTtlJitter,
+} from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import {
   getJwtSecret,
@@ -192,7 +196,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             statusVersionKey,
             statusVersion,
             JSON.stringify({ ...authState, v: statusVersion }),
-            String(CACHE_TTL.USER_STATUS),
+            String(withTtlJitter(CACHE_TTL.USER_STATUS)),
           );
         } catch {
           // 缓存写入失败不影响认证结果

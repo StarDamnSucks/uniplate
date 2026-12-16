@@ -97,7 +97,7 @@ describe("invalidateSeedCaches", () => {
       }),
       disconnect: vi.fn(),
       scanStream: vi.fn(
-        (_options: { match: string; count: number }) =>
+        (_options: { match: string; count: number }): AsyncGenerator<string[]> =>
           (async function* () {})(),
       ),
     };
@@ -133,6 +133,22 @@ describe("invalidateSeedCaches", () => {
     await expect(
       invalidateSeedCaches("redis://localhost:6379/1", client as never),
     ).rejects.toThrow(/seed 清理 Redis 缓存失败/);
+  });
+
+  it("按模式清理时应跳过分布式锁 key", async () => {
+    const client = fakeClient();
+    client.scanStream.mockImplementation(
+      (_options: { match: string; count: number }) =>
+        (async function* () {
+          yield ["perm:user:1", "perm:user:1:lock"];
+        })(),
+    );
+
+    await invalidateSeedCaches("redis://localhost:6379/1", client as never);
+
+    const deleted = client.del.mock.calls.flat();
+    expect(deleted).toContain("perm:user:1");
+    expect(deleted).not.toContain("perm:user:1:lock");
   });
 
   it("连接失败时只告警不失败", async () => {

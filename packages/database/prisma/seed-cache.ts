@@ -7,6 +7,7 @@
 import {
   REDIS_KEYS,
   REDIS_KEY_PATTERNS,
+  isCacheLockKey,
 } from "@uniplate/contracts";
 import Redis from "ioredis";
 
@@ -81,8 +82,10 @@ export async function invalidateSeedCaches(
     for (const pattern of plan.deletePatterns) {
       const stream = client.scanStream({ match: pattern, count: 100 });
       for await (const keys of stream) {
-        if (keys.length > 0) {
-          await client.del(...keys);
+        // 锁 key 同样匹配前缀模式：删掉并发回填持有的锁会破坏互斥
+        const deletable = keys.filter((key: string) => !isCacheLockKey(key));
+        if (deletable.length > 0) {
+          await client.del(...deletable);
         }
       }
     }

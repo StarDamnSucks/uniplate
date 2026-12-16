@@ -25,7 +25,11 @@ import { PERMISSIONS_KEY } from "./require-permissions.decorator";
 import { ANY_PERMISSIONS_KEY } from "./require-any-permissions.decorator";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
-import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
+import {
+  REDIS_KEYS,
+  CACHE_TTL,
+  withTtlJitter,
+} from "@uniplate/server-core";
 
 /**
  * 权限守卫
@@ -203,7 +207,7 @@ export class PermissionsGuard implements CanActivate {
         globalVersionKey,
         version,
         globalVersion,
-        String(CACHE_TTL.PERMISSIONS),
+        String(withTtlJitter(CACHE_TTL.PERMISSIONS)),
         ...members,
       );
     } catch {
