@@ -21,9 +21,9 @@ import { SysLogController } from "@/system/log/sys-log.controller";
   // 模块作用域不会继承 AppModule 的 imports，控制器注入服务必须在此显式导入；
   // Prisma/Redis 模块是 @Global：生产由 AppModule 导入的 ServerCoreModule 提供，
   // 集成测试由 INFRA_MODULES 直接导入。
-  // MetricsModule 由本模块唯一持有并导出，AppModule 通过导入本模块使用 MetricsMiddleware。
+  // MetricsModule 只为 MetricsController 注入 MetricsService；AppModule 需要
+  // MetricsMiddleware 时直接导入 MetricsModule，不要绕经本模块转导出。
   imports: [SystemModule, MetricsModule],
-  exports: [MetricsModule],
   controllers: [
     AuthController,
     HealthController,

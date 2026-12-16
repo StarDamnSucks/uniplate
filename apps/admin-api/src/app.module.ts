@@ -9,7 +9,6 @@
 
 import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_INTERCEPTOR } from "@nestjs/core";
-import { ScheduleModule } from "@nestjs/schedule";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import { LoggerModule } from "nestjs-pino";
@@ -22,14 +21,15 @@ import {
 } from "@uniplate/server-core";
 import { buildCoreGuardProviders } from "@uniplate/system-core";
 import { ControllersModule } from "@/controllers.module";
+import { MetricsModule } from "@/metrics/metrics.module";
 import { MetricsMiddleware } from "@/metrics/metrics.middleware";
 import { createPinoHttpOptions } from "@/config/logger";
 
 @Module({
   imports: [
     ServerCoreModule, // 平台层：数据库/缓存/认证（全局守卫依赖）
-    ControllersModule, // 全部 HTTP 控制器；同时导出 MetricsModule 供 MetricsMiddleware 使用
-    ScheduleModule.forRoot(), // 定时任务（日志保留清理）
+    MetricsModule, // MetricsMiddleware 的宿主模块（ControllersModule 内另有同实例导入）
+    ControllersModule, // 全部 HTTP 控制器
     // 使用异步工厂在应用初始化阶段读取 env，避免 esbuild 提升 import
     // 导致模块求值早于 main.ts 中的 dotenv.config()
     LoggerModule.forRootAsync({

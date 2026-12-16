@@ -167,16 +167,14 @@ export class AuthController {
   }
 
   /**
-   * 用户登出接口
-   *
-   * 清除数据库中的 Refresh Token 和相关 Cookie。
-   *
-   * @param req - Express 请求对象，包含当前用户信息
-   * @param res - Express 响应对象
-   * @returns 操作成功标识
-   */
-  /**
    * 修改当前用户密码
+   *
+   * 旧密码校验通过后轮换密码，并把当前 Access Token 加入黑名单，
+   * 其他会话的 Refresh Token 一并失效。
+   *
+   * @param dto - 旧密码与新密码
+   * @param req - Express 请求对象，包含当前用户与 Authorization 头
+   * @returns 操作成功标识
    */
   @Post("change-password")
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -256,6 +254,15 @@ export class AuthController {
     return this.authService.unlockAccount(dto.username, req.user!);
   }
 
+  /**
+   * 用户登出接口
+   *
+   * 清除数据库中的 Refresh Token 和相关 Cookie。
+   *
+   * @param req - Express 请求对象，包含 Authorization 头与 refresh cookie
+   * @param res - Express 响应对象
+   * @returns 操作成功标识
+   */
   @Post("logout")
   @Public()
   // 公开接口不能跳过限流：登出会撤销会话/写黑名单，匿名客户端可无限速刷

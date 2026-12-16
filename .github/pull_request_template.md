@@ -18,7 +18,7 @@ Closes #
 - [ ] `pnpm lint`
 - [ ] 改 controller / 领域模块 / 包导出 → `pnpm check:structure`
 - [ ] 改 DTO / OpenAPI → `pnpm gen:swagger && pnpm check:api-types`
-- [ ] 改迁移 → `pnpm check:migrations`；改原生对象 → `pnpm check:db-catalog`；有已 migrate 的测试库时 → `pnpm check:schema-drift`（`DATABASE_URL` 指向 `uniplate_e2e` 等测试库）
+- [ ] 改迁移 → `pnpm check:migrations`；含 `DROP`/`DELETE` 的破坏性迁移在 PR 描述里引用 preflight 结果与备份/恢复说明；改原生对象 → `pnpm check:db-catalog`；有已 migrate 的测试库时 → `pnpm check:schema-drift`（`DATABASE_URL` 指向 `uniplate_e2e` 等测试库）
 - [ ] 改 API 生产代码 → `server-core`、`system-core`、`admin-api` 三个包 `typecheck`
 
 ## 风险与回滚
