@@ -1,3 +1,11 @@
+// 注意：本文件只描述 Prisma 能表达的对象。
+// CHECK 约束、部分唯一索引/部分索引、触发器与触发器函数、生成列、
+// citext/pg_trgm 等特殊类型与操作符类，只能由 prisma/migrations 下的
+// SQL 迁移维护（`prisma db push` 不会创建它们）。
+// 原生对象清单的真源：packages/database/contract/native-objects.json，
+// 用 `pnpm check:db-catalog` 对已 migrate 的库校验（CI unit 作业会跑）。
+// 详见 packages/database/README.md。
+
 generator client {
   provider = "prisma-client-js"
 }

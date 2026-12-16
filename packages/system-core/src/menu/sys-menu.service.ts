@@ -46,6 +46,15 @@ function menuUniqueMessage(targets: string[]): string | undefined {
   return undefined;
 }
 
+/**
+ * 菜单树最大深度
+ *
+ * 数据库触发器只保证父子存在且无环，不限制层级。这里用一个远高于正常
+ * 后台菜单（通常 ≤ 5 层）的宽松上限兜底：脏数据形成超长链时直接拒绝
+ * 移动，而不是把校验拖成无界查询。超限是数据问题，不是正常业务层级。
+ */
+const MAX_MENU_DEPTH = 64;
+
 @Injectable()
 export class SysMenuService {
   constructor(
@@ -410,14 +419,19 @@ export class SysMenuService {
   }
 
   /**
-   * 校验菜单移动操作，防止循环引用
+   * 校验菜单移动操作，防止循环引用并限制层级深度
    *
-   * 检查目标 parentId 是否为菜单自身或其子孙节点，
-   * 避免形成循环引用导致树结构损坏
+   * 用一条递归 CTE 取回目标父节点的整条祖先链（含自身），
+   * 不再沿链逐个 findUnique（深度越大查询次数越多）：
+   * - 目标父节点必须存在，且是可挂载子节点的目录/菜单、处于启用状态
+   * - 祖先链中不能出现当前菜单（否则是把菜单移到自己的子孙下）
+   * - 移动后的层级（祖先链长度 + 1）不能超过 {@link MAX_MENU_DEPTH}；超限时直接
+   *   拒绝而不是静默截断，避免「超过上限的合法层级跳过后半段校验」被脏数据利用
+   * - `CYCLE` 子句兜住脏数据形成的环，避免递归无限展开
    *
    * @param id - 当前菜单ID
    * @param newParentId - 目标父菜单ID
-   * @throws BadRequestException 当父菜单是自身或子孙时抛出
+   * @throws BadRequestException 当父菜单是自身或子孙、层级超限、父节点不可用时抛出
    */
   private async validateMenuMove(
     id: bigint,
@@ -430,43 +444,55 @@ export class SysMenuService {
     // 根节点（0n）无循环引用问题
     if (newParentId === 0n) return;
 
-    // 遍历祖先链，检查 target 是否在当前菜单的子孙中。
-    // 使用 visited 防止脏数据形成环导致死循环，不设置固定深度上限，
-    // 否则超过上限的合法层级会跳过后半段校验。
-    let currentId = newParentId;
-    const visited = new Set<string>();
-    let isFirst = true;
-    while (currentId !== 0n) {
-      const currentIdStr = String(currentId);
-      if (visited.has(currentIdStr)) break;
-      visited.add(currentIdStr);
+    // 深度条件放在递归项上：最多展开 MAX_MENU_DEPTH 行。
+    // 祖先行数 + 1 就是移动后菜单的层级，因此行数达到上限即拒绝。
+    const ancestors = await this.prisma.$queryRaw<
+      Array<{
+        menu_id: bigint;
+        parent_id: bigint;
+        menu_type: number;
+        status: number;
+        depth: number;
+        is_cycle: boolean;
+      }>
+    >(Prisma.sql`
+      WITH RECURSIVE ancestors AS (
+        SELECT menu_id, parent_id, menu_type, status, 1 AS depth
+        FROM sys_menu
+        WHERE menu_id = ${newParentId} AND deleted_at IS NULL
+        UNION ALL
+        SELECT m.menu_id, m.parent_id, m.menu_type, m.status, a.depth + 1
+        FROM sys_menu m
+        INNER JOIN ancestors a ON m.menu_id = a.parent_id
+        WHERE m.deleted_at IS NULL
+          AND a.parent_id <> 0
+          AND a.depth < ${MAX_MENU_DEPTH}
+      ) CYCLE menu_id SET is_cycle USING path
+      SELECT menu_id, parent_id, menu_type, status, depth, is_cycle
+      FROM ancestors
+      ORDER BY depth
+    `);
 
-      const parent = await this.prisma.sysMenu.findUnique({
-        where: { menuId: currentId },
-        select: { parentId: true, menuType: true, status: true },
-      });
-      if (!parent) {
-        // 第一个节点即目标父菜单：必须存在
-        if (isFirst) {
-          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
-        }
-        break;
-      }
-      if (isFirst) {
-        // 目标父节点必须是可挂载子节点的目录/菜单，且处于启用状态；
-        // 前端会剪枝，但直接调 API 不能绕过。
-        if (parent.menuType === 2) {
-          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到按钮类型节点下" });
-        }
-        if (parent.status !== 1) {
-          throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到已停用的父菜单下" });
-        }
-      }
-      if (parent.parentId === id) {
-        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能将菜单移到自己的子孙菜单下" });
-      }
-      isFirst = false;
-      currentId = parent.parentId;
+    const first = ancestors[0];
+    if (!first) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
+    }
+    // 目标父节点必须是可挂载子节点的目录/菜单，且处于启用状态；
+    // 前端会剪枝，但直接调 API 不能绕过。
+    if (first.menu_type === 2) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到按钮类型节点下" });
+    }
+    if (first.status !== 1) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能把菜单移动到已停用的父菜单下" });
+    }
+    if (ancestors.some((row) => String(row.menu_id) === String(id))) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "不能将菜单移到自己的子孙菜单下" });
+    }
+    if (ancestors.some((row) => row.is_cycle)) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "菜单层级存在循环引用，请先修复数据" });
+    }
+    if (ancestors.length >= MAX_MENU_DEPTH) {
+      throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: `菜单层级超过上限（${MAX_MENU_DEPTH}），请先整理菜单树` });
     }
   }
 }

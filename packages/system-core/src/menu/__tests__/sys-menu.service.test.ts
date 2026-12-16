@@ -426,12 +426,103 @@ describe("SysMenuService", () => {
     });
 
     it("父菜单不存在时应抛出 BadRequestException", async () => {
-      mockPrisma.sysMenu.findUnique
-        .mockResolvedValueOnce({ menuId: BigInt(2) })
-        .mockResolvedValueOnce(null);
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      // 递归 CTE 查不到任何祖先行，等价于目标父菜单不存在
+      mockPrisma.$queryRaw.mockResolvedValue([]);
       await expect(
         service.update(BigInt(2), { parentId: "999" }, adminUser),
       ).rejects.toThrow("父菜单不存在");
+    });
+
+    it("不能把菜单移动到按钮类型节点下", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: 999n, parent_id: 0n, menu_type: 2, status: 1, depth: 1, is_cycle: false },
+      ]);
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("不能把菜单移动到按钮类型节点下");
+    });
+
+    it("不能把菜单移动到已停用的父菜单下", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: 999n, parent_id: 0n, menu_type: 1, status: 0, depth: 1, is_cycle: false },
+      ]);
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("不能把菜单移动到已停用的父菜单下");
+    });
+
+    it("不能将菜单移到自己的子孙菜单下", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: 999n, parent_id: 2n, menu_type: 1, status: 1, depth: 1, is_cycle: false },
+        { menu_id: 2n, parent_id: 1n, menu_type: 1, status: 1, depth: 2, is_cycle: false },
+      ]);
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("不能将菜单移到自己的子孙菜单下");
+    });
+
+    it("祖先链达到深度上限时应拒绝而不是截断", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      // 64 行祖先 + 自身 = 65 层，超过上限
+      mockPrisma.$queryRaw.mockResolvedValue(
+        Array.from({ length: 64 }, (_, index) => ({
+          menu_id: BigInt(1000 - index),
+          parent_id: BigInt(999 - index),
+          menu_type: 1,
+          status: 1,
+          depth: index + 1,
+          is_cycle: false,
+        })),
+      );
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("菜单层级超过上限");
+    });
+
+    it("祖先链在上限以内时应允许移动", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      // 63 行祖先 + 自身 = 64 层，恰好等于上限
+      mockPrisma.$queryRaw.mockResolvedValue(
+        Array.from({ length: 63 }, (_, index) => ({
+          menu_id: BigInt(1000 - index),
+          parent_id: BigInt(999 - index),
+          menu_type: 1,
+          status: 1,
+          depth: index + 1,
+          is_cycle: false,
+        })),
+      );
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      await service.update(BigInt(2), { parentId: "999" }, adminUser);
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
+    });
+
+    it("祖先链存在脏数据环时应拒绝", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: 999n, parent_id: 998n, menu_type: 1, status: 1, depth: 1, is_cycle: false },
+        { menu_id: 998n, parent_id: 999n, menu_type: 1, status: 1, depth: 2, is_cycle: true },
+      ]);
+      await expect(
+        service.update(BigInt(2), { parentId: "999" }, adminUser),
+      ).rejects.toThrow("菜单层级存在循环引用");
+    });
+
+    it("合法移动只查一次祖先链", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(2) });
+      mockPrisma.$queryRaw.mockResolvedValue([
+        { menu_id: 999n, parent_id: 1n, menu_type: 1, status: 1, depth: 1, is_cycle: false },
+        { menu_id: 1n, parent_id: 0n, menu_type: 0, status: 1, depth: 2, is_cycle: false },
+      ]);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      await service.update(BigInt(2), { parentId: "999" }, adminUser);
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.sysMenu.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
     });
 
     it("应正确更新菜单字段", async () => {

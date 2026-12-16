@@ -13,6 +13,39 @@
  * ]);
  * return { rows, total, pageNum, pageSize };
  * ```
+ *
+ * ## 深分页与 keyset 分页评估（#48 P3）
+ *
+ * 现状：所有列表接口都是 OFFSET/LIMIT（`skip = (pageNum - 1) * pageSize`），
+ * 并与 count 并行执行。
+ *
+ * 成本：
+ * - OFFSET 不是常数时间：PostgreSQL 必须按索引顺序扫描并丢弃前 `skip` 行，
+ *   代价随页深线性增长；`ORDER BY` 若不是索引顺序还要额外排序。
+ * - count 是全量聚合：即使只取一页，也要统计整个 where 集合；大表上往往比
+ *   findMany 更贵。
+ * - 当前硬上限 `MAX_PAGE_NUM = 10_000`、`MAX_PAGE_SIZE = 100`，最大 OFFSET
+ *   为 999,900，是有界的，但最后一页仍要扫描近百万行。
+ *
+ * 适用性：
+ * - 用户/角色/部门/菜单等后台配置表规模小且增长慢，OFFSET 完全够用；
+ * - 只有日志表（`sys_operation_log`、`sys_login_info` 及归档表）会持续增长，
+ *   是唯一值得 keyset 的候选。它们已有 `(operation_time, operation_id)` /
+ *   `(login_time, info_id)` 联合索引，天然适合游标。
+ *
+ * keyset 方案（若日志量级继续增长再实施）：
+ * - 排序固定为 `(operationTime DESC, operationId DESC)`，游标编码这两个值；
+ * - 查询改为 `WHERE (operation_time, operation_id) < ($1, $2) ORDER BY ... LIMIT n`，
+ *   每页都由索引定位，代价与页深无关；
+ * - `hasMore = rows.length > pageSize`，可以完全去掉 count（或只在第一页返回
+ *   一次总数）。
+ *
+ * 代价与结论：
+ * - keyset 不能跳页、不能显示总页数，响应契约 `{ rows, total, pageNum, pageSize }`
+ *   与前端分页组件都要改，是破坏性 API 变更；
+ * - 因此当前**不切换**：OFFSET 已被 MAX_PAGE_NUM 限制在可接受范围内，
+ *   优先保留现有契约；若后续日志查询 p95 明显变差，先给日志接口加可选的
+ *   `cursor` 参数（保留 pageNum/pageSize 兼容），再评估前端是否跟进。
  */
 
 import { BadRequestException } from "@nestjs/common";
@@ -71,6 +104,7 @@ export const MAX_PAGE_NUM = 10_000;
  *
  * 统一处理 string/number 类型转换和默认值，避免各服务重复解析逻辑。
  * 校验语义与 `PaginationDto` 一致：非法值抛出 400，而不是静默钳制。
+ * 深分页的 OFFSET 代价与 keyset 替代方案见文件头评估。
  *
  * @param query - 可选的分页查询参数
  * @returns 分页参数对象，包含 skip、take、pageNum、pageSize
@@ -170,6 +204,9 @@ function parseTimeBound(value: string, fieldName: string): Date {
  * 适用于操作日志/登录日志等需要按时间筛选的记录查询。
  * findManyFn/countFn 的入参使用 any 以兼容 Prisma 严格的模型类型，
  * 调用方在回调中传递的 Prisma 操作自然具备类型安全。
+ *
+ * 目前仍是 OFFSET + count；若日志表增长到 keyset 更划算的量级，这里是
+ * 天然的改造入口（游标应基于 timeField + 唯一 ID 的联合排序）。
  *
  * @param findManyFn - Prisma model 的 findMany 调用函数
  * @param countFn - Prisma model 的 count 调用函数

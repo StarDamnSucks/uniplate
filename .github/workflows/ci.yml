@@ -84,6 +84,18 @@ jobs:
       - name: 迁移安全门禁
         run: pnpm check:migrations
 
+      # schema.prisma 表达不了 CHECK/部分唯一索引/触发器/生成列，
+      # 这些对象只在 SQL 迁移里；对真实库跑契约校验，避免只在本地发现。
+      - name: 迁移数据库
+        run: pnpm -F @uniplate/database migrate
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/uniplate?schema=public
+
+      - name: 原生数据库对象契约
+        run: pnpm check:db-catalog
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/uniplate?schema=public
+
       - name: Lint 与类型检查
         run: pnpm lint
 
