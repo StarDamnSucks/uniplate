@@ -14,10 +14,9 @@ import {
   Max,
   Min,
   Matches,
-  Validate,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
+import { IsBigIntId, IsJsonString, IsOptionalNotNull, Trim } from "@uniplate/server-core";
 import { Type } from "class-transformer";
 import { MENU_TYPE, MENU_TYPE_VALUES, STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
@@ -43,7 +42,12 @@ export class CreateMenuDto {
   })
   menuType?: number;
 
-  @ApiPropertyOptional({ description: "显示排序", default: 0 })
+  @ApiPropertyOptional({
+    description: "显示排序",
+    default: 0,
+    minimum: 0,
+    maximum: 2_147_483_647,
+  })
   @IsOptionalNotNull()
   @Type(() => Number)
   @IsInt()
@@ -53,6 +57,7 @@ export class CreateMenuDto {
 
   @ApiPropertyOptional({ description: "路由名称" })
   @IsOptionalNotNull()
+  @Trim()
   @IsString()
   @MaxLength(255, { message: "路由名称不能超过255个字符" })
   routerName?: string;
@@ -74,14 +79,11 @@ export class CreateMenuDto {
   @Trim()
   @IsString()
   @MaxLength(255, { message: "路由路径不能超过255个字符" })
-  // M4: 校验路由路径，排除 javascript:/data:/vbscript: 等危险协议
-  @Validate(
-    (value: string) => {
-      if (!value) return true;
-      return !/^(javascript|data|vbscript):/i.test(value.trim());
-    },
-    { message: "路由路径不能使用 javascript:/data:/vbscript: 等危险协议" },
-  )
+  // M4: 校验路由路径，排除 javascript:/data:/vbscript: 等危险协议。
+  // 用 @Matches 而非 @Validate(匿名函数)：后者不会被 class-validator 执行。
+  @Matches(/^(?!\s*(javascript|data|vbscript):)/i, {
+    message: "路由路径不能使用 javascript:/data:/vbscript: 等危险协议",
+  })
   path?: string | null;
 
   @ApiPropertyOptional({
@@ -90,6 +92,7 @@ export class CreateMenuDto {
     nullable: true,
   })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(128, { message: "权限标识不能超过128个字符" })
   // L9: 校验权限标识格式，如 system:menu:add
@@ -100,20 +103,11 @@ export class CreateMenuDto {
 
   @ApiPropertyOptional({ description: "元信息(JSON字符串)", default: "{}" })
   @IsOptionalNotNull()
+  @Trim()
   @IsString()
   @MaxLength(1024, { message: "元信息不能超过1024个字符" })
-  @Validate(
-    (value: string) => {
-      // H9: 校验 metaInfo 必须为合法 JSON
-      try {
-        JSON.parse(value);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    { message: "元信息必须为合法的 JSON 字符串" },
-  )
+  // H9: 校验 metaInfo 必须为合法 JSON
+  @IsJsonString({ message: "元信息必须为合法的 JSON 字符串" })
   metaInfo?: string;
 
   @ApiPropertyOptional({
@@ -129,6 +123,7 @@ export class CreateMenuDto {
 
   @ApiPropertyOptional({ description: "备注", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(256, { message: "备注不能超过256个字符" })
   remark?: string | null;

@@ -73,12 +73,10 @@ export const ERROR_CODES = {
   // ── 日志 ────────────────────────────────────────────────
   LOG_NOT_FOUND: 16001,
   LOG_CONFLICT: 16002,
-  LOG_FORBIDDEN: 16003,
   LOG_BAD_REQUEST: 16004,
 
   // ── RBAC ────────────────────────────────────────────────
   RBAC_FORBIDDEN: 17001,
-  RBAC_BAD_REQUEST: 17002,
 } as const;
 
 /** 注册表中任意一个错误码 */

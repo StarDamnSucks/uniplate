@@ -8,6 +8,12 @@
  *
  * BigInt 处理：自动将响应数据中的 BigInt 值转换为字符串，
  * 避免 JSON.stringify 时抛出 TypeError。
+ *
+ * 特殊响应：
+ * - 控制器用 @Res() 自行写响应（headersSent 已为 true）时不再包装/二次写入
+ * - 204 No Content 不返回响应体
+ * - Node 流（文件下载等）原样透传，不能整体 JSON 包装
+ * - undefined 归一为 null，保证响应体始终带 data 字段
  */
 
 import {
@@ -16,7 +22,8 @@ import {
   ExecutionContext,
   CallHandler,
 } from "@nestjs/common";
-import { Observable, map } from "rxjs";
+import { Stream } from "node:stream";
+import { EMPTY, Observable, mergeMap, of } from "rxjs";
 
 /**
  * 递归转换对象中的 BigInt 为字符串
@@ -67,10 +74,16 @@ export interface ApiResponse<T> {
   data: T;
 }
 
+/** 拦截器只关心响应对象的这两个状态 */
+interface HttpResponseLike {
+  statusCode?: number;
+  headersSent?: boolean;
+}
+
 /**
  * 响应格式转换拦截器
  *
- * 实现 NestJS NestInterceptor 接口，通过 RxJS map 操作符
+ * 实现 NestJS NestInterceptor 接口，通过 RxJS 操作符
  * 将控制器返回的数据包装为统一的 ApiResponse 格式。
  */
 @Injectable()
@@ -89,13 +102,35 @@ export class ResponseTransformInterceptor<T> implements NestInterceptor<
     context: ExecutionContext,
     next: CallHandler,
   ): Observable<ApiResponse<T>> {
+    const response = context
+      .switchToHttp()
+      .getResponse<HttpResponseLike>();
+
     return next.handle().pipe(
-      map((data) => ({
-        code: 0,
-        message: "ok",
-        // 自动将 BigInt 转换为字符串，避免 JSON.stringify 抛出 TypeError
-        data: convertBigIntToString(data) as T,
-      })),
+      mergeMap((data) => {
+        // @Res() 自行写响应：此时响应已发出，再包装会二次写入并报
+        // ERR_HTTP_HEADERS_SENT，直接结束流即可。
+        if (response.headersSent) {
+          return EMPTY;
+        }
+        // 204 语义上不允许响应体。
+        if (response.statusCode === 204) {
+          return EMPTY;
+        }
+        // 文件下载等流式响应必须原样透传，JSON 包装会把流对象序列化掉。
+        if (data instanceof Stream) {
+          return of(data as unknown as ApiResponse<T>);
+        }
+        return of({
+          code: 0,
+          message: "ok",
+          // 自动将 BigInt 转换为字符串，避免 JSON.stringify 抛出 TypeError；
+          // undefined 归一为 null，保证 data 字段始终存在。
+          data: convertBigIntToString(
+            data === undefined ? null : data,
+          ) as T,
+        });
+      }),
     );
   }
 }

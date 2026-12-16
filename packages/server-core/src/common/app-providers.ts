@@ -9,11 +9,13 @@
  * 单独注册在拦截器链末尾。
  */
 
-import { ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
+import { ERROR_CODES } from "@uniplate/contracts";
 import { AllExceptionsFilter } from "./filters/all-exceptions.filter";
 import { RequestContextInterceptor } from "./interceptors/request-context.interceptor";
 import { ResponseTransformInterceptor } from "./interceptors/response-transform.interceptor";
+import { collectValidationMessages } from "./utils/validation-errors";
 
 /**
  * 全局管道 / 过滤器 / 拦截器 provider 列表
@@ -29,6 +31,15 @@ export const CORE_GLOBAL_PROVIDERS = [
         transform: true,
         whitelist: true,
         forbidNonWhitelisted: true,
+        // 默认实现只返回 "Bad Request Exception"，字段级信息全部丢失。
+        // 这里把嵌套错误拍平成「字段: 消息」，响应体仍是统一的错误格式。
+        exceptionFactory: (errors) => {
+          const message = collectValidationMessages(errors).join("; ");
+          return new BadRequestException({
+            code: ERROR_CODES.BAD_REQUEST,
+            message: message || "请求参数校验失败",
+          });
+        },
       }),
   },
   {

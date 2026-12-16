@@ -385,14 +385,18 @@ describe("边界场景测试", () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
 
       const context = createContext(1, ["system:user:list"]);
-      expect(await guard.canActivate(context)).toBe(false);
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        "权限不足，无法访问该资源",
+      );
     });
 
     it("用户角色无菜单权限时应拒绝访问", async () => {
       mockPrisma.$queryRaw.mockResolvedValue([]);
 
       const context = createContext(1, ["system:user:list"]);
-      expect(await guard.canActivate(context)).toBe(false);
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        "权限不足，无法访问该资源",
+      );
     });
 
     it("菜单权限为 null 时应过滤掉", async () => {

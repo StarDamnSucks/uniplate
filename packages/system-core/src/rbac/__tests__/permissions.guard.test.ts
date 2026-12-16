@@ -99,7 +99,9 @@ describe("PermissionsGuard", () => {
     const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
       "system:user:list",
     ]);
-    expect(await guard.canActivate(context)).toBe(false);
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      "权限不足，无法访问该资源",
+    );
   });
 
   it("权限查询应过滤停用/已删除角色", async () => {
@@ -107,7 +109,7 @@ describe("PermissionsGuard", () => {
     const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
       "system:user:list",
     ]);
-    await guard.canActivate(context);
+    await expect(guard.canActivate(context)).rejects.toThrow();
 
     const sql = (mockPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
     expect(sql).toContain("sys_role");
@@ -156,7 +158,9 @@ describe("PermissionsGuard", () => {
       getClass: () => classRef,
     } as unknown as ExecutionContext;
 
-    expect(await guard.canActivate(context)).toBe(false);
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      "权限不足，无法访问该资源",
+    );
   });
 
   it("非管理员用户有权限时应放行", async () => {
@@ -176,7 +180,9 @@ describe("PermissionsGuard", () => {
     const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
       "system:user:list",
     ]);
-    expect(await guard.canActivate(context)).toBe(false);
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      "权限不足，无法访问该资源",
+    );
   });
 
   it("缓存版本匹配时应直接命中，不再查询数据库", async () => {
@@ -274,7 +280,9 @@ describe("PermissionsGuard", () => {
       "system:user:list",
     ]);
 
-    expect(await guard.canActivate(context)).toBe(false);
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      "权限不足，无法访问该资源",
+    );
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 });

@@ -40,12 +40,14 @@ export class UpdateUserDto {
 
   @ApiPropertyOptional({ description: "邮箱", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsEmail({}, { message: "邮箱格式不正确" })
   @MaxLength(128, { message: "邮箱不能超过128个字符" })
   email?: string | null;
 
   @ApiPropertyOptional({ description: "手机号", type: String, nullable: true })
   @IsOptional()
+  @Trim()
   @IsString()
   @MaxLength(18, { message: "手机号不能超过18个字符" })
   phoneNumber?: string | null;

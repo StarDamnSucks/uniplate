@@ -12,6 +12,7 @@ import { CreateDeptDto } from "../dept/dto/create-dept.dto";
 import { UpdateDeptDto } from "../dept/dto/update-dept.dto";
 import { CreateMenuDto } from "../menu/dto/create-menu.dto";
 import { UpdateMenuDto } from "../menu/dto/update-menu.dto";
+import { UnlockAccountDto } from "../auth/dto/unlock-account.dto";
 
 type TrimCase = {
   name: string;
@@ -19,6 +20,8 @@ type TrimCase = {
   payload: Record<string, unknown>;
   field: string;
   expected: string;
+  /** 纯空白串是否应校验失败；可空自由文本（备注/负责人等）trim 后为空串是合法的 */
+  blankFails?: boolean;
 };
 
 const cases: TrimCase[] = [
@@ -106,18 +109,108 @@ const cases: TrimCase[] = [
     field: "menuName",
     expected: "用户管理",
   },
+  {
+    name: "UnlockAccountDto.username",
+    cls: UnlockAccountDto,
+    payload: { username: "  admin  " },
+    field: "username",
+    expected: "admin",
+  },
+  {
+    name: "CreateUserDto.email",
+    cls: CreateUserDto,
+    payload: {
+      username: "admin",
+      nickname: "管理员",
+      password: "abc12345",
+      email: "  admin@example.com  ",
+    },
+    field: "email",
+    expected: "admin@example.com",
+  },
+  {
+    name: "CreateUserDto.phoneNumber",
+    cls: CreateUserDto,
+    payload: {
+      username: "admin",
+      nickname: "管理员",
+      password: "abc12345",
+      phoneNumber: "  13800000000  ",
+    },
+    field: "phoneNumber",
+    expected: "13800000000",
+    blankFails: false,
+  },
+  {
+    name: "UpdateUserDto.email",
+    cls: UpdateUserDto,
+    payload: { email: "  admin@example.com  " },
+    field: "email",
+    expected: "admin@example.com",
+  },
+  {
+    name: "UpdateUserDto.phoneNumber",
+    cls: UpdateUserDto,
+    payload: { phoneNumber: "  13800000000  " },
+    field: "phoneNumber",
+    expected: "13800000000",
+    blankFails: false,
+  },
+  {
+    name: "CreateRoleDto.remark",
+    cls: CreateRoleDto,
+    payload: { roleName: "管理员", roleKey: "admin_role", remark: "  备注  " },
+    field: "remark",
+    expected: "备注",
+    blankFails: false,
+  },
+  {
+    name: "CreateMenuDto.permission",
+    cls: CreateMenuDto,
+    payload: { menuName: "菜单", permission: "  system:menu:add  " },
+    field: "permission",
+    expected: "system:menu:add",
+  },
+  {
+    name: "CreateMenuDto.metaInfo",
+    cls: CreateMenuDto,
+    payload: { menuName: "菜单", metaInfo: '  {"hidden":true}  ' },
+    field: "metaInfo",
+    expected: '{"hidden":true}',
+  },
+  {
+    name: "CreateDeptDto.leader",
+    cls: CreateDeptDto,
+    payload: { deptName: "研发部", leader: "  张三  " },
+    field: "leader",
+    expected: "张三",
+    blankFails: false,
+  },
+  {
+    name: "UpdateDeptDto.phone",
+    cls: UpdateDeptDto,
+    payload: { phone: "  021-12345678  " },
+    field: "phone",
+    expected: "021-12345678",
+    blankFails: false,
+  },
 ];
 
-describe.each(cases)("$name", ({ cls, payload, field, expected }) => {
-  it("应 trim 首尾空白", async () => {
-    const dto = plainToInstance(cls, payload) as Record<string, unknown>;
-    await validate(dto);
-    expect(dto[field]).toBe(expected);
-  });
+describe.each(cases)(
+  "$name",
+  ({ cls, payload, field, expected, blankFails = true }) => {
+    it("应 trim 首尾空白", async () => {
+      const dto = plainToInstance(cls, payload) as Record<string, unknown>;
+      await validate(dto);
+      expect(dto[field]).toBe(expected);
+    });
 
-  it("空白串应校验失败", async () => {
-    const dto = plainToInstance(cls, { ...payload, [field]: "   " });
-    const errors = await validate(dto as object);
-    expect(errors.some((error) => error.property === field)).toBe(true);
-  });
-});
+    if (blankFails) {
+      it("空白串应校验失败", async () => {
+        const dto = plainToInstance(cls, { ...payload, [field]: "   " });
+        const errors = await validate(dto as object);
+        expect(errors.some((error) => error.property === field)).toBe(true);
+      });
+    }
+  },
+);
