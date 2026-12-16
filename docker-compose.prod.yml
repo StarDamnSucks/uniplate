@@ -176,8 +176,10 @@ services:
     restart: unless-stopped
     # 作为 PID 1 转发信号：Nest 的 shutdown hooks 依赖 SIGTERM 才能执行
     init: true
-    # 默认 10s 后 SIGKILL，可能丢掉仍在写入的操作日志；留出优雅关闭时间
-    stop_grace_period: 20s
+    # 优雅关闭窗口 = statement_timeout(30s) + pool timeout(10s) + 5s 余量：
+    # 正在执行的 SQL 与排队等连接的请求都能在 SIGKILL 前结束，
+    # 否则仍会丢掉正在写的事务与操作日志。
+    stop_grace_period: ${API_STOP_GRACE_PERIOD:-45s}
     environment:
       NODE_ENV: production
       DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
@@ -197,6 +199,9 @@ services:
       # 数据库连接池大小与等待超时（秒）
       DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
       DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS，
+      # 并与上面的 stop_grace_period 对齐，避免关闭时被强杀
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
       # HTTP 请求处理超时（毫秒，0 表示关闭）
       REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
       # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
@@ -227,6 +232,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # 限制容器内进程/线程数，防止 fork 炸弹与线程泄漏拖垮宿主机
+    pids_limit: 256
     mem_limit: 1g
     cpus: 2
     logging:
@@ -254,11 +261,12 @@ services:
     # 或指定内网网卡地址，并确保只有网关网段可达。
     ports:
       - "${WEB_BIND_ADDRESS:-127.0.0.1}:80:8080"
-    # 前置网关不在 127.0.0.1 时，挂载可信代理声明（每个 *.conf 一条
-    # `set_real_ip_from <IP/CIDR>;`），否则 nginx 会忽略 XFF，所有请求
-    # 都以 nginx 自身 IP 进入 ADMIN_IP_ALLOWLIST 判断。
-    # volumes:
-    #   - ./docker/trusted-proxies:/etc/nginx/trusted-proxies:ro
+    # 可信代理声明（每个 *.conf 一条 `set_real_ip_from <IP/CIDR>;`）：
+    # 前置网关不在 127.0.0.1 时必须在这里补充，否则 nginx 会忽略 XFF，
+    # 所有请求都以 nginx 自身 IP 进入 ADMIN_IP_ALLOWLIST 判断。
+    # 目录默认为空（只有 README），不影响 nginx 启动。
+    volumes:
+      - ./docker/trusted-proxies:/etc/nginx/trusted-proxies:ro
     networks:
       - frontend
     read_only: true
@@ -271,6 +279,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # nginx worker 数量有限，128 足够并防止进程数失控
+    pids_limit: 128
     mem_limit: 256m
     cpus: 1
     logging:

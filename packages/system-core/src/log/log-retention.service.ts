@@ -11,6 +11,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  OnModuleDestroy,
   OnModuleInit,
   Optional,
 } from "@nestjs/common";
@@ -164,15 +165,31 @@ interface DomainPurgeResult {
 }
 
 @Injectable()
-export class LogRetentionService implements OnModuleInit {
+export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LogRetentionService.name);
 
   /** 定时任务在 SchedulerRegistry 中的名字 */
   private static readonly CRON_JOB_NAME = "log-retention";
 
+  /** 单次调度的最大尝试次数（含首次） */
+  private static readonly RETRY_MAX_ATTEMPTS = 3;
+
+  /** 重试退避基数：第 N 次重试等待 N × 5 秒 */
+  private static readonly RETRY_BASE_DELAY_MS = 5_000;
+
   /** 归档互斥锁（Redis，多副本共享；TTL 覆盖单轮最大批次耗时） */
   private static readonly LOCK_KEY = "lock:log:retention";
   private static readonly LOCK_TTL_SECONDS = 600;
+
+  /** 应用是否已开始关闭：关闭后不再重试 */
+  private stopped = false;
+
+  /** 重试等待（测试可替换，避免真实等待） */
+  private sleep = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    });
 
   /** 锁续期间隔：TTL 的 1/3，最短 1 秒 */
   private static renewIntervalMs(ttlSeconds: number): number {
@@ -207,33 +224,76 @@ export class LogRetentionService implements OnModuleInit {
     job.start();
   }
 
+  /**
+   * 应用关闭时停止并移除定时任务
+   *
+   * 热重载/测试中若不移除，调度器会继续持有旧实例的 job，
+   * 关闭中的服务仍可能在后台触发归档。
+   */
+  onModuleDestroy(): void {
+    this.stopped = true;
+    if (!this.schedulerRegistry) return;
+    try {
+      const job = this.schedulerRegistry.getCronJob(
+        LogRetentionService.CRON_JOB_NAME,
+      );
+      job.stop();
+      this.schedulerRegistry.deleteCronJob(LogRetentionService.CRON_JOB_NAME);
+    } catch {
+      // 任务未注册或已被删除：无需处理
+    }
+  }
+
   async handleCron(): Promise<void> {
     const env = getLogEnv();
     const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
     // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
     if (days <= 0) return;
 
-    try {
-      await this.cleanup(days);
-    } catch (error) {
-      this.logger.error(
-        "定时归档过期日志失败",
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
+    await this.runWithRetry("定时归档过期日志失败", () =>
+      this.cleanup(days),
+    );
 
     // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
     const archiveDays =
       env.LOG_ARCHIVE_RETENTION_DAYS ?? DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
     if (archiveDays <= 0) return;
 
-    try {
-      await this.purgeArchives(archiveDays);
-    } catch (error) {
-      this.logger.error(
-        "定时清理归档日志失败",
-        error instanceof Error ? error.stack : String(error),
-      );
+    await this.runWithRetry("定时清理归档日志失败", () =>
+      this.purgeArchives(archiveDays),
+    );
+  }
+
+  /**
+   * 带有限重试地执行保留任务
+   *
+   * 每日任务只跑一次，Redis/数据库瞬时故障不应让当天清理直接作废；
+   * 重试在当前 tick 内完成，达到上限后记录错误并等待下一次调度。
+   *
+   * @param failureMessage - 失败日志文案
+   * @param task - 要执行的任务
+   */
+  private async runWithRetry(
+    failureMessage: string,
+    task: () => Promise<unknown>,
+  ): Promise<void> {
+    for (
+      let attempt = 1;
+      attempt <= LogRetentionService.RETRY_MAX_ATTEMPTS;
+      attempt++
+    ) {
+      if (this.stopped) return;
+      try {
+        await task();
+        return;
+      } catch (error) {
+        this.logger.error(
+          failureMessage,
+          error instanceof Error ? error.stack : String(error),
+        );
+        if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) return;
+        await this.sleep(LogRetentionService.RETRY_BASE_DELAY_MS * attempt);
+      }
     }
   }
 

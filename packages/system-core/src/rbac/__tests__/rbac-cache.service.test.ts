@@ -28,6 +28,12 @@ describe("RbacCacheService", () => {
     service = new RbacCacheService(mockRedis, mockPrisma);
   });
 
+  afterEach(() => {
+    // 取消故障恢复重试定时器，避免跨用例泄漏
+    service.onModuleDestroy();
+    vi.useRealTimers();
+  });
+
   describe("invalidateDeptCaches", () => {
     it("应先递增部门版本号再删除树与扁平缓存", async () => {
       const calls: string[] = [];
@@ -154,7 +160,7 @@ describe("RbacCacheService", () => {
         scanStream: vi.fn(({ match }: { match: string }) => {
           patterns.push(match);
           return (async function* () {
-            yield ["perm:user:1"];
+            yield ["perm:user:1", "perm:user:1:lock"];
           })();
         }),
         del: vi.fn().mockResolvedValue(1),
@@ -167,6 +173,29 @@ describe("RbacCacheService", () => {
       expect(patterns).toContain("perm:user:*");
       expect(patterns).toContain("cache:datascope:[0-9]*");
       expect(client.del).toHaveBeenCalledWith("perm:user:1");
+      // 锁 key 不能删：并发回填仍需互斥
+      expect(client.del).not.toHaveBeenCalledWith("perm:user:1:lock");
+    });
+
+    it("Redis 恢复后应主动递增全局版本，缩短旧权限存活窗口", async () => {
+      vi.useFakeTimers();
+      mockRedis.incr.mockRejectedValue(new Error("redis down"));
+
+      await service.clearAllPermissionCache();
+      expect(mockRedis.incr).toHaveBeenCalledTimes(2);
+
+      mockRedis.incr.mockReset();
+      mockRedis.incr.mockResolvedValue(1);
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(mockRedis.incr).toHaveBeenCalledWith(
+        "cache:datascope:ver",
+        CACHE_VERSION_TTL,
+      );
+      expect(mockRedis.incr).toHaveBeenCalledWith(
+        "perm:ver:global",
+        CACHE_VERSION_TTL,
+      );
     });
   });
 

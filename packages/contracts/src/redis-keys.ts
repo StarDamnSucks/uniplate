@@ -40,6 +40,20 @@ export const REDIS_KEYS = {
 /** 缓存版本号 key 的 TTL（秒），必须长于所有业务缓存 TTL */
 export const CACHE_VERSION_TTL = 3600;
 
+/** 分布式锁 key 的后缀（`{cacheKey}:lock`） */
+export const CACHE_LOCK_SUFFIX = ":lock";
+
+/**
+ * 判断是否为分布式锁 key
+ *
+ * SCAN 按前缀清理缓存时，`perm:user:*` 之类的模式同样会匹配到
+ * `perm:user:1:lock`：删掉他人持有的锁会让并发回填失去互斥。
+ * 所有按模式清理缓存的调用方都必须先跳过锁 key。
+ */
+export function isCacheLockKey(key: string): boolean {
+  return key.endsWith(CACHE_LOCK_SUFFIX);
+}
+
 /** seed 清理缓存时使用的 SCAN 模式（与 REDIS_KEYS 同源） */
 export const REDIS_KEY_PATTERNS = {
   PERM_VERSION: `${REDIS_KEYS.PERM_VERSION}*`,

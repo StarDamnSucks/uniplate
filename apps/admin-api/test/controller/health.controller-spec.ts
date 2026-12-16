@@ -3,10 +3,11 @@
  *
  * 覆盖 GET /health 的正常与降级场景：
  * - 数据库与 Redis 均可用时返回 200
- * - 任一依赖不可用时返回 503，并在 message 中指明故障组件
+ * - 任一依赖不可用时返回 503，匿名响应只给通用文案，
+ *   故障组件只写入服务端日志
  */
 
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, Logger } from "@nestjs/common";
 import request from "supertest";
 import { PrismaService, RedisService } from "@uniplate/server-core";
 import { HealthController } from "@/health.controller";
@@ -67,6 +68,7 @@ describe("健康检查 (controller)", () => {
   });
 
   it("数据库不可用时返回 503", async () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
     await createApp({
       queryRaw: () => Promise.reject(new Error("db down")),
     });
@@ -77,11 +79,16 @@ describe("健康检查 (controller)", () => {
       .expect((res) => {
         // HTTP 状态保持传输语义，code 取自注册表：503 → ERROR_CODES.SERVICE_UNAVAILABLE
         expect(res.body.code).toBe(10010);
-        expect(res.body.message).toContain("database");
+        // 匿名响应不暴露内部组件
+        expect(res.body.message).toBe("服务暂时不可用，请稍后重试");
+        expect(res.body.message).not.toContain("database");
       });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("database"));
+    warn.mockRestore();
   });
 
   it("Redis 不可用时返回 503", async () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
     await createApp({
       ping: () => Promise.reject(new Error("redis down")),
     });
@@ -91,7 +98,10 @@ describe("健康检查 (controller)", () => {
       .expect(503)
       .expect((res) => {
         expect(res.body.code).toBe(10010);
-        expect(res.body.message).toContain("redis");
+        expect(res.body.message).toBe("服务暂时不可用，请稍后重试");
+        expect(res.body.message).not.toContain("redis");
       });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("redis"));
+    warn.mockRestore();
   });
 });

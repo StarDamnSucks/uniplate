@@ -243,7 +243,9 @@ describe("JwtStrategy", () => {
     expect(evalCall[3]).toBe("cache:user:status:ver:1");
     expect(evalCall[4]).toBe("0");
     expect(evalCall[5]).toContain('"status":1');
-    expect(evalCall[6]).toBe("30");
+    // 用户状态缓存 TTL 带 ±10% 抖动，避免同一时刻写入的 key 同时过期
+    expect(Number(evalCall[6])).toBeGreaterThanOrEqual(27);
+    expect(Number(evalCall[6])).toBeLessThanOrEqual(33);
   });
 
   it("状态缓存版本已变化时应重新查库", async () => {

@@ -249,7 +249,9 @@ describe("PermissionsGuard", () => {
     expect(globalVersionKey).toBe("perm:ver:global");
     expect(version).toBe("5");
     expect(globalVersion).toBe("5");
-    expect(ttl).toBe("300");
+    // TTL 带 ±10% 抖动，避免同一时刻批量写入的权限缓存同时过期
+    expect(Number(ttl)).toBeGreaterThanOrEqual(270);
+    expect(Number(ttl)).toBeLessThanOrEqual(330);
     expect(members).toContain("system:user:list");
     expect(members).toContain("__VER__5");
     expect(members).toContain("__GVER__5");

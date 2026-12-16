@@ -4,9 +4,17 @@
  * 提供应用健康检查端点，用于负载均衡器、容器编排等场景检测服务可用性。
  * 数据库与 Redis 均为运行期关键依赖（Redis 承载限流与缓存），任一不可用
  * 都视为服务未就绪并返回 503。
+ *
+ * 失败响应只给通用文案：该端点匿名可访问，不应把内部组件与拓扑细节
+ * 暴露给外部探测方；具体不可用的组件写入服务端日志。
  */
 
-import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { ApiOkResponse, ApiServiceUnavailableResponse } from "@nestjs/swagger";
 import { PrismaService, RedisService } from "@uniplate/server-core";
 import { Public } from "@uniplate/system-core";
@@ -20,9 +28,14 @@ import { HealthResponseDto } from "@/dto/health-response.dto";
  */
 @Controller()
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   /** 最近一次检查结果（1 秒内复用） */
   private lastCheck: { at: number; checks: Record<string, string> } | null =
     null;
+
+  /** 上次记录失败日志的时间：故障期间避免每次探测都刷一条 */
+  private lastFailureLogAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -85,9 +98,12 @@ export class HealthController {
 
     if (failed.length > 0) {
       this.lastCheck = null;
-      throw new ServiceUnavailableException(
-        `健康检查失败: ${failed.join(", ")} 不可用`,
-      );
+      const logNow = Date.now();
+      if (logNow - this.lastFailureLogAt >= 60_000) {
+        this.lastFailureLogAt = logNow;
+        this.logger.warn(`健康检查失败: ${failed.join(", ")} 不可用`);
+      }
+      throw new ServiceUnavailableException("服务暂时不可用，请稍后重试");
     }
 
     this.lastCheck = { at: now, checks };

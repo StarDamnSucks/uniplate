@@ -7,7 +7,10 @@
  * - THROTTLE_ENABLED=false 且生产环境 → 忽略设置并启用限流（记录警告）
  */
 
-import { DevSkipThrottlerGuard } from "../throttler.guard";
+import {
+  DevSkipThrottlerGuard,
+  THROTTLER_FALLBACK_STATS,
+} from "../throttler.guard";
 import { ThrottlerException, ThrottlerGuard } from "@nestjs/throttler";
 import { ExecutionContext } from "@nestjs/common";
 
@@ -130,6 +133,36 @@ describe("DevSkipThrottlerGuard", () => {
       } as any;
 
       await expect(faultGuard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it("降级时应更新可观测统计供指标采集", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockRejectedValue(new Error("redis down")),
+      };
+      const faultGuard = new DevSkipThrottlerGuard(
+        { throttlers: [{ ttl: 60000, limit: 100 }] } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await faultGuard.onModuleInit();
+
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({ ip: "10.0.0.2", headers: {} }),
+          getResponse: () => ({ setHeader: vi.fn() }),
+        }),
+        getHandler: () => function probe() {},
+        getClass: () => class ProbeController {},
+      } as any;
+      const totalBefore = THROTTLER_FALLBACK_STATS.total;
+
+      await expect(faultGuard.canActivate(context)).resolves.toBe(true);
+
+      expect(THROTTLER_FALLBACK_STATS.active).toBe(true);
+      expect(THROTTLER_FALLBACK_STATS.total).toBe(totalBefore + 1);
+      expect(THROTTLER_FALLBACK_STATS.lastFallbackAt).toBeGreaterThan(0);
+      expect(THROTTLER_FALLBACK_STATS.entries).toBeGreaterThan(0);
     });
 
     it("Redis 故障时仍应按进程内计数拦截超限的登录请求", async () => {

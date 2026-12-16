@@ -4,6 +4,11 @@
  * 通过环境变量 `THROTTLE_ENABLED` 控制：
  * - `true`（或未设置，默认） → 所有限流生效
  * - `false`                  → 跳过所有限流（用于 E2E 测试和本地调试）
+ *
+ * 限流存储（Redis）不可用时不会整体 fail-open，而是降级为进程内计数：
+ * 多实例部署下各实例独立计数，实际阈值约为 `limit × 实例数`，
+ * 远弱于 Redis 全局计数，但保留了认证接口的基本爆破防护。
+ * 降级状态通过 {@link THROTTLER_FALLBACK_STATS} 暴露给指标系统。
  */
 import { Injectable, ExecutionContext } from "@nestjs/common";
 import {
@@ -24,6 +29,30 @@ interface FallbackCounter {
   /** 窗口过期时间戳（毫秒） */
   resetAt: number;
 }
+
+/** 进程内限流降级的可观测状态 */
+export interface ThrottlerFallbackStats {
+  /** 最近一次限流请求是否走了兜底路径 */
+  active: boolean;
+  /** 累计降级请求数（进程重启后清零） */
+  total: number;
+  /** 最近一次降级时间戳（毫秒），0 表示从未降级 */
+  lastFallbackAt: number;
+  /** 当前进程内兜底计数器的条目数 */
+  entries: number;
+}
+
+/**
+ * 全局共享的降级统计
+ *
+ * 守卫按模块实例化，指标服务在另一个包里读取，因此用模块级对象共享。
+ */
+export const THROTTLER_FALLBACK_STATS: ThrottlerFallbackStats = {
+  active: false,
+  total: 0,
+  lastFallbackAt: 0,
+  entries: 0,
+};
 
 @Injectable()
 export class DevSkipThrottlerGuard extends ThrottlerGuard {
@@ -51,10 +80,16 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
     requestProps: ThrottlerRequest,
   ): Promise<boolean> {
     try {
-      return await super.handleRequest(requestProps);
+      const allowed = await super.handleRequest(requestProps);
+      // Redis 已恢复：清除降级标志（累计计数保留，便于排查历史故障）
+      THROTTLER_FALLBACK_STATS.active = false;
+      return allowed;
     } catch (error) {
       if (error instanceof ThrottlerException) throw error;
       const now = Date.now();
+      THROTTLER_FALLBACK_STATS.active = true;
+      THROTTLER_FALLBACK_STATS.total += 1;
+      THROTTLER_FALLBACK_STATS.lastFallbackAt = now;
       if (
         now - this.lastFallbackLogAt >=
         DevSkipThrottlerGuard.FALLBACK_LOG_INTERVAL_MS
@@ -64,7 +99,11 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
           `限流存储不可用，降级为进程内限流: ${(error as Error).message}`,
         );
       }
-      return this.consumeFallbackQuota(requestProps);
+      try {
+        return await this.consumeFallbackQuota(requestProps);
+      } finally {
+        THROTTLER_FALLBACK_STATS.entries = this.fallbackCounters.size;
+      }
     }
   }
 

@@ -4,8 +4,12 @@
  * 从 server-core 的 CacheHelper 下沉：菜单/部门/权限/用户状态缓存
  * 属于 RBAC 领域编排，不再放在「通用缓存工具」里。
  */
-import { Injectable, Logger } from "@nestjs/common";
-import { CACHE_VERSION_TTL, REDIS_KEYS } from "@uniplate/contracts";
+import { Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import {
+  CACHE_VERSION_TTL,
+  REDIS_KEYS,
+  isCacheLockKey,
+} from "@uniplate/contracts";
 import {
   type RedisBatchCommand,
   PrismaService,
@@ -50,13 +54,31 @@ const ROLE_PERMISSION_FIELDS: readonly RoleCacheField[] = [
 ];
 
 @Injectable()
-export class RbacCacheService {
+export class RbacCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(RbacCacheService.name);
+
+  /** Redis 故障后待恢复的权限失效（版本递增失败时置位） */
+  private pendingPermissionFlush = false;
+  /** 恢复重试定时器 */
+  private flushTimer?: ReturnType<typeof setTimeout>;
+  /** 已重试次数（用于指数退避与上限判断） */
+  private flushAttempts = 0;
+  /** 恢复重试的初始间隔：15 秒 */
+  private static readonly FLUSH_RETRY_BASE_MS = 15_000;
+  /** 恢复重试间隔上限：60 秒 */
+  private static readonly FLUSH_RETRY_MAX_MS = 60_000;
+  /** 最大重试次数：约覆盖权限缓存的 5 分钟 TTL 后停止 */
+  private static readonly FLUSH_MAX_ATTEMPTS = 7;
 
   constructor(
     private readonly redis: RedisService,
     private readonly prisma: PrismaService,
   ) {}
+
+  /** 应用关闭时取消恢复重试，避免测试/热重载后残留定时器 */
+  onModuleDestroy(): void {
+    this.cancelPermissionFlush();
+  }
 
   /**
    * 表驱动的缓存失效入口
@@ -173,16 +195,13 @@ export class RbacCacheService {
   async clearAllPermissionCache(): Promise<void> {
     const client = this.redis.getClient();
 
-    const dataScopeVersionOk = await this.bumpVersion(
-      REDIS_KEYS.CACHE_DATA_SCOPE_VERSION,
-      "递增全局数据范围版本失败",
-    );
-    const permissionVersionOk = await this.bumpVersion(
-      REDIS_KEYS.PERM_GLOBAL_VERSION,
-      "递增全局权限版本失败",
-    );
-
-    if (dataScopeVersionOk && permissionVersionOk) return;
+    if (await this.bumpGlobalPermissionVersions()) {
+      this.cancelPermissionFlush();
+      return;
+    }
+    // 版本推进失败说明 Redis 仍不可用：旧权限会存活到 5 分钟 TTL。
+    // 记录待恢复标志，Redis 恢复后主动递增版本，缩短这段窗口。
+    this.schedulePermissionFlush();
 
     try {
       for (const pattern of [
@@ -191,7 +210,9 @@ export class RbacCacheService {
       ]) {
         const stream = client.scanStream({ match: pattern, count: 100 });
         for await (const keys of stream) {
-          if (keys.length > 0) await client.del(...keys);
+          // 锁 key 也匹配前缀模式，删除会让并发回填失去互斥
+          const deletable = keys.filter((key: string) => !isCacheLockKey(key));
+          if (deletable.length > 0) await client.del(...deletable);
         }
       }
     } catch (error) {
@@ -298,6 +319,8 @@ export class RbacCacheService {
       this.logger.warn(
         `递增用户 ${userId} 权限版本失败: ${(err as Error).message}`,
       );
+      // 版本没推进成功：恢复后统一递增全局版本兜底
+      this.schedulePermissionFlush();
     }
 
     try {
@@ -322,6 +345,76 @@ export class RbacCacheService {
     } catch (error) {
       this.logger.warn(failureMessage, (error as Error).message);
       return false;
+    }
+  }
+
+  /**
+   * 递增两个全局权限版本号
+   *
+   * 全局版本号是「没有单独失效过」的缓存的兜底：两个版本号都必须
+   * 递增成功，权限集与数据范围缓存才都算失效完成。
+   *
+   * @returns 两个版本号都递增成功时为 true
+   */
+  private async bumpGlobalPermissionVersions(): Promise<boolean> {
+    const dataScopeVersionOk = await this.bumpVersion(
+      REDIS_KEYS.CACHE_DATA_SCOPE_VERSION,
+      "递增全局数据范围版本失败",
+    );
+    const permissionVersionOk = await this.bumpVersion(
+      REDIS_KEYS.PERM_GLOBAL_VERSION,
+      "递增全局权限版本失败",
+    );
+    return dataScopeVersionOk && permissionVersionOk;
+  }
+
+  /**
+   * 安排 Redis 恢复后的权限失效重试
+   *
+   * 只在故障期间生效：成功一次即取消；重试到上限（约覆盖 5 分钟
+   * 权限缓存 TTL）后放弃，此时旧值也已自然过期。
+   */
+  private schedulePermissionFlush(): void {
+    this.pendingPermissionFlush = true;
+    if (this.flushTimer) return;
+    const delay = Math.min(
+      RbacCacheService.FLUSH_RETRY_BASE_MS * 2 ** this.flushAttempts,
+      RbacCacheService.FLUSH_RETRY_MAX_MS,
+    );
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = undefined;
+      void this.retryPermissionFlush();
+    }, delay);
+    // 不阻止进程退出
+    this.flushTimer.unref?.();
+  }
+
+  /** 恢复重试：Redis 可用后主动递增全局版本 */
+  private async retryPermissionFlush(): Promise<void> {
+    if (!this.pendingPermissionFlush) return;
+    this.flushAttempts += 1;
+
+    if (await this.bumpGlobalPermissionVersions()) {
+      this.logger.log("Redis 已恢复，已主动失效旧权限缓存");
+      this.cancelPermissionFlush();
+      return;
+    }
+
+    if (this.flushAttempts >= RbacCacheService.FLUSH_MAX_ATTEMPTS) {
+      // 已超过权限缓存 TTL，旧值自然过期，停止重试
+      this.cancelPermissionFlush();
+      return;
+    }
+    this.schedulePermissionFlush();
+  }
+
+  /** 取消待恢复的权限失效与重试定时器 */
+  private cancelPermissionFlush(): void {
+    this.pendingPermissionFlush = false;
+    this.flushAttempts = 0;
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
     }
   }
 
