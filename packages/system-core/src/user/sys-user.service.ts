@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
+import { findUserRoleIdSet } from "../rbac/queries/role-membership-query";
 import { CacheHelper } from "@uniplate/server-core";
 import { RbacCacheService, type UserCacheField } from "../rbac/rbac-cache.service";
 import {
@@ -216,11 +217,10 @@ export class SysUserService {
   ) {
     if (currentUser.isAdmin || !roleIds?.length) return;
 
-    const operatorRoles = await this.prisma.sysUserRole.findMany({
-      where: { userId: BigInt(currentUser.id) },
-      select: { roleId: true },
-    });
-    const allowed = new Set(operatorRoles.map((item) => String(item.roleId)));
+    const allowed = await findUserRoleIdSet(
+      this.prisma,
+      BigInt(currentUser.id),
+    );
     const illegal = roleIds.some((id) => !allowed.has(String(BigInt(id))));
     if (illegal) {
       throw new ForbiddenException({ code: ERROR_CODES.USER_FORBIDDEN, message: "不能授予自己未拥有的角色" });
