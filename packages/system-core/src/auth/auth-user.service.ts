@@ -14,6 +14,7 @@ import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import { PrismaService } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
+import type { CurrentUserResponseDto } from "./dto/auth-response.dto";
 
 /**
  * 认证用户查询服务
@@ -120,7 +121,9 @@ export class AuthUserService {
    * @returns 用户信息（含角色和权限列表）
    * @throws UnauthorizedException 用户不存在时抛出
    */
-  async getCurrentUser(userId: number | string) {
+  async getCurrentUser(
+    userId: number | string,
+  ): Promise<CurrentUserResponseDto> {
     const user = await this.prisma.sysUser.findFirst({
       where: { userId: BigInt(userId) },
       select: {

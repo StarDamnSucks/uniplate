@@ -10,8 +10,12 @@
 import { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { SysRoleController } from "@/system/role/sys-role.controller";
-import { SysRoleService } from "@uniplate/system-core";
+import {
+  SysRoleService,
+  type RoleResponseDto,
+} from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
+import { expectSwaggerShape } from "./helpers/swagger-contract";
 
 /** 模拟角色服务 */
 const mockSysRoleService = {
@@ -26,13 +30,20 @@ const mockSysRoleService = {
 
 /** 测试角色数据 */
 const mockRole = {
-  roleId: 1,
+  roleId: "1",
   roleName: "管理员",
   roleKey: "admin",
   roleSort: 1,
   dataScope: 1,
   status: 1,
-};
+  isSystem: true,
+  remark: "内置角色",
+  creatorId: null,
+  createTime: "2026-10-28T00:00:00.000Z",
+  updaterId: null,
+  updateTime: "2026-10-28T00:00:00.000Z",
+  deletedAt: null,
+} satisfies RoleResponseDto;
 
 describe("角色管理模块 (controller)", () => {
   let app: INestApplication;
@@ -55,7 +66,7 @@ describe("角色管理模块 (controller)", () => {
   describe("GET /sys-roles/options", () => {
     it("获取角色选项应返回启用角色", () => {
       mockSysRoleService.listOptions.mockResolvedValue([
-        { roleId: 1, roleName: "管理员", roleKey: "admin" },
+        { roleId: "1", roleName: "管理员", roleKey: "admin" },
       ]);
 
       return request(app.getHttpServer())
@@ -64,6 +75,7 @@ describe("角色管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data).toHaveLength(1);
+          expectSwaggerShape("RoleOptionDto", res.body.data[0]);
         });
     });
   });
@@ -86,6 +98,7 @@ describe("角色管理模块 (controller)", () => {
           expect(res.body.data.total).toBe(1);
           expect(res.body.data.rows[0].roleName).toBe("管理员");
           expect(Array.isArray(res.body.data)).toBe(false);
+          expectSwaggerShape("RoleListResponseDto", res.body.data);
         });
     });
 
@@ -119,6 +132,7 @@ describe("角色管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.roleKey).toBe("admin");
+          expectSwaggerShape("RoleResponseDto", res.body.data);
         });
     });
   });
@@ -137,6 +151,7 @@ describe("角色管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.roleName).toBe("新名称");
+          expectSwaggerShape("RoleResponseDto", res.body.data);
         });
     });
   });

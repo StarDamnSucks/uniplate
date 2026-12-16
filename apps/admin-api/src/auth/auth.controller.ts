@@ -98,7 +98,7 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<LoginResponseDto> {
     this.assertTrustedOrigin(req);
     const ip = this.authHttp.extractClientIp(req);
     const userAgent = (req.headers["user-agent"] as string) || "";
@@ -136,7 +136,7 @@ export class AuthController {
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<LoginResponseDto> {
     this.assertTrustedOrigin(req);
     const params = this.authHttp.extractRefreshParams(req);
     const result = await this.authService.refresh(params);
@@ -162,7 +162,9 @@ export class AuthController {
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   @ApiOperation({ summary: "获取当前用户信息" })
   @ApiOkResponse({ type: CurrentUserResponseDto })
-  async getMe(@Req() req: AuthenticatedRequest) {
+  async getMe(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<CurrentUserResponseDto> {
     return this.authService.getCurrentUser(req.user!.id);
   }
 

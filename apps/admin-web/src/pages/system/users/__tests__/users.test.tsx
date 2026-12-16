@@ -14,7 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { server } from "@test/mocks/server";
 import { http, HttpResponse } from "msw";
-import { renderWithProviders } from "@test/utils";
+import { mockCurrentUser, renderWithProviders } from "@test/utils";
 import { createAuthStore } from "@/stores/auth/auth-store";
 
 import { UsersTable } from "../_components/users-table";
@@ -500,6 +500,7 @@ describe("用户表单易用性", () => {
     const store = createAuthStore({
       accessToken: "test-token",
       user: {
+        ...mockCurrentUser(),
         id: "1",
         username: "editor",
         nickname: "编辑员",

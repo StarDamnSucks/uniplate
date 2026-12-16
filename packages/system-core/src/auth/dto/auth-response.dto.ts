@@ -4,7 +4,7 @@
  * 描述登录、刷新、当前用户信息和登出接口的响应结构。
  */
 
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 
 /** 登录/刷新响应 */
 export class LoginResponseDto {
@@ -13,12 +13,12 @@ export class LoginResponseDto {
   accessToken!: string;
 
   /** CSRF Token */
-  @ApiPropertyOptional({ description: "CSRF 令牌" })
-  csrfToken?: string;
+  @ApiProperty({ description: "CSRF 令牌" })
+  csrfToken!: string;
 
   /** 是否需要立即修改密码 */
-  @ApiPropertyOptional({ description: "是否需要立即修改密码" })
-  mustChangePassword?: boolean;
+  @ApiProperty({ description: "是否需要立即修改密码" })
+  mustChangePassword!: boolean;
 }
 
 /** 当前用户信息响应 */
@@ -36,30 +36,30 @@ export class CurrentUserResponseDto {
   nickname!: string;
 
   /** 是否超级管理员 */
-  @ApiPropertyOptional({ description: "是否超级管理员", example: false })
-  isAdmin?: boolean;
+  @ApiProperty({ description: "是否超级管理员", example: false })
+  isAdmin!: boolean;
 
   /** 邮箱 */
-  @ApiPropertyOptional({ description: "邮箱" })
-  email?: string;
+  @ApiProperty({ description: "邮箱" })
+  email!: string;
 
   /** 头像 */
-  @ApiPropertyOptional({ description: "头像地址" })
-  avatar?: string;
+  @ApiProperty({ description: "头像地址" })
+  avatar!: string;
 
   /** 角色标识列表 */
   @ApiProperty({ description: "角色标识列表", type: [String] })
   roles!: string[];
 
   /** 角色名称列表 */
-  @ApiPropertyOptional({ description: "角色名称列表", type: [String] })
-  roleNames?: string[];
+  @ApiProperty({ description: "角色名称列表", type: [String] })
+  roleNames!: string[];
 
   /** 权限标识列表 */
   @ApiProperty({ description: "权限标识列表", type: [String] })
   permissions!: string[];
 
   /** 是否需要强制修改密码 */
-  @ApiPropertyOptional({ description: "是否需要强制修改密码" })
-  mustChangePassword?: boolean;
+  @ApiProperty({ description: "是否需要强制修改密码" })
+  mustChangePassword!: boolean;
 }

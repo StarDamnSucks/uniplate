@@ -14,6 +14,7 @@ import { broadcastLogout } from "@/lib/auth-channel";
 import { deleteAccount, exportAccountData } from "@/services/auth";
 import { AuthStoreContext } from "@/stores/auth/auth-provider";
 import { createAuthStore } from "@/stores/auth/auth-store";
+import { mockCurrentUser } from "@test/utils";
 
 import Page from "../page";
 
@@ -41,6 +42,7 @@ function renderPage() {
   const store = createAuthStore({
     accessToken: "token",
     user: {
+      ...mockCurrentUser(),
       id: "1",
       username: "tester",
       nickname: "测试员",

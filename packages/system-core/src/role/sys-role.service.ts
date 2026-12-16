@@ -15,6 +15,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import type { DtoConforms, Expect } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService, type RoleCacheField } from "../rbac/rbac-cache.service";
@@ -31,7 +32,10 @@ import { ListRoleDto } from "./dto/list-role.dto";
 import { CreateRoleDto } from "./dto/create-role.dto";
 import { UpdateRoleDto } from "./dto/update-role.dto";
 import type { CurrentUser } from "@uniplate/server-core";
-import type { RoleResponseDto } from "./dto/role-response.dto";
+import type {
+  RoleOptionDto,
+  RoleResponseDto,
+} from "./dto/role-response.dto";
 
 /** 角色响应字段（排除生成列 roleKeySearch） */
 const ROLE_SELECT = {
@@ -52,14 +56,22 @@ const ROLE_SELECT = {
 
 type RoleListItem = Prisma.SysRoleGetPayload<{ select: typeof ROLE_SELECT }>;
 
-/** 编译期断言：ROLE_SELECT 的字段集必须与 RoleResponseDto 完全一致 */
-type Expect<T extends true> = T;
-type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
-type _RoleSelectMatchesDto = Expect<
-  Equal<keyof typeof ROLE_SELECT, keyof RoleResponseDto>
+/** 编译期断言：ROLE_SELECT 序列化后的字段与类型必须与 RoleResponseDto 完全一致 */
+type _RoleSelectMatchesDto = Expect<DtoConforms<RoleListItem, RoleResponseDto>>;
+
+/** 角色选项查询字段 */
+const ROLE_OPTION_SELECT = {
+  roleId: true,
+  roleName: true,
+  roleKey: true,
+} satisfies Prisma.SysRoleSelect;
+
+/** 编译期断言：选项接口的返回结构与 RoleOptionDto 一致 */
+type _RoleOptionMatchesDto = Expect<
+  DtoConforms<
+    Prisma.SysRoleGetPayload<{ select: typeof ROLE_OPTION_SELECT }>,
+    RoleOptionDto
+  >
 >;
 
 @Injectable()
@@ -199,7 +211,7 @@ export class SysRoleService {
   async listOptions() {
     return this.prisma.sysRole.findMany({
       where: { status: 1 },
-      select: { roleId: true, roleName: true, roleKey: true },
+      select: ROLE_OPTION_SELECT,
       orderBy: [{ roleSort: "asc" }, { roleId: "asc" }],
     });
   }
@@ -782,3 +794,20 @@ export class SysRoleService {
     return { success: true };
   }
 }
+
+/** 编译期断言：列表/创建的实际返回类型必须与响应 DTO 一致 */
+type _RoleListReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysRoleService["list"]>>["rows"][number],
+    RoleResponseDto
+  >
+>;
+type _RoleCreateReturnMatchesDto = Expect<
+  DtoConforms<Awaited<ReturnType<SysRoleService["create"]>>, RoleResponseDto>
+>;
+type _RoleOptionReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysRoleService["listOptions"]>>[number],
+    RoleOptionDto
+  >
+>;

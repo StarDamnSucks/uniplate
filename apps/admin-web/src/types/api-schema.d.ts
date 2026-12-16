@@ -572,9 +572,9 @@ export interface components {
             /** @description 访问令牌 */
             accessToken: string;
             /** @description CSRF 令牌 */
-            csrfToken?: string;
+            csrfToken: string;
             /** @description 是否需要立即修改密码 */
-            mustChangePassword?: boolean;
+            mustChangePassword: boolean;
         };
         CurrentUserResponseDto: {
             /**
@@ -590,19 +590,19 @@ export interface components {
              * @description 是否超级管理员
              * @example false
              */
-            isAdmin?: boolean;
+            isAdmin: boolean;
             /** @description 邮箱 */
-            email?: string;
+            email: string;
             /** @description 头像地址 */
-            avatar?: string;
+            avatar: string;
             /** @description 角色标识列表 */
             roles: string[];
             /** @description 角色名称列表 */
-            roleNames?: string[];
+            roleNames: string[];
             /** @description 权限标识列表 */
             permissions: string[];
             /** @description 是否需要强制修改密码 */
-            mustChangePassword?: boolean;
+            mustChangePassword: boolean;
         };
         ChangePasswordDto: {
             /** @description 原密码 */
@@ -745,13 +745,6 @@ export interface components {
              */
             redis: string;
         };
-        UserDeptBriefResponseDto: {
-            /**
-             * @description 部门名称
-             * @example 研发部
-             */
-            deptName: string;
-        };
         UserRoleBriefResponseDto: {
             /**
              * @description 角色 ID
@@ -775,11 +768,11 @@ export interface components {
             /** @description 昵称 */
             nickname: string;
             /** @description 邮箱 */
-            email?: string | null;
+            email: string | null;
             /** @description 手机号 */
-            phoneNumber?: string | null;
+            phoneNumber: string | null;
             /** @description 头像地址 */
-            avatar?: string | null;
+            avatar: string | null;
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
@@ -790,21 +783,19 @@ export interface components {
              * @description 是否超级管理员
              * @example false
              */
-            isAdmin?: boolean;
+            isAdmin: boolean;
             /** @description 部门 ID */
-            deptId?: string | null;
-            /** @description 部门信息 */
-            dept?: components["schemas"]["UserDeptBriefResponseDto"] | null;
+            deptId: string | null;
             /** @description 最后登录 IP */
-            loginIp?: string | null;
+            loginIp: string | null;
             /** @description 最后登录时间 */
-            loginDate?: string | null;
+            loginDate: string | null;
             /** @description 创建时间 */
             createTime: string;
             /** @description 更新时间 */
             updateTime: string;
             /** @description 部门名称 */
-            deptName?: string | null;
+            deptName: string | null;
             /** @description 角色 ID 列表 */
             roleIds: string[];
             /** @description 角色列表 */
@@ -855,6 +846,13 @@ export interface components {
             /** @description 角色ID列表 */
             roleIds?: string[];
         };
+        UserDeptBriefResponseDto: {
+            /**
+             * @description 部门名称
+             * @example 研发部
+             */
+            deptName: string;
+        };
         UserDetailResponseDto: {
             /**
              * @description 用户 ID
@@ -866,11 +864,11 @@ export interface components {
             /** @description 昵称 */
             nickname: string;
             /** @description 邮箱 */
-            email?: string | null;
+            email: string | null;
             /** @description 手机号 */
-            phoneNumber?: string | null;
+            phoneNumber: string | null;
             /** @description 头像地址 */
-            avatar?: string | null;
+            avatar: string | null;
             /**
              * @description 状态（1 正常 0 停用）
              * @example 1
@@ -881,19 +879,19 @@ export interface components {
              * @description 是否超级管理员
              * @example false
              */
-            isAdmin?: boolean;
+            isAdmin: boolean;
             /** @description 部门 ID */
-            deptId?: string | null;
-            /** @description 部门信息 */
-            dept?: components["schemas"]["UserDeptBriefResponseDto"] | null;
+            deptId: string | null;
             /** @description 最后登录 IP */
-            loginIp?: string | null;
+            loginIp: string | null;
             /** @description 最后登录时间 */
-            loginDate?: string | null;
+            loginDate: string | null;
             /** @description 创建时间 */
             createTime: string;
             /** @description 更新时间 */
             updateTime: string;
+            /** @description 部门信息 */
+            dept: components["schemas"]["UserDeptBriefResponseDto"] | null;
         };
         BatchUpdateUserStatusDto: {
             /** @description 用户ID列表 */
@@ -994,17 +992,17 @@ export interface components {
              */
             isSystem: boolean;
             /** @description 备注 */
-            remark?: string | null;
+            remark: string | null;
             /** @description 创建人 ID */
-            creatorId?: string | null;
+            creatorId: string | null;
             /** @description 创建时间 */
             createTime: string;
             /** @description 更新人 ID */
-            updaterId?: string | null;
+            updaterId: string | null;
             /** @description 更新时间 */
             updateTime: string;
             /** @description 软删除时间 */
-            deletedAt?: string | null;
+            deletedAt: string | null;
         };
         RoleListResponseDto: {
             /**
@@ -1419,20 +1417,20 @@ export interface components {
              */
             operatorType: number;
             /** @description 用户 ID */
-            userId?: string | null;
+            userId: string | null;
             /** @description 用户名 */
-            username?: string | null;
+            username: string;
             /**
              * @description 操作 IP
              * @example 127.0.0.1
              */
             operatorIp: string;
             /** @description 操作地点 */
-            operatorLocation?: string | null;
+            operatorLocation: string | null;
             /** @description 部门 ID */
-            deptId?: string | null;
+            deptId: string | null;
             /** @description 部门名称 */
-            deptName?: string | null;
+            deptName: string;
             /**
              * @description 操作状态（1 成功 0 失败）
              * @example 1
@@ -1506,20 +1504,20 @@ export interface components {
              */
             operatorType: number;
             /** @description 用户 ID */
-            userId?: string | null;
+            userId: string | null;
             /** @description 用户名 */
-            username?: string | null;
+            username: string;
             /**
              * @description 操作 IP
              * @example 127.0.0.1
              */
             operatorIp: string;
             /** @description 操作地点 */
-            operatorLocation?: string | null;
+            operatorLocation: string | null;
             /** @description 部门 ID */
-            deptId?: string | null;
+            deptId: string | null;
             /** @description 部门名称 */
-            deptName?: string | null;
+            deptName: string;
             /**
              * @description 操作状态（1 成功 0 失败）
              * @example 1
@@ -1537,11 +1535,11 @@ export interface components {
              */
             operationTime: string;
             /** @description 请求参数 */
-            operationParam?: string | null;
+            operationParam: string | null;
             /** @description 响应结果 */
-            operationResult?: string | null;
-            /** @description 错误堆栈 */
-            errorStack?: string | null;
+            operationResult: string | null;
+            /** @description 错误堆栈（已脱敏，无错误时为空串） */
+            errorStack: string;
         };
         LoginLogResponseDto: {
             /**

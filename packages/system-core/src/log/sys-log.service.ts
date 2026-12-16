@@ -17,6 +17,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import type { DtoConforms, Expect } from "@uniplate/server-core";
 import { paginatedTimeQuery } from "@uniplate/server-core";
 import { buildOrderBy } from "@uniplate/server-core";
 import { validateDateParam } from "@uniplate/server-core";
@@ -45,6 +46,11 @@ import {
   LOGIN_LOG_SORT_WHITELIST,
   OPERATION_LOG_SORT_WHITELIST,
 } from "./dto/log-filter";
+import type {
+  LoginLogResponseDto,
+  OperationLogResponseDto,
+  OperationLogSummaryDto,
+} from "./dto/log-response.dto";
 
 /** 列表摘要字段，避免读取 TEXT 大字段 */
 export const OPERATION_LOG_SUMMARY_SELECT = {
@@ -65,6 +71,51 @@ export const OPERATION_LOG_SUMMARY_SELECT = {
   costTime: true,
   operationTime: true,
 } as const;
+
+/** 详情字段：全部标量列，大字段读取后再脱敏裁剪 */
+export const OPERATION_LOG_DETAIL_SELECT = {
+  operationId: true,
+  businessType: true,
+  requestMethod: true,
+  requestModule: true,
+  requestUrl: true,
+  calledMethod: true,
+  operatorType: true,
+  userId: true,
+  username: true,
+  operatorIp: true,
+  operatorLocation: true,
+  deptId: true,
+  deptName: true,
+  operationParam: true,
+  operationResult: true,
+  status: true,
+  errorStack: true,
+  costTime: true,
+  operationTime: true,
+} satisfies Prisma.SysOperationLogSelect;
+
+/** 登录日志字段：显式投影，避免未来新增列自动泄漏到响应 */
+export const LOGIN_LOG_SELECT = {
+  infoId: true,
+  username: true,
+  ipAddress: true,
+  loginLocation: true,
+  browser: true,
+  operationSystem: true,
+  status: true,
+  msg: true,
+  loginTime: true,
+} satisfies Prisma.SysLoginInfoSelect;
+
+type OperationLogSummaryRow = Prisma.SysOperationLogGetPayload<{
+  select: typeof OPERATION_LOG_SUMMARY_SELECT;
+}>;
+
+/** 编译期断言：列表摘要的序列化结果必须与响应 DTO 一致 */
+type _OperationLogSummaryMatchesDto = Expect<
+  DtoConforms<OperationLogSummaryRow, OperationLogSummaryDto>
+>;
 
 /** 单条删除的最小保留期下限（与批量清理一致） */
 const MIN_LOG_DELETE_AGE_DAYS = 7;
@@ -259,7 +310,7 @@ export class SysLogService {
       (args) => this.prisma.sysOperationLog.findFirst(args),
       where,
       "操作日志",
-      undefined,
+      OPERATION_LOG_DETAIL_SELECT,
       ERROR_CODES.LOG_NOT_FOUND,
     );
 
@@ -287,7 +338,11 @@ export class SysLogService {
     await this.applyLoginLogDataScope(where, currentUser);
 
     return paginatedTimeQuery(
-      (args) => this.prisma.sysLoginInfo.findMany(args),
+      (args) =>
+        this.prisma.sysLoginInfo.findMany({
+          ...args,
+          select: LOGIN_LOG_SELECT,
+        }),
       (args) => this.prisma.sysLoginInfo.count(args),
       where,
       query,
@@ -419,3 +474,19 @@ export class SysLogService {
     return { count: result.loginLogs };
   }
 }
+
+/** 编译期断言：详情接口的实际返回类型必须与响应 DTO 一致 */
+type _OperationLogDetailReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysLogService["getOperationLog"]>>,
+    OperationLogResponseDto
+  >
+>;
+
+/** 编译期断言：登录日志列表的实际行类型必须与响应 DTO 一致 */
+type _LoginLogListReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysLogService["getLoginLogs"]>>["rows"][number],
+    LoginLogResponseDto
+  >
+>;

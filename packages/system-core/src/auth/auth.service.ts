@@ -35,6 +35,7 @@ import { LoginLogWriter } from "../log/login-log-writer.service";
 import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
 import { buildAnonymizedUserUpdate } from "../user/user-anonymization";
 import { AccountDataExportDto } from "./dto/account-data-export.dto";
+import type { CurrentUserResponseDto } from "./dto/auth-response.dto";
 import {
   ACCOUNT_LOCKOUT_TTL,
   BCRYPT_SALT_ROUNDS,
@@ -635,7 +636,9 @@ export class AuthService {
    * @param userId - 用户 ID
    * @returns 用户信息（含角色和权限列表）
    */
-  async getCurrentUser(userId: number | string) {
+  async getCurrentUser(
+    userId: number | string,
+  ): Promise<CurrentUserResponseDto> {
     return this.authUser.getCurrentUser(userId);
   }
 

@@ -12,6 +12,7 @@ import {
 } from "@/services/api";
 
 import { AuthProvider, useAuthStore } from "../auth-provider";
+import { mockCurrentUser, mockLoginResponse } from "@test/utils";
 
 vi.mock("@/services/auth", () => ({
   refreshToken: vi.fn(),
@@ -29,13 +30,7 @@ vi.mock("@/services/api", () => ({
 const mockRefreshToken = vi.mocked(refreshToken);
 const mockGetCurrentUser = vi.mocked(getCurrentUser);
 
-const testUser = {
-  id: "1",
-  username: "admin",
-  nickname: "管理员",
-  roles: ["admin"],
-  permissions: ["system:user:list"],
-};
+const testUser = mockCurrentUser({ permissions: ["system:user:list"] });
 
 function AuthStateProbe() {
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -79,7 +74,9 @@ describe("AuthProvider", () => {
   });
 
   it("注册 API 回调并成功恢复会话", async () => {
-    mockRefreshToken.mockResolvedValue({ accessToken: "new-token" });
+    mockRefreshToken.mockResolvedValue(
+      mockLoginResponse({ accessToken: "new-token" }),
+    );
     mockGetCurrentUser.mockResolvedValue(testUser);
 
     renderProvider();
@@ -101,7 +98,8 @@ describe("AuthProvider", () => {
   });
 
   it("会话已清除时丢弃晚到的恢复结果", async () => {
-    let resolveRefresh: ((value: { accessToken: string }) => void) | undefined;
+    let resolveRefresh:
+      ((value: Awaited<ReturnType<typeof refreshToken>>) => void) | undefined;
     mockRefreshToken.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -117,7 +115,7 @@ describe("AuthProvider", () => {
     act(() => clearAuth());
 
     await act(async () => {
-      resolveRefresh?.({ accessToken: "late-token" });
+      resolveRefresh?.(mockLoginResponse({ accessToken: "late-token" }));
     });
 
     await waitFor(() => {
@@ -162,7 +160,9 @@ describe("AuthProvider", () => {
   });
 
   it("两次获取用户失败时保留 token 并标记就绪", async () => {
-    mockRefreshToken.mockResolvedValue({ accessToken: "kept-token" });
+    mockRefreshToken.mockResolvedValue(
+      mockLoginResponse({ accessToken: "kept-token" }),
+    );
     mockGetCurrentUser.mockRejectedValue(new Error("network error"));
 
     renderProvider();
@@ -182,7 +182,9 @@ describe("AuthProvider", () => {
   });
 
   it("首次获取用户失败后重试成功", async () => {
-    mockRefreshToken.mockResolvedValue({ accessToken: "retry-token" });
+    mockRefreshToken.mockResolvedValue(
+      mockLoginResponse({ accessToken: "retry-token" }),
+    );
     mockGetCurrentUser
       .mockRejectedValueOnce(new Error("transient error"))
       .mockResolvedValueOnce(testUser);
@@ -208,7 +210,9 @@ describe("AuthProvider", () => {
     async (status) => {
       // 回归：401/403 曾被当作可重试错误 → 降级 → 再 refresh → 单会话策略下
       // 反复轮换 RT，把其它标签页踢下线。
-      mockRefreshToken.mockResolvedValue({ accessToken: "token" });
+      mockRefreshToken.mockResolvedValue(
+        mockLoginResponse({ accessToken: "token" }),
+      );
       mockGetCurrentUser.mockRejectedValue({ response: { status } });
 
       renderProvider();

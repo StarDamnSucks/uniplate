@@ -4964,7 +4964,9 @@
           }
         },
         "required": [
-          "accessToken"
+          "accessToken",
+          "csrfToken",
+          "mustChangePassword"
         ]
       },
       "CurrentUserResponseDto": {
@@ -5026,8 +5028,13 @@
           "id",
           "username",
           "nickname",
+          "isAdmin",
+          "email",
+          "avatar",
           "roles",
-          "permissions"
+          "roleNames",
+          "permissions",
+          "mustChangePassword"
         ]
       },
       "ChangePasswordDto": {
@@ -5372,19 +5379,6 @@
           "redis"
         ]
       },
-      "UserDeptBriefResponseDto": {
-        "type": "object",
-        "properties": {
-          "deptName": {
-            "type": "string",
-            "description": "部门名称",
-            "example": "研发部"
-          }
-        },
-        "required": [
-          "deptName"
-        ]
-      },
       "UserRoleBriefResponseDto": {
         "type": "object",
         "properties": {
@@ -5454,16 +5448,6 @@
             "description": "部门 ID",
             "nullable": true
           },
-          "dept": {
-            "description": "部门信息",
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/UserDeptBriefResponseDto"
-              }
-            ]
-          },
           "loginIp": {
             "type": "string",
             "description": "最后登录 IP",
@@ -5506,9 +5490,17 @@
           "userId",
           "username",
           "nickname",
+          "email",
+          "phoneNumber",
+          "avatar",
           "status",
+          "isAdmin",
+          "deptId",
+          "loginIp",
+          "loginDate",
           "createTime",
           "updateTime",
+          "deptName",
           "roleIds",
           "roles"
         ]
@@ -5600,6 +5592,19 @@
           "password"
         ]
       },
+      "UserDeptBriefResponseDto": {
+        "type": "object",
+        "properties": {
+          "deptName": {
+            "type": "string",
+            "description": "部门名称",
+            "example": "研发部"
+          }
+        },
+        "required": [
+          "deptName"
+        ]
+      },
       "UserDetailResponseDto": {
         "type": "object",
         "properties": {
@@ -5650,16 +5655,6 @@
             "description": "部门 ID",
             "nullable": true
           },
-          "dept": {
-            "description": "部门信息",
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/UserDeptBriefResponseDto"
-              }
-            ]
-          },
           "loginIp": {
             "type": "string",
             "description": "最后登录 IP",
@@ -5677,15 +5672,33 @@
           "updateTime": {
             "type": "string",
             "description": "更新时间"
+          },
+          "dept": {
+            "description": "部门信息",
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserDeptBriefResponseDto"
+              }
+            ]
           }
         },
         "required": [
           "userId",
           "username",
           "nickname",
+          "email",
+          "phoneNumber",
+          "avatar",
           "status",
+          "isAdmin",
+          "deptId",
+          "loginIp",
+          "loginDate",
           "createTime",
-          "updateTime"
+          "updateTime",
+          "dept"
         ]
       },
       "BatchUpdateUserStatusDto": {
@@ -5906,8 +5919,12 @@
           "dataScope",
           "status",
           "isSystem",
+          "remark",
+          "creatorId",
           "createTime",
-          "updateTime"
+          "updaterId",
+          "updateTime",
+          "deletedAt"
         ]
       },
       "RoleListResponseDto": {
@@ -6679,8 +6696,7 @@
           },
           "username": {
             "type": "string",
-            "description": "用户名",
-            "nullable": true
+            "description": "用户名"
           },
           "operatorIp": {
             "type": "string",
@@ -6699,8 +6715,7 @@
           },
           "deptName": {
             "type": "string",
-            "description": "部门名称",
-            "nullable": true
+            "description": "部门名称"
           },
           "status": {
             "type": "number",
@@ -6730,7 +6745,12 @@
           "requestUrl",
           "calledMethod",
           "operatorType",
+          "userId",
+          "username",
           "operatorIp",
+          "operatorLocation",
+          "deptId",
+          "deptName",
           "status",
           "costTime",
           "operationTime"
@@ -6814,8 +6834,7 @@
           },
           "username": {
             "type": "string",
-            "description": "用户名",
-            "nullable": true
+            "description": "用户名"
           },
           "operatorIp": {
             "type": "string",
@@ -6834,8 +6853,7 @@
           },
           "deptName": {
             "type": "string",
-            "description": "部门名称",
-            "nullable": true
+            "description": "部门名称"
           },
           "status": {
             "type": "number",
@@ -6868,8 +6886,7 @@
           },
           "errorStack": {
             "type": "string",
-            "description": "错误堆栈",
-            "nullable": true
+            "description": "错误堆栈（已脱敏，无错误时为空串）"
           }
         },
         "required": [
@@ -6880,10 +6897,18 @@
           "requestUrl",
           "calledMethod",
           "operatorType",
+          "userId",
+          "username",
           "operatorIp",
+          "operatorLocation",
+          "deptId",
+          "deptName",
           "status",
           "costTime",
-          "operationTime"
+          "operationTime",
+          "operationParam",
+          "operationResult",
+          "errorStack"
         ]
       },
       "LoginLogResponseDto": {

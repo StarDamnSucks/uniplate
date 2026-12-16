@@ -11,8 +11,13 @@
 import { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { SysUserController } from "@/system/user/sys-user.controller";
-import { SysUserService } from "@uniplate/system-core";
+import {
+  SysUserService,
+  type UserDetailResponseDto,
+  type UserListItemResponseDto,
+} from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
+import { expectSwaggerShape } from "./helpers/swagger-contract";
 
 /** 模拟用户服务 */
 const mockSysUserService = {
@@ -25,16 +30,36 @@ const mockSysUserService = {
   batchUpdateStatus: vi.fn(),
 };
 
-/** 测试用户数据 */
-const mockUser = {
-  userId: 1,
+/** 测试用户数据（HTTP 响应形态：bigint/Date 已序列化为字符串） */
+const mockUserBase = {
+  userId: "1",
   username: "testuser",
   nickname: "测试用户",
   email: "test@example.com",
   phoneNumber: "13800138000",
+  avatar: null,
   status: 1,
-  createTime: new Date().toISOString(),
+  isAdmin: false,
+  deptId: "10",
+  loginIp: null,
+  loginDate: null,
+  createTime: "2026-10-28T00:00:00.000Z",
+  updateTime: "2026-10-28T00:00:00.000Z",
 };
+
+/** 详情/创建/更新响应（含 dept） */
+const mockUserDetail = {
+  ...mockUserBase,
+  dept: { deptName: "研发部" },
+} satisfies UserDetailResponseDto;
+
+/** 列表响应（不含 dept，含 deptName 与角色信息） */
+const mockUserListItem = {
+  ...mockUserBase,
+  deptName: "研发部",
+  roleIds: ["1"],
+  roles: [{ roleId: "1", roleName: "管理员" }],
+} satisfies UserListItemResponseDto;
 
 describe("用户管理模块 (controller)", () => {
   let app: INestApplication;
@@ -57,7 +82,7 @@ describe("用户管理模块 (controller)", () => {
   describe("GET /sys-users", () => {
     it("获取用户列表应返回分页对象", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -74,12 +99,13 @@ describe("用户管理模块 (controller)", () => {
           expect(res.body.data.pageSize).toBe(10);
           expect(res.body.data.rows[0].username).toBe("testuser");
           expect(Array.isArray(res.body.data)).toBe(false);
+          expectSwaggerShape("UserListResponseDto", res.body.data);
         });
     });
 
     it("支持按用户名筛选", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -99,7 +125,7 @@ describe("用户管理模块 (controller)", () => {
 
     it("支持按状态筛选", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -118,7 +144,7 @@ describe("用户管理模块 (controller)", () => {
 
     it("空串状态参数应按未传处理，而不是静默筛选停用", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -156,7 +182,7 @@ describe("用户管理模块 (controller)", () => {
 
     it("空串分页参数不应返回 400", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -176,7 +202,7 @@ describe("用户管理模块 (controller)", () => {
 
     it("支持分页参数", () => {
       mockSysUserService.list.mockResolvedValue({
-        rows: [mockUser],
+        rows: [mockUserListItem],
         total: 1,
         pageNum: 1,
         pageSize: 10,
@@ -196,7 +222,7 @@ describe("用户管理模块 (controller)", () => {
 
   describe("POST /sys-users", () => {
     it("创建用户成功应返回用户对象", () => {
-      mockSysUserService.create.mockResolvedValue(mockUser);
+      mockSysUserService.create.mockResolvedValue(mockUserDetail);
 
       return request(app.getHttpServer())
         .post("/sys-users")
@@ -210,6 +236,7 @@ describe("用户管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.username).toBe("testuser");
+          expectSwaggerShape("UserDetailResponseDto", res.body.data);
         });
     });
 
@@ -230,7 +257,7 @@ describe("用户管理模块 (controller)", () => {
 
   describe("PATCH /sys-users/:id", () => {
     it("更新用户成功应返回更新后的对象", () => {
-      const updated = { ...mockUser, nickname: "新昵称" };
+      const updated = { ...mockUserDetail, nickname: "新昵称" };
       mockSysUserService.update.mockResolvedValue(updated);
 
       return request(app.getHttpServer())
@@ -240,6 +267,7 @@ describe("用户管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.nickname).toBe("新昵称");
+          expectSwaggerShape("UserDetailResponseDto", res.body.data);
         });
     });
   });
@@ -281,7 +309,7 @@ describe("用户管理模块 (controller)", () => {
   describe("DELETE /sys-users/:id", () => {
     it("删除用户成功应返回更新后的对象", () => {
       mockSysUserService.remove.mockResolvedValue({
-        ...mockUser,
+        ...mockUserDetail,
         deletedAt: new Date(),
       });
 

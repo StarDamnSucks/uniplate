@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getCurrentUser } from "@/services/auth";
 import { useSessionRefresh } from "../use-session-refresh";
+import { mockCurrentUser } from "@test/utils";
 
 const refreshMenus = vi.fn();
 const setUserIfCurrent = vi.fn();
@@ -44,6 +45,7 @@ describe("useSessionRefresh", () => {
 
   it("应同时刷新菜单与当前用户权限", async () => {
     mockGetCurrentUser.mockResolvedValue({
+      ...mockCurrentUser(),
       id: "1",
       username: "admin",
       nickname: "管理员",

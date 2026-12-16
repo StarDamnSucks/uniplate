@@ -14,6 +14,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { logout } from "@/services/auth";
 import { AuthStoreContext } from "@/stores/auth/auth-provider";
 import { createAuthStore } from "@/stores/auth/auth-store";
+import { mockCurrentUser } from "@test/utils";
 
 import { NavUser } from "../nav-user";
 
@@ -35,6 +36,7 @@ function renderNavUser() {
   const store = createAuthStore({
     accessToken: "token",
     user: {
+      ...mockCurrentUser(),
       id: "1",
       username: "admin",
       nickname: "管理员",
