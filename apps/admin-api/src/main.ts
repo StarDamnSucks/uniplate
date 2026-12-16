@@ -33,6 +33,7 @@ import compression from "compression";
 import helmet from "helmet";
 import type { NextFunction, Request, Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { createRequestTimeoutMiddleware } from "@uniplate/server-core";
 
 // BigInt 序列化在 ResponseTransformInterceptor 中处理，避免修改全局原型影响第三方库
 
@@ -108,6 +109,9 @@ async function bootstrap() {
 
   // 启用 Cookie 解析，用于读取 refreshToken 和 csrfToken
   app.use(cookieParser());
+
+  // 请求级超时：覆盖后续 body 解析与业务处理，超时返回统一 503 错误体
+  app.use(createRequestTimeoutMiddleware(env.REQUEST_TIMEOUT_MS));
 
   // 全局验证管道 / 拦截器 / 过滤器已在 app.module.ts 中通过 APP_* 注册
 

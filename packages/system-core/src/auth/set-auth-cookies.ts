@@ -9,6 +9,9 @@
  * - 生产（Secure）使用 `__Host-` 前缀：浏览器要求 Secure + Path=/ + 无 Domain，
  *   兄弟子域无法用 `Domain=example.com` 写入同名 Cookie，防会话固定与
  *   double-submit 绕过。
+ *   注意：正因 `__Host-` 强制 Path=/，#46 提出的「refresh cookie 收窄到
+ *   /auth」无法与之共存；Path 本身也不是安全边界（同源脚本照样能读），
+ *   放弃 `__Host-` 反而更弱，因此保留 Path=/。
  * - 是否 Secure 不再由客户端可影响的 `X-Forwarded-Proto` 直接决定：生产环境
  *   一律 Secure（除非运维显式 COOKIE_SECURE=false），开发/测试才看 `req.secure`
  *   （由 Express 依据 trust proxy 计算）。

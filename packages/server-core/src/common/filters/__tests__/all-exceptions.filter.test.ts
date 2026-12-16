@@ -50,6 +50,15 @@ describe("AllExceptionsFilter", () => {
     });
   });
 
+  it("响应已发送时不应再次写入（避免 ERR_HTTP_HEADERS_SENT）", () => {
+    mockResponse.headersSent = true;
+
+    filter.catch(new Error("late failure"), mockHost);
+
+    expect(mockResponse.status).not.toHaveBeenCalled();
+    expect(mockResponse.json).not.toHaveBeenCalled();
+  });
+
   it("HttpException 携带成功码 0 时应回退为 HTTP 状态对应的错误码", () => {
     const exception = new HttpException(
       { code: ERROR_CODES.OK, message: "boom" },

@@ -11,6 +11,7 @@
  */
 
 import { maskSensitiveFields, safeStringify } from "./mask-sensitive-field";
+import { isSensitiveKey } from "../constants/sensitive-keys";
 import type { OperationLogPayload } from "../interfaces/operation-log-writer";
 
 /** 操作日志保存参数 */
@@ -50,6 +51,41 @@ const MAX_URL_LENGTH = 512;
  */
 function truncate(value: string, max: number): string {
   return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
+/**
+ * 对 URL 查询串中的敏感参数打码
+ *
+ * 操作日志会原样保存请求 URL，`?token=...&password=...` 这类查询参数
+ * 一旦落库就等同泄露凭据。这里按 {@link isSensitiveKey} 的同一份敏感键
+ * 清单逐项打码，同时保留其余参数与非敏感值的原始编码（不重新序列化，
+ * 避免 `%20` 被改写成 `+` 之类的无意义漂移）。
+ *
+ * @param url - 原始请求 URL
+ * @returns 敏感查询参数值替换为 `***` 的 URL
+ */
+function maskUrlQuery(url: string): string {
+  const queryIndex = url.indexOf("?");
+  if (queryIndex === -1) return url;
+
+  const path = url.slice(0, queryIndex);
+  const query = url.slice(queryIndex + 1);
+  if (!query) return url;
+
+  const masked = query.split("&").map((pair) => {
+    const equalsIndex = pair.indexOf("=");
+    const rawKey = equalsIndex === -1 ? pair : pair.slice(0, equalsIndex);
+    let key = rawKey;
+    try {
+      key = decodeURIComponent(rawKey);
+    } catch {
+      // 非法百分号编码：按原始键名匹配，不能让日志构建抛错
+    }
+    if (!isSensitiveKey(key)) return pair;
+    return `${rawKey}=***`;
+  });
+
+  return `${path}?${masked.join("&")}`;
 }
 
 /**
@@ -126,7 +162,8 @@ export function buildOperationLogData(
     businessType,
     requestMethod: encodeRequestMethod(method),
     requestModule: module,
-    requestUrl: truncate(url, MAX_URL_LENGTH),
+    // 先打码再截断：截断后再处理可能只剩半个敏感值
+    requestUrl: truncate(maskUrlQuery(url), MAX_URL_LENGTH),
     calledMethod: `${className}.${handlerName}`,
     operatorType: 1, // 操作员类型（1=后台用户）
     userId: user?.id ? BigInt(user.id) : BigInt(0),

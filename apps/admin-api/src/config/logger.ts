@@ -5,10 +5,9 @@
  * 日志默认输出 JSON；生产环境使用 info 级别，非生产使用 debug。
  */
 
-import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Options } from "pino-http";
-import { REQUEST_ID_PATTERN } from "@uniplate/server-core";
+import { resolveRequestId } from "@uniplate/server-core";
 
 /**
  * 访问日志只保留 path，去掉查询串。
@@ -69,12 +68,7 @@ export function createPinoHttpOptions(nodeEnv: string): Options {
       },
     },
     genReqId: (req, res) => {
-      const incoming = req.headers["x-request-id"];
-      const candidate = Array.isArray(incoming) ? incoming[0] : incoming;
-      const requestId =
-        candidate && REQUEST_ID_PATTERN.test(candidate)
-          ? candidate
-          : randomUUID();
+      const requestId = resolveRequestId(req.headers["x-request-id"]);
 
       req.headers["x-request-id"] = requestId;
       res.setHeader("X-Request-Id", requestId);

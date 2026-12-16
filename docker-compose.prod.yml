@@ -202,6 +202,8 @@ services:
       # 数据库连接池大小与等待超时（秒）
       DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
       DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      # HTTP 请求处理超时（毫秒，0 表示关闭）
+      REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
       # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
       METRICS_ENABLED: ${METRICS_ENABLED:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}

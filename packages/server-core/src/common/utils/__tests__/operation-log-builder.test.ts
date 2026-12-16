@@ -41,6 +41,28 @@ describe("buildOperationLogData", () => {
     expect(log.requestUrl!.length).toBeLessThanOrEqual(512);
   });
 
+  it("URL 查询串中的敏感参数应打码，其余参数保持原样", () => {
+    const log = buildOperationLogData({
+      ...base,
+      url: "/auth/login?username=admin&password=p%40ss&csrf_token=abc&page=2",
+    });
+
+    expect(log.requestUrl).toBe(
+      "/auth/login?username=admin&password=***&csrf_token=***&page=2",
+    );
+  });
+
+  it("URL 查询串中的敏感键名应解码后再匹配", () => {
+    const log = buildOperationLogData({
+      ...base,
+      url: "/auth/login?pass%77ord=secret&email=a%40b.com",
+    });
+
+    expect(log.requestUrl).toBe(
+      "/auth/login?pass%77ord=***&email=a%40b.com",
+    );
+  });
+
   it("用户名应保留完整的 64 字符，不再截断到 32", () => {
     const log = buildOperationLogData({
       ...base,

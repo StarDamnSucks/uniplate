@@ -181,6 +181,29 @@ describe("JwtStrategy", () => {
     expect(mockPrisma.sysUser.findFirst).not.toHaveBeenCalled();
   });
 
+  it("Redis 故障时黑名单检查放行，状态校验回退数据库", async () => {
+    const req = {
+      headers: { authorization: "Bearer some-access-token" },
+    } as any;
+    mockRedis.get.mockImplementation((key: string) =>
+      key.startsWith("auth:blacklist:")
+        ? Promise.reject(new Error("redis down"))
+        : Promise.resolve(null),
+    );
+    const payload = {
+      sub: "1",
+      username: "admin",
+      userType: "admin",
+    } as any;
+
+    const result = await strategy.validate(req, payload);
+
+    // 可用性优先：Redis 不可用时不能把全部请求打成 401，
+    // Access Token 只有 15 分钟有效期，登出后的窗口由它自然收敛。
+    expect(result.id).toBe("1");
+    expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+  });
+
   it("状态缓存为禁用时应拒绝访问", async () => {
     mockRedis.get.mockImplementation((key: string) => {
       if (key.startsWith("cache:user:status:ver:")) return Promise.resolve("0");

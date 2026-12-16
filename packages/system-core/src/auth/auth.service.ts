@@ -130,14 +130,16 @@ export class AuthService {
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
-    // 账号维度只对已存在用户计数，避免匿名者用随机用户名批量制造 key
-    await this.authSecurity.reserveLoginAttempt(
-      accountFailKey,
-      ACCOUNT_LOCKOUT_TTL,
-      MAX_ACCOUNT_LOGIN_ATTEMPTS,
-    );
     const passwordValid = await bcrypt.compare(password, user.password);
     if (!passwordValid) {
+      // 账号维度放在密码校验之后：正确密码永远不应被「定向锁号」拦截，
+      // 只有错误密码才累计并在超限时提示锁定。IP 维度仍在 bcrypt 之前
+      // 拒绝，单 IP 的并发爆破依旧不会打到密码哈希。
+      await this.authSecurity.reserveLoginAttempt(
+        accountFailKey,
+        ACCOUNT_LOCKOUT_TTL,
+        MAX_ACCOUNT_LOGIN_ATTEMPTS,
+      );
       await this.recordLoginLog(
         username,
         ip,
