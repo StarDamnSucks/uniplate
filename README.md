@@ -109,7 +109,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 ```
 
 - `SEED_ADMIN_PASSWORD` 在生产环境必填；`SEED_ALLOW_DESTRUCTIVE` 默认 `false`，确认要初始化生产数据时才显式设为 `true`。
-- API 容器启动前由 `migrate` 服务执行 `prisma migrate deploy`。
+- API 容器启动前由 `migrate` 服务执行 `packages/database/scripts/migrate.mjs`：先对未应用迁移中的大表索引做事务外 `CREATE INDEX CONCURRENTLY`，再执行 `prisma migrate deploy`。直接调用 Prisma CLI 会绕过该步骤，在大表上阻塞写入。
 - Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 API，仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。
 - `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
