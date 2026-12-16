@@ -10,6 +10,33 @@ import { Injectable, NestMiddleware } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
 import { MetricsService } from "./metrics.service";
 
+/**
+ * Prometheus 标签允许的 HTTP 方法
+ *
+ * 客户端可以发送任意 method token，原样作为标签会让
+ * `http_requests_total{method="..."}` 的基数失控。
+ */
+const KNOWN_HTTP_METHODS = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+]);
+
+/**
+ * 归一化 HTTP 方法标签
+ *
+ * @param method - 原始请求方法
+ * @returns 已知方法的大写形式，未知方法统一为 OTHER
+ */
+export function normalizeHttpMethod(method?: string): string {
+  const normalized = (method ?? "").toUpperCase();
+  return KNOWN_HTTP_METHODS.has(normalized) ? normalized : "OTHER";
+}
+
 @Injectable()
 export class MetricsMiddleware implements NestMiddleware {
   constructor(private readonly metrics: MetricsService) {}
@@ -38,7 +65,12 @@ export class MetricsMiddleware implements NestMiddleware {
       const route = req.route?.path
         ? `${req.baseUrl ?? ""}${req.route.path}`
         : "unmatched";
-      this.metrics.observe(req.method, route, status, duration);
+      this.metrics.observe(
+        normalizeHttpMethod(req.method),
+        route,
+        status,
+        duration,
+      );
     };
     res.on("finish", () => observe(res.statusCode));
     // 客户端提前断开时不会触发 finish：按 nginx 约定记为 499，

@@ -241,6 +241,44 @@ describe("AuthService", () => {
       );
     });
 
+    it("密码错误且账号维度超限时应提示锁定", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockBcrypt.compare.mockResolvedValue(false);
+      mockAuthSecurity.reserveLoginAttempt.mockImplementation(
+        (key: string) =>
+          key === "auth:fail:account:test"
+            ? Promise.reject(
+                new UnauthorizedException("登录失败次数过多，请稍后重试"),
+              )
+            : Promise.resolve(undefined),
+      );
+
+      await expect(authService.login("admin", "wrong")).rejects.toThrow(
+        "登录失败次数过多",
+      );
+    });
+
+    it("密码正确时不应触发账号维度锁定（防定向锁号）", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockBcrypt.compare.mockResolvedValue(true);
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(1) },
+      ]);
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+
+      await authService.login("admin", "admin123");
+
+      expect(mockAuthSecurity.reserveLoginAttempt).not.toHaveBeenCalledWith(
+        "auth:fail:account:test",
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it("登录成功应返回 accessToken、refreshToken 和 csrfToken", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
       mockBcrypt.compare.mockResolvedValue(true);

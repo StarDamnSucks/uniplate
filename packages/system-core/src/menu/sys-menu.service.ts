@@ -258,6 +258,15 @@ export class SysMenuService {
     );
 
     if (!currentUser.isAdmin) {
+      // 与删除保持同一归属边界：非超管只能修改自己创建的菜单，
+      // 否则持有 system:menu:edit 的账号可以改名/改排序他人菜单。
+      const createdBySelf =
+        existing.creatorId != null &&
+        String(existing.creatorId) === currentUser.id;
+      if (!createdBySelf) {
+        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可修改该菜单" });
+      }
+
       const changedSensitiveFields = [
         data.permission !== undefined &&
           (data.permission ?? null) !== (existing.permission ?? null) &&

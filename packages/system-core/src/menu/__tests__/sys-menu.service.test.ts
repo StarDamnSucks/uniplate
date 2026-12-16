@@ -497,6 +497,7 @@ describe("SysMenuService", () => {
     it("非超管修改权限标识应被拒绝", async () => {
       mockPrisma.sysMenu.findUnique.mockResolvedValue({
         menuId: BigInt(1),
+        creatorId: BigInt(2),
         permission: "system:menu:list",
         status: 1,
         menuType: 1,
@@ -516,6 +517,7 @@ describe("SysMenuService", () => {
     it("非超管不能修改状态、类型或路由路径", async () => {
       mockPrisma.sysMenu.findUnique.mockResolvedValue({
         menuId: BigInt(1),
+        creatorId: BigInt(2),
         permission: "system:menu:list",
         status: 1,
         menuType: 1,
@@ -536,6 +538,7 @@ describe("SysMenuService", () => {
     it("非超管可以维护名称等展示字段", async () => {
       mockPrisma.sysMenu.findUnique.mockResolvedValue({
         menuId: BigInt(1),
+        creatorId: BigInt(2),
         permission: "system:menu:list",
         status: 1,
         menuType: 1,
@@ -544,6 +547,38 @@ describe("SysMenuService", () => {
       mockPrisma.sysMenu.update.mockResolvedValue({});
 
       await service.update(BigInt(1), { menuName: "新名称" }, normalUser);
+
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
+    });
+
+    it("非超管不能修改他人创建的菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(3),
+        permission: null,
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+      });
+
+      await expect(
+        service.update(BigInt(1), { menuName: "新名称" }, normalUser),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+    });
+
+    it("超管可以修改任意菜单", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(3),
+        permission: null,
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+      });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { menuName: "新名称" }, adminUser);
 
       expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
     });

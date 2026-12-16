@@ -122,6 +122,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const httpResponse = ctx.getResponse<Response>(); // 重命名避免与 exception.getResponse() 遮蔽
 
+    // 响应已发出时（例如请求超时中间件已写入 503）不能再写第二次，
+    // 否则会抛 ERR_HTTP_HEADERS_SENT 并把原错误掩盖掉。
+    if (httpResponse.headersSent) return;
+
     // 判断异常类型并获取对应的 HTTP 状态码
     let status =
       exception instanceof HttpException
