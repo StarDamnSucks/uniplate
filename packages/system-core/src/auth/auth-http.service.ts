@@ -1,7 +1,7 @@
 /**
  * @file 认证 HTTP 工具服务
  *
- * 负责从 Express Request 对象中提取认证相关的 HTTP 值（Cookie、Header），
+ * 负责从 HTTP 请求对象中提取认证相关的值（Cookie、Header），
  * 并在 Response 上设置/清除认证 Cookie。
  *
  * 职责分离：将 HTTP 对象操作从 AuthService 中剥离，使 AuthService
@@ -11,10 +11,10 @@
  */
 
 import { Injectable } from "@nestjs/common";
-import { Request } from "express";
-import { ExtractJwt } from "passport-jwt";
 import { getClientIp } from "@uniplate/server-core";
 import { getAuthCookieConfig } from "./set-auth-cookies";
+import { extractBearerToken } from "./bearer-token";
+import type { HttpRequestLike } from "./http-context";
 
 /** Refresh 令牌所需的 HTTP 参数 */
 export interface RefreshParams {
@@ -49,11 +49,11 @@ export class AuthHttpService {
   /**
    * 从请求中提取刷新令牌所需的参数
    *
-   * @param req - Express 请求对象
+   * @param req - HTTP 请求对象（admin-api 传入 Express Request）
    * @returns 刷新令牌参数对象
    * @throws 如果缺少必要参数则由调用方处理
    */
-  extractRefreshParams(req: Request): RefreshParams {
+  extractRefreshParams(req: HttpRequestLike): RefreshParams {
     // Cookie 名随 Secure 变化（生产带 __Host- 前缀），读写必须用同一套规则
     const names = getAuthCookieConfig(req);
     const refreshToken = req.cookies?.[names.refreshToken] ?? "";
@@ -71,14 +71,13 @@ export class AuthHttpService {
   /**
    * 从请求中提取登出所需的参数
    *
-   * @param req - Express 请求对象
+   * @param req - HTTP 请求对象（admin-api 传入 Express Request）
    * @returns 登出参数对象
    */
-  extractLogoutParams(req: Request): LogoutParams {
+  extractLogoutParams(req: HttpRequestLike): LogoutParams {
     // 与 passport-jwt 的提取器保持一致（scheme 大小写不敏感），
     // 避免 `bearer <token>` 通过认证却未加入黑名单。
-    const accessToken =
-      ExtractJwt.fromAuthHeaderAsBearerToken()(req) ?? undefined;
+    const accessToken = extractBearerToken(req) ?? undefined;
     const { refreshToken: refreshCookie } = getAuthCookieConfig(req);
     const refreshToken = req.cookies?.[refreshCookie] || undefined;
     return { accessToken, refreshToken };
@@ -90,10 +89,10 @@ export class AuthHttpService {
    * 依赖 Express 的 `trust proxy` 配置：只有受信代理写入的
    * X-Forwarded-For 才会被采纳，避免客户端伪造来源 IP。
    *
-   * @param req - Express 请求对象
+   * @param req - HTTP 请求对象（admin-api 传入 Express Request）
    * @returns 客户端 IP 地址
    */
-  extractClientIp(req: Request): string {
+  extractClientIp(req: HttpRequestLike): string {
     return getClientIp(req);
   }
 }

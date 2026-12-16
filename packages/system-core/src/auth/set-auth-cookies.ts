@@ -2,7 +2,7 @@
  * @file 认证 Cookie 工具函数
  *
  * 统一设置/清理 Refresh Token 和 CSRF Token Cookie 的逻辑。
- * 将 Cookie 操作集中到工具函数中，避免服务层直接依赖 Express Response 对象，
+ * 将 Cookie 操作集中到工具函数中，只依赖最小 HTTP 响应接口，
  * 从而保证 @Res({ passthrough: true }) 与异常过滤器的兼容性。
  *
  * 安全要点：
@@ -17,7 +17,7 @@
  *   （由 Express 依据 trust proxy 计算）。
  */
 
-import { Request, Response } from "express";
+import type { HttpResponseLike, SecureRequest } from "./http-context";
 
 /** Cookie 基础名（不含 `__Host-` 前缀） */
 export const AUTH_COOKIE_BASE_NAMES = {
@@ -45,7 +45,7 @@ const CSRF_TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 天
  * 必须在调用时读取 NODE_ENV：esbuild 会把 import 提升到 main.ts 的
  * dotenv.config() 之前，模块初始化时缓存会导致 .env 中的 NODE_ENV 失效。
  */
-export function isSecureRequest(req?: Request): boolean {
+export function isSecureRequest(req?: SecureRequest): boolean {
   const override = process.env.COOKIE_SECURE?.trim().toLowerCase();
   if (override === "true") return true;
   if (override === "false") return false;
@@ -56,7 +56,7 @@ export function isSecureRequest(req?: Request): boolean {
   if (process.env.NODE_ENV === "production") return true;
 
   if (!req) return false;
-  return req.secure;
+  return req.secure ?? false;
 }
 
 /**
@@ -65,7 +65,7 @@ export function isSecureRequest(req?: Request): boolean {
  * 名称与 Secure 必须成对出现：`__Host-` 前缀在没有 Secure 时会被浏览器拒绝，
  * 读写两侧也必须用同一套规则，否则会「写进去、读不出来」。
  */
-export function getAuthCookieConfig(req?: Request): {
+export function getAuthCookieConfig(req?: SecureRequest): {
   refreshToken: string;
   csrfToken: string;
   secure: boolean;
@@ -88,9 +88,9 @@ export function getAuthCookieConfig(req?: Request): {
  * MaxAge: 7 天
  */
 export function setRefreshTokenCookie(
-  res: Response,
+  res: HttpResponseLike,
   token: string,
-  req?: Request,
+  req?: SecureRequest,
 ): void {
   const { refreshToken: name, secure } = getAuthCookieConfig(req);
   res.cookie(name, token, {
@@ -109,9 +109,9 @@ export function setRefreshTokenCookie(
  * 然后在请求头 X-CSRF-Token 中携带，实现 CSRF 双重提交校验
  */
 export function setCsrfTokenCookie(
-  res: Response,
+  res: HttpResponseLike,
   token: string,
-  req?: Request,
+  req?: SecureRequest,
 ): void {
   const { csrfToken: name, secure } = getAuthCookieConfig(req);
   res.cookie(name, token, {
@@ -129,10 +129,10 @@ export function setCsrfTokenCookie(
  * 在登录或刷新成功时调用，一次性设置两个 Cookie
  */
 export function setAuthCookies(
-  res: Response,
+  res: HttpResponseLike,
   refreshToken: string,
   csrfToken: string,
-  req?: Request,
+  req?: SecureRequest,
 ): void {
   setRefreshTokenCookie(res, refreshToken, req);
   setCsrfTokenCookie(res, csrfToken, req);
@@ -150,7 +150,10 @@ export function setAuthCookies(
  * 也不会随请求发送，登出的服务端撤销由 Access Token 完成；要彻底避免
  * 残留会话，生产必须强制 HTTPS（见 SECURITY.md）。
  */
-export function clearAuthCookies(res: Response, _req?: Request): void {
+export function clearAuthCookies(
+  res: HttpResponseLike,
+  _req?: SecureRequest,
+): void {
   for (const base of Object.values(AUTH_COOKIE_BASE_NAMES)) {
     // 历史/开发环境的无前缀 Cookie：两种 Secure 状态都要覆盖
     res.clearCookie(base, { path: "/", secure: false });

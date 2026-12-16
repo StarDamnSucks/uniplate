@@ -9,13 +9,18 @@
  * - 登出时同时清理带前缀与无前缀、Secure 与非 Secure 的历史 Cookie。
  */
 
-import type { Request, Response } from "express";
 import {
   clearAuthCookies,
   getAuthCookieConfig,
   isSecureRequest,
   setAuthCookies,
 } from "../set-auth-cookies";
+import type {
+  HttpCookieOptions,
+  HttpRequestLike,
+  HttpResponseLike,
+} from "../http-context";
+import type { Mock } from "vitest";
 
 describe("set-auth-cookies", () => {
   const originalEnv = {
@@ -23,9 +28,13 @@ describe("set-auth-cookies", () => {
     TRUST_PROXY: process.env.TRUST_PROXY,
     COOKIE_SECURE: process.env.COOKIE_SECURE,
   };
-  let cookie: ReturnType<typeof vi.fn>;
-  let clearCookie: ReturnType<typeof vi.fn>;
-  let res: Response;
+  let cookie: Mock<
+    (name: string, value: string, options: HttpCookieOptions) => void
+  >;
+  let clearCookie: Mock<
+    (name: string, options?: HttpCookieOptions) => void
+  >;
+  let res: HttpResponseLike;
 
   function restoreEnv(key: keyof typeof originalEnv) {
     const value = originalEnv[key];
@@ -39,7 +48,7 @@ describe("set-auth-cookies", () => {
   beforeEach(() => {
     cookie = vi.fn();
     clearCookie = vi.fn();
-    res = { cookie, clearCookie } as unknown as Response;
+    res = { cookie, clearCookie };
     delete process.env.COOKIE_SECURE;
   });
 
@@ -79,10 +88,10 @@ describe("set-auth-cookies", () => {
   it("生产环境伪造 X-Forwarded-Proto 不影响 Secure", () => {
     process.env.NODE_ENV = "production";
     process.env.TRUST_PROXY = "1";
-    const req = {
+    const req: HttpRequestLike = {
       secure: false,
       headers: { "x-forwarded-proto": "https" },
-    } as unknown as Request;
+    };
 
     setAuthCookies(res, "rt", "csrf", req);
 
@@ -118,10 +127,10 @@ describe("set-auth-cookies", () => {
   it("开发环境不直接信任 X-Forwarded-Proto（以 req.secure 为准）", () => {
     process.env.NODE_ENV = "development";
     process.env.TRUST_PROXY = "1";
-    const req = {
+    const req: HttpRequestLike = {
       secure: false,
       headers: { "x-forwarded-proto": "https" },
-    } as unknown as Request;
+    };
 
     setAuthCookies(res, "rt", "csrf", req);
 
@@ -134,7 +143,7 @@ describe("set-auth-cookies", () => {
 
   it("Express 判定 req.secure 为 true 时使用 __Host- 前缀", () => {
     process.env.NODE_ENV = "development";
-    const req = { secure: true, headers: {} } as unknown as Request;
+    const req: HttpRequestLike = { secure: true, headers: {} };
 
     setAuthCookies(res, "rt", "csrf", req);
 
