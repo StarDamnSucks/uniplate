@@ -21,3 +21,29 @@ export const CACHE_TTL = {
   /** 部门名称：5 分钟（部门改名/删除会主动失效） */
   DEPT_NAME: 300,
 } as const;
+
+/** 缓存 TTL 的随机抖动比例（±10%） */
+export const CACHE_TTL_JITTER_RATIO = 0.1;
+
+/**
+ * 给缓存 TTL 加随机抖动
+ *
+ * 大量 key 在同一时刻写入（服务重启、批量失效后回填）会同时过期，
+ * 造成缓存雪崩式的数据库尖峰。±10% 的抖动足以打散过期时间，
+ * 且下限仍远小于版本号 key 的 TTL（CACHE_VERSION_TTL）。
+ *
+ * 只用于「过期早了只是多查一次库」的缓存：Token 黑名单等
+ * 安全语义依赖精确 TTL 的 key 不能使用。
+ *
+ * @param ttl - 基础 TTL（秒）；undefined/非正数原样返回
+ * @param random - 0..1 随机源（测试可注入）
+ * @returns 抖动后的 TTL（秒），最小为 1
+ */
+export function withTtlJitter(
+  ttl: number | undefined,
+  random: () => number = Math.random,
+): number | undefined {
+  if (ttl === undefined || !Number.isFinite(ttl) || ttl <= 0) return ttl;
+  const ratio = (random() * 2 - 1) * CACHE_TTL_JITTER_RATIO;
+  return Math.max(1, Math.round(ttl * (1 + ratio)));
+}

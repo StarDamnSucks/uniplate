@@ -2,7 +2,8 @@
  * @file Prometheus 指标端点
  *
  * GET /metrics，默认关闭；设置 METRICS_ENABLED=true 后启用。
- * 可选 METRICS_TOKEN（Bearer）保护；生产环境启用时强制要求。
+ * 启用时必须配置 METRICS_TOKEN（Bearer）保护；缺少 Token 时拒绝访问，
+ * 不会退化为匿名可读。
  */
 
 import {
@@ -29,6 +30,21 @@ function matchesBearer(authorization: string | undefined, token: string) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+/**
+ * 是否允许访问指标端点
+ *
+ * 未配置 Token 时一律拒绝（fail-closed）：不能因为缺配置就退化成
+ * 匿名可读。正常情况下 env 校验已保证启用指标时 Token 必填，
+ * 这里兜住运行期被清空或校验被绕过的场景。
+ */
+export function isMetricsAuthorized(
+  authorization: string | undefined,
+  token: string | undefined,
+): boolean {
+  if (!token) return false;
+  return matchesBearer(authorization, token);
+}
+
 @ApiExcludeController()
 @Controller("metrics")
 export class MetricsController {
@@ -46,7 +62,7 @@ export class MetricsController {
     }
 
     const token = env.METRICS_TOKEN;
-    if (token && !matchesBearer(authorization, token)) {
+    if (!isMetricsAuthorized(authorization, token)) {
       throw new UnauthorizedException("指标访问令牌无效");
     }
 

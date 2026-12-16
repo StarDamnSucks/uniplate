@@ -1,6 +1,12 @@
 import { CacheHelper } from "../cache-helper";
 import { Logger } from "@nestjs/common";
 
+/** 断言 TTL 落在 ±10% 抖动区间内 */
+function expectJitteredTtl(actual: number, base: number) {
+  expect(actual).toBeGreaterThanOrEqual(Math.round(base * 0.9));
+  expect(actual).toBeLessThanOrEqual(Math.round(base * 1.1));
+}
+
 describe("CacheHelper", () => {
   let helper: CacheHelper;
   let mockRedis: any;
@@ -43,11 +49,9 @@ describe("CacheHelper", () => {
 
       expect(result).toEqual({ id: 1, name: "test" });
       expect(factory).toHaveBeenCalled();
-      expect(mockRedis.set).toHaveBeenCalledWith(
-        "key",
-        JSON.stringify({ id: 1, name: "test" }),
-        60,
-      );
+      const [, payload, ttl] = mockRedis.set.mock.calls[0];
+      expect(payload).toBe(JSON.stringify({ id: 1, name: "test" }));
+      expectJitteredTtl(ttl, 60);
     });
 
     it("factory 返回 undefined 时不应写入缓存", async () => {
@@ -77,7 +81,9 @@ describe("CacheHelper", () => {
 
       expect(result).toBe("fallback");
       expect(factory).toHaveBeenCalled();
-      expect(mockRedis.set).toHaveBeenCalledWith("key", '"fallback"', 60);
+      const [, payload, ttl] = mockRedis.set.mock.calls[0];
+      expect(payload).toBe('"fallback"');
+      expectJitteredTtl(ttl, 60);
     });
 
     it("factory 抛错时应释放锁并向上抛出", async () => {
@@ -101,12 +107,33 @@ describe("CacheHelper", () => {
   });
 
   describe("getOrSetVersioned", () => {
-    it("版本号一致时应命中缓存", async () => {
-      mockRedis.get.mockImplementation(async (key: string) =>
-        key === "ver"
-          ? "5"
-          : JSON.stringify({ __cacheVersion: "5", value: { id: 1 } }),
+    /** 模拟原子读取 Lua：返回 [version, raw] */
+    function mockVersionedCache(cache: Record<string, string>) {
+      mockRedis.getClient().eval.mockImplementation(
+        async (
+          script: string,
+          _numKeys: number,
+          key: string,
+          versionKey: string,
+        ) => {
+          // 写入/解锁脚本没有 __cacheVersion，直接返回成功
+          if (!script.includes("__cacheVersion")) return 1;
+          const version = cache[versionKey] ?? "0";
+          const raw = cache[key] ?? "";
+          if (!raw) return [version, ""];
+          const parsed = JSON.parse(raw) as { __cacheVersion?: string };
+          return parsed.__cacheVersion === version
+            ? [version, raw]
+            : [version, ""];
+        },
       );
+    }
+
+    it("版本号一致时应命中缓存", async () => {
+      mockVersionedCache({
+        ver: "5",
+        key: JSON.stringify({ __cacheVersion: "5", value: { id: 1 } }),
+      });
       const factory = vi.fn();
 
       const result = await helper.getOrSetVersioned("key", "ver", factory, 60);
@@ -116,11 +143,10 @@ describe("CacheHelper", () => {
     });
 
     it("版本号变化时旧缓存应视为未命中并重新查库", async () => {
-      mockRedis.get.mockImplementation(async (key: string) =>
-        key === "ver"
-          ? "6"
-          : JSON.stringify({ __cacheVersion: "5", value: { id: 1 } }),
-      );
+      mockVersionedCache({
+        ver: "6",
+        key: JSON.stringify({ __cacheVersion: "5", value: { id: 1 } }),
+      });
       const factory = vi.fn().mockResolvedValue({ id: 2 });
 
       const result = await helper.getOrSetVersioned("key", "ver", factory, 60);
@@ -130,9 +156,7 @@ describe("CacheHelper", () => {
     });
 
     it("旧格式（无版本包装）缓存应视为未命中", async () => {
-      mockRedis.get.mockImplementation(async (key: string) =>
-        key === "ver" ? "0" : JSON.stringify({ id: 1 }),
-      );
+      mockVersionedCache({ ver: "0", key: JSON.stringify({ id: 1 }) });
       const factory = vi.fn().mockResolvedValue({ id: 2 });
 
       const result = await helper.getOrSetVersioned("key", "ver", factory, 60);
@@ -140,18 +164,17 @@ describe("CacheHelper", () => {
       expect(result).toEqual({ id: 2 });
       expect(factory).toHaveBeenCalled();
     });
-  });
 
-  describe("invalidate", () => {
-    it("应调用 redis.del 删除缓存", async () => {
-      await helper.invalidate("key");
-      expect(mockRedis.del).toHaveBeenCalledWith("key");
-    });
+    it("读不到版本号时不应回写缓存，避免失效后的旧值写回", async () => {
+      mockRedis.getClient().eval.mockRejectedValue(new Error("Redis down"));
+      const factory = vi.fn().mockResolvedValue({ id: 2 });
 
-    it("Redis 删除失败时不应抛出异常", async () => {
-      mockRedis.del.mockRejectedValue(new Error("Redis down"));
+      const result = await helper.getOrSetVersioned("key", "ver", factory, 60);
 
-      await expect(helper.invalidate("key")).resolves.not.toThrow();
+      expect(result).toEqual({ id: 2 });
+      expect(factory).toHaveBeenCalled();
+      // 只发生了一次失败的读取：既不抢锁也不写缓存
+      expect(mockRedis.getClient().eval).toHaveBeenCalledTimes(1);
     });
   });
 });

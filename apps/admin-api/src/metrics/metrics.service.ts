@@ -9,10 +9,12 @@ import { Injectable } from "@nestjs/common";
 import {
   collectDefaultMetrics,
   Counter,
+  Gauge,
   Histogram,
   Registry,
 } from "prom-client";
 import { getEnv } from "@/config/env";
+import { THROTTLER_FALLBACK_STATS } from "@uniplate/server-core";
 
 @Injectable()
 export class MetricsService {
@@ -39,6 +41,41 @@ export class MetricsService {
     labelNames: ["method", "route", "status"],
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
     registers: [this.registry],
+  });
+
+  /**
+   * 限流降级状态
+   *
+   * 进程内兜底的计数无法跨实例共享，用 Gauge 在采集时读取
+   * server-core 的共享统计，避免两个包之间引入 prom-client 依赖。
+   */
+  private readonly throttlerFallbackActive = new Gauge({
+    name: "http_throttler_fallback_active",
+    help: "限流存储不可用时是否降级为进程内限流（1=是）",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(THROTTLER_FALLBACK_STATS.active ? 1 : 0);
+    },
+  });
+
+  /** 累计降级请求数：持续增长说明 Redis 限流存储长期不可用 */
+  private readonly throttlerFallbackRequests = new Gauge({
+    name: "http_throttler_fallback_requests",
+    help: "限流降级期间累计处理的请求数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(THROTTLER_FALLBACK_STATS.total);
+    },
+  });
+
+  /** 进程内兜底计数器条目数：接近上限说明大量一次性来源 */
+  private readonly throttlerFallbackEntries = new Gauge({
+    name: "http_throttler_fallback_entries",
+    help: "进程内限流兜底计数器的条目数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(THROTTLER_FALLBACK_STATS.entries);
+    },
   });
 
   constructor() {

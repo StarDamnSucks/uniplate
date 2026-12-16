@@ -9,7 +9,10 @@ import {
   MetricsMiddleware,
   normalizeHttpMethod,
 } from "@/metrics/metrics.middleware";
-import { MetricsController } from "@/metrics/metrics.controller";
+import {
+  isMetricsAuthorized,
+  MetricsController,
+} from "@/metrics/metrics.controller";
 
 describe("MetricsService", () => {
   // 启用指标时必须同时配置 Token，否则 env 校验会拒绝
@@ -155,5 +158,17 @@ describe("MetricsController", () => {
     expect(res.send).toHaveBeenCalledWith(
       expect.stringContaining("http_requests_total"),
     );
+  });
+
+  it("未配置 Token 时必须拒绝而不是匿名放行", () => {
+    expect(isMetricsAuthorized(undefined, undefined)).toBe(false);
+    expect(isMetricsAuthorized("Bearer anything", "")).toBe(false);
+  });
+
+  it("Token 正确时才放行，错误 Token 一律拒绝", () => {
+    expect(isMetricsAuthorized("Bearer secret", "secret")).toBe(true);
+    expect(isMetricsAuthorized("Bearer wrong", "secret")).toBe(false);
+    expect(isMetricsAuthorized(undefined, "secret")).toBe(false);
+    expect(isMetricsAuthorized("Basic secret", "secret")).toBe(false);
   });
 });
