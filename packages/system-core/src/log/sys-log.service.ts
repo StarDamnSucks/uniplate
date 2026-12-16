@@ -24,6 +24,7 @@ import { findOrThrow } from "@uniplate/server-core";
 import { sanitizeErrorText } from "@uniplate/server-core";
 import { maskSensitiveFields } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
+import { getLogEnv } from "@uniplate/server-core";
 import type { CurrentUser } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import {
@@ -75,9 +76,8 @@ const MIN_LOG_DELETE_AGE_DAYS = 7;
  * 单删却只要 7 天」的口径不一致；配置了更长的保留期时按配置执行。
  */
 function resolveMinDeleteAgeDays(): number {
-  const raw = process.env.LOG_RETENTION_DAYS?.trim();
-  const configured = raw ? Number(raw) : DEFAULT_LOG_RETENTION_DAYS;
-  return Number.isFinite(configured) && configured > MIN_LOG_DELETE_AGE_DAYS
+  const configured = getLogEnv().LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
+  return configured > MIN_LOG_DELETE_AGE_DAYS
     ? configured
     : MIN_LOG_DELETE_AGE_DAYS;
 }

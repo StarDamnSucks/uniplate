@@ -7,6 +7,7 @@
 
 import { isIP } from "node:net";
 import { z } from "zod";
+import { logEnvSchema } from "@uniplate/server-core";
 
 /** 将空字符串环境变量视为未设置，兼容 compose 的空默认值 */
 const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
@@ -38,7 +39,7 @@ function isIpOrCidr(value: string): boolean {
 /**
  * 判断来源是否为本地回环
  *
- * 与 `config/cors.ts` 的 host 判断保持一致：只认 localhost/127.0.0.1/::1。
+ * 与 CORS 来源解析的 host 判断保持一致：只认 localhost/127.0.0.1/::1。
  * 生产环境的 CORS_ORIGIN 若只有回环地址，登录/刷新会把真实域名的
  * Origin 判为不可信并直接 403。
  */
@@ -190,30 +191,8 @@ const envSchema = z
     SWAGGER_ENABLED: optionalBooleanString,
     /** 是否启用限流 */
     THROTTLE_ENABLED: optionalBooleanString,
-    /** 日志保留天数（默认 180；显式设为 0 表示不自动归档） */
-    LOG_RETENTION_DAYS: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().min(0).optional(),
-    ),
-    /** 归档表保留天数（默认 365；显式设为 0 表示不清理归档表） */
-    LOG_ARCHIVE_RETENTION_DAYS: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().min(0).optional(),
-    ),
-    /** 日志归档单批条数 */
-    LOG_ARCHIVE_BATCH_SIZE: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(50000)
-      .optional(),
-    /** 每类日志归档最大批次数 */
-    LOG_ARCHIVE_MAX_BATCHES: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(1000)
-      .optional(),
+    /** 日志保留/归档配置：与业务层共用 server-core 的同一份 schema */
+    ...logEnvSchema.shape,
     /** 是否启用 Prometheus 指标端点 */
     METRICS_ENABLED: optionalBooleanString,
     /** 指标端点访问令牌（Bearer） */
@@ -377,4 +356,17 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
 
   return result.data;
+}
+
+/**
+ * 读取当前进程校验后的环境变量。
+ *
+ * 不缓存结果：配置在进程生命周期内不会变化，但测试会逐例修改 process.env，
+ * 缓存会让断言读到上一例的值。调用点都在请求/任务级别，开销可忽略。
+ *
+ * @returns 校验后的环境变量
+ * @throws 缺少必填项或格式非法时抛出错误
+ */
+export function getEnv(): Env {
+  return validateEnv();
 }

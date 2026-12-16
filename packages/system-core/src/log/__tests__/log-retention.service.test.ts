@@ -1,4 +1,5 @@
 import { Logger } from "@nestjs/common";
+import { CronExpression } from "@nestjs/schedule";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { LogRetentionService } from "../log-retention.service";
 
@@ -150,13 +151,13 @@ describe("LogRetentionService 归档", () => {
     );
   });
 
-  it("非法批大小应回退默认值", async () => {
+  it("非法批大小应由环境校验拒绝", async () => {
     vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "0");
-    prisma.queue.push({ deleted: 0, inserted: 0 });
 
-    await service.cleanup(30);
-
-    expect(prisma.$queryRaw.mock.calls[0]).toContain(5000);
+    await expect(service.cleanup(30)).rejects.toThrow(
+      /LOG_ARCHIVE_BATCH_SIZE/,
+    );
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("保留天数非法时应拒绝执行", async () => {
@@ -694,12 +695,45 @@ describe("LogRetentionService 归档表清理", () => {
 });
 
 describe("LogRetentionService 定时任务", () => {
-  it("应显式指定时区，避免容器 UTC 下 03:00 偏移", () => {
-    // @nestjs/schedule 以该字符串作为 cron 配置的 metadata key
-    const options = Reflect.getMetadata(
-      "SCHEDULE_CRON_OPTIONS",
-      LogRetentionService.prototype.handleCron,
-    );
-    expect(options).toMatchObject({ timeZone: "Asia/Shanghai" });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** 构造带调度器 mock 的实例 */
+  function createScheduled() {
+    const addCronJob = vi.fn();
+    const service = new LogRetentionService({} as any, {} as any, {
+      addCronJob,
+    } as any);
+    return { service, addCronJob };
+  }
+
+  it("应按配置时区注册每日 3 点任务", () => {
+    const { service, addCronJob } = createScheduled();
+    vi.stubEnv("LOG_RETENTION_TIMEZONE", "UTC");
+
+    service.onModuleInit();
+
+    expect(addCronJob).toHaveBeenCalledTimes(1);
+    const [name, job] = addCronJob.mock.calls[0];
+    expect(name).toBe("log-retention");
+    expect(job.cronTime.source).toBe(CronExpression.EVERY_DAY_AT_3AM);
+    expect(job.cronTime.timeZone).toBe("UTC");
+    void job.stop();
+  });
+
+  it("未配置时区时默认使用东八区，避免容器 UTC 下 03:00 偏移", () => {
+    const { service, addCronJob } = createScheduled();
+
+    service.onModuleInit();
+
+    const [, job] = addCronJob.mock.calls[0];
+    expect(job.cronTime.timeZone).toBe("Asia/Shanghai");
+    void job.stop();
+  });
+
+  it("没有调度器时不应注册任务", () => {
+    const service = new LogRetentionService({} as any, {} as any);
+    expect(() => service.onModuleInit()).not.toThrow();
   });
 });
