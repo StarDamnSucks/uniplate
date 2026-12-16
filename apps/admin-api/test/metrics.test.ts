@@ -2,13 +2,18 @@
  * @file Prometheus 指标单元测试
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
 import { MetricsService } from "@/metrics/metrics.service";
 import { MetricsMiddleware } from "@/metrics/metrics.middleware";
 import { MetricsController } from "@/metrics/metrics.controller";
 
 describe("MetricsService", () => {
+  // 启用指标时必须同时配置 Token，否则 env 校验会拒绝
+  beforeEach(() => {
+    vi.stubEnv("METRICS_TOKEN", "test-token");
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });

@@ -7,10 +7,17 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { ConflictException, Injectable, Logger } from "@nestjs/common";
-import { Cron, CronExpression } from "@nestjs/schedule";
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  Optional,
+} from "@nestjs/common";
+import { CronExpression, SchedulerRegistry } from "@nestjs/schedule";
+import { CronJob } from "cron";
 import { Prisma } from "@prisma/client";
-import { PrismaService, RedisService } from "@uniplate/server-core";
+import { getLogEnv, PrismaService, RedisService } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 
 /** 日志归档结果 */
@@ -41,9 +48,9 @@ export interface LogArchivePurgeResult {
 }
 
 const DEFAULT_BATCH_SIZE = 5000;
-const MAX_BATCH_SIZE = 50000;
 const DEFAULT_MAX_BATCHES = 100;
-const MAX_MAX_BATCHES = 1000;
+/** 未配置 LOG_RETENTION_TIMEZONE 时的定时任务时区 */
+export const DEFAULT_LOG_RETENTION_TIMEZONE = "Asia/Shanghai";
 /**
  * 未配置 LOG_RETENTION_DAYS 时的默认保留天数
  *
@@ -83,18 +90,6 @@ const OPERATION_LOG_CONTENT_DIFFERS = Prisma.sql`(
   o.operator_location, o.dept_id, o.dept_name, o.operation_param,
   o.operation_result, o.status, o.error_stack, o.cost_time, o.operation_time
 )`;
-
-/** 读取正整数环境变量，非法时回退默认值 */
-function readPositiveIntEnv(
-  name: string,
-  fallback: number,
-  max: number,
-): number {
-  const value = Number(process.env[name]);
-  return Number.isInteger(value) && value >= 1 && value <= max
-    ? value
-    : fallback;
-}
 
 /** 可归档的日志域 */
 export type LogDomain = "operation" | "login";
@@ -169,8 +164,11 @@ interface DomainPurgeResult {
 }
 
 @Injectable()
-export class LogRetentionService {
+export class LogRetentionService implements OnModuleInit {
   private readonly logger = new Logger(LogRetentionService.name);
+
+  /** 定时任务在 SchedulerRegistry 中的名字 */
+  private static readonly CRON_JOB_NAME = "log-retention";
 
   /** 归档互斥锁（Redis，多副本共享；TTL 覆盖单轮最大批次耗时） */
   private static readonly LOCK_KEY = "lock:log:retention";
@@ -184,19 +182,36 @@ export class LogRetentionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    // 单测直接实例化时没有调度器；注册定时任务只在应用运行时进行
+    @Optional() private readonly schedulerRegistry?: SchedulerRegistry,
   ) {}
 
-  // 容器默认 UTC：不指定时区时 03:00 实际落在北京时间 11:00。
-  // 产品按东八区运营，允许用 LOG_RETENTION_TIMEZONE 覆盖。
-  @Cron(CronExpression.EVERY_DAY_AT_3AM, {
-    timeZone: process.env.LOG_RETENTION_TIMEZONE?.trim() || "Asia/Shanghai",
-  })
+  /**
+   * 注册每日归档定时任务
+   *
+   * 不用 `@Cron` 装饰器：装饰器在模块导入时求值，早于 main.ts 的
+   * dotenv.config()，读取 process.env 会漏掉 .env 里的时区配置。
+   * 改为模块初始化时从校验后的 env 取值并动态注册。
+   */
+  onModuleInit(): void {
+    if (!this.schedulerRegistry) return;
+    const timeZone =
+      getLogEnv().LOG_RETENTION_TIMEZONE ?? DEFAULT_LOG_RETENTION_TIMEZONE;
+    const job = CronJob.from({
+      cronTime: CronExpression.EVERY_DAY_AT_3AM,
+      onTick: () => this.handleCron(),
+      timeZone,
+      start: false,
+    });
+    this.schedulerRegistry.addCronJob(LogRetentionService.CRON_JOB_NAME, job);
+    job.start();
+  }
+
   async handleCron(): Promise<void> {
-    // 空字符串（compose 里的空默认值）视为未配置，使用默认保留天数
-    const raw = process.env.LOG_RETENTION_DAYS?.trim();
-    const days = raw ? Number(raw) : DEFAULT_LOG_RETENTION_DAYS;
+    const env = getLogEnv();
+    const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
     // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
-    if (!Number.isFinite(days) || days <= 0) return;
+    if (days <= 0) return;
 
     try {
       await this.cleanup(days);
@@ -208,11 +223,9 @@ export class LogRetentionService {
     }
 
     // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
-    const archiveRaw = process.env.LOG_ARCHIVE_RETENTION_DAYS?.trim();
-    const archiveDays = archiveRaw
-      ? Number(archiveRaw)
-      : DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
-    if (!Number.isFinite(archiveDays) || archiveDays <= 0) return;
+    const archiveDays =
+      env.LOG_ARCHIVE_RETENTION_DAYS ?? DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
+    if (archiveDays <= 0) return;
 
     try {
       await this.purgeArchives(archiveDays);
@@ -262,16 +275,9 @@ export class LogRetentionService {
       options?.scope?.loginUsernames,
     );
 
-    const batchSize = readPositiveIntEnv(
-      "LOG_ARCHIVE_BATCH_SIZE",
-      DEFAULT_BATCH_SIZE,
-      MAX_BATCH_SIZE,
-    );
-    const maxBatches = readPositiveIntEnv(
-      "LOG_ARCHIVE_MAX_BATCHES",
-      DEFAULT_MAX_BATCHES,
-      MAX_MAX_BATCHES,
-    );
+    const env = getLogEnv();
+    const batchSize = env.LOG_ARCHIVE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE;
+    const maxBatches = env.LOG_ARCHIVE_MAX_BATCHES ?? DEFAULT_MAX_BATCHES;
 
     // 多副本/定时任务与手动清理可能并发：用 Redis 锁互斥，避免重复扫描
     // 与归档表写入放大。Redis 故障时降级为不加锁（与缓存降级策略一致）。
@@ -391,16 +397,9 @@ export class LogRetentionService {
     cutoff: Date,
     options?: { throwOnBusy?: boolean },
   ): Promise<LogArchivePurgeResult> {
-    const batchSize = readPositiveIntEnv(
-      "LOG_ARCHIVE_BATCH_SIZE",
-      DEFAULT_BATCH_SIZE,
-      MAX_BATCH_SIZE,
-    );
-    const maxBatches = readPositiveIntEnv(
-      "LOG_ARCHIVE_MAX_BATCHES",
-      DEFAULT_MAX_BATCHES,
-      MAX_MAX_BATCHES,
-    );
+    const env = getLogEnv();
+    const batchSize = env.LOG_ARCHIVE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE;
+    const maxBatches = env.LOG_ARCHIVE_MAX_BATCHES ?? DEFAULT_MAX_BATCHES;
 
     const guard = await this.startArchiveLock(
       batchSize,
@@ -698,7 +697,7 @@ export class LogRetentionService {
 
     // Redis 不可用时默认仍降级执行（归档幂等，不能因缓存故障停掉保留策略）；
     // 多实例部署可设 LOG_ARCHIVE_REQUIRE_LOCK=true，宁可不归档也不要并发重复扫描。
-    if (!lock.owner && process.env.LOG_ARCHIVE_REQUIRE_LOCK === "true") {
+    if (!lock.owner && getLogEnv().LOG_ARCHIVE_REQUIRE_LOCK === "true") {
       if (throwOnBusy) {
         throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "日志归档锁不可用，请稍后重试" });
       }

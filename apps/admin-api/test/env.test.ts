@@ -151,6 +151,30 @@ describe("validateEnv", () => {
     ).toThrow(/LOG_ARCHIVE_MAX_BATCHES/);
   });
 
+  it("解析日志保留时区并拒绝非法时区", () => {
+    expect(
+      validateEnv({ ...base, LOG_RETENTION_TIMEZONE: "UTC" })
+        .LOG_RETENTION_TIMEZONE,
+    ).toBe("UTC");
+    expect(
+      validateEnv({ ...base, LOG_RETENTION_TIMEZONE: "" })
+        .LOG_RETENTION_TIMEZONE,
+    ).toBeUndefined();
+    expect(() =>
+      validateEnv({ ...base, LOG_RETENTION_TIMEZONE: "Mars/Olympus" }),
+    ).toThrow(/LOG_RETENTION_TIMEZONE/);
+  });
+
+  it("解析归档锁严格模式开关", () => {
+    expect(
+      validateEnv({ ...base, LOG_ARCHIVE_REQUIRE_LOCK: "true" })
+        .LOG_ARCHIVE_REQUIRE_LOCK,
+    ).toBe("true");
+    expect(() =>
+      validateEnv({ ...base, LOG_ARCHIVE_REQUIRE_LOCK: "yes" }),
+    ).toThrow(/LOG_ARCHIVE_REQUIRE_LOCK/);
+  });
+
   it("生产环境启用指标但缺少 Token 应拒绝", () => {
     expect(() =>
       validateEnv({

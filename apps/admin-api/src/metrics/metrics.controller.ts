@@ -17,6 +17,7 @@ import { ApiExcludeController } from "@nestjs/swagger";
 import { timingSafeEqual } from "node:crypto";
 import type { Response } from "express";
 import { Public } from "@uniplate/system-core";
+import { getEnv } from "@/config/env";
 import { MetricsService } from "./metrics.service";
 
 /** 常量时间比较 Bearer Token，避免通过响应时间推测 Token */
@@ -39,11 +40,12 @@ export class MetricsController {
     @Headers("authorization") authorization: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
-    if (process.env.METRICS_ENABLED !== "true") {
+    const env = getEnv();
+    if (env.METRICS_ENABLED !== "true") {
       throw new NotFoundException();
     }
 
-    const token = process.env.METRICS_TOKEN;
+    const token = env.METRICS_TOKEN;
     if (token && !matchesBearer(authorization, token)) {
       throw new UnauthorizedException("指标访问令牌无效");
     }

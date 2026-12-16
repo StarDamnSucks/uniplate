@@ -13,6 +13,8 @@ export default defineConfig({
       "node_modules/**",
     ],
     env: {
+      NODE_ENV: "test",
+      DATABASE_URL: "postgresql://app:test-pass@localhost:5432/uniplate_test",
       JWT_SECRET: "test-secret-key",
     },
     // Nest 测试 App 与模块级 mock 共享状态，文件级并行偶发 401；串行执行更稳定
