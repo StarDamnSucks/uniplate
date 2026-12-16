@@ -18,13 +18,25 @@
  *  10. lock-table                `LOCK TABLE`（显式排他锁）
  *  11. truncate-table            `TRUNCATE`（不可回滚的数据清空）
  *
- * 只对 `LARGE_TABLES` 里的表判失败：配置级小表（sys_menu / sys_config /
- * sys_dept …）加索引、改列类型都只是毫秒级操作，一刀切会让正常迁移也过不去。
- * 同一条迁移里 `CREATE TABLE` 出来的新表自动视为安全（空表无数据可扫）。
+ * 另有 3 条「破坏性」规则，不受 `LARGE_TABLES` 限制（数据/结构一旦删除无法
+ * 回滚，与表大小无关），任何命中都必须在迁移里登记豁免：
+ *
+ *  12. drop-table                `DROP TABLE`
+ *  13. drop-column               `ALTER TABLE ... DROP COLUMN`
+ *  14. delete-from               `DELETE FROM`
+ *
+ * `DROP INDEX` / `DROP CONSTRAINT` / `DROP DEFAULT` 不在此列：索引与约束可以
+ * 重建，不涉及数据丢失。
+ *
+ * 除破坏性规则外，只对 `LARGE_TABLES` 里的表判失败：配置级小表（sys_menu /
+ * sys_config / sys_dept …）加索引、改列类型都只是毫秒级操作，一刀切会让正常
+ * 迁移也过不去。同一条迁移里 `CREATE TABLE` 出来的新表自动视为安全（空表无
+ * 数据可扫）。
  *
  * 历史已 applied 的迁移不能改文件（会破坏 Prisma checksum），只能在
  * `WAIVERS` 里逐个登记「允许的规则 + 为什么」；新增迁移命中即失败，必须按
- * 「大表索引」流程（先 CONCURRENTLY 预建、再提交迁移）改造后重试。
+ * 「大表索引」流程（先 CONCURRENTLY 预建、再提交迁移）改造后重试；破坏性
+ * 迁移（DROP/DELETE）则必须先在 PR 里引用 preflight 结果与备份/恢复说明。
  *
  * 大表的实际行数/体积阈值见 `packages/database/prisma/preflight/preflight-data-integrity.sql` 第 4 节。
  */
@@ -59,6 +71,18 @@ export const LARGE_TABLES = new Set([
   "sys_user_role",
   "sys_role_menu",
   "sys_role_dept",
+]);
+
+/**
+ * 破坏性规则：删除数据或结构，命中即失败（除非对应迁移登记了豁免）。
+ *
+ * 与 `LARGE_TABLES` 无关：小表上的 `DROP TABLE` / `DROP COLUMN` / `DELETE FROM`
+ * 同样是不可回滚的数据丢失。
+ */
+export const DESTRUCTIVE_RULES = new Set([
+  "drop-table",
+  "drop-column",
+  "delete-from",
 ]);
 
 /**
@@ -106,6 +130,7 @@ export const WAIVERS = {
       "alter-column-type",
       "add-constraint-not-valid",
       "create-index-nonconcurrent",
+      "drop-column",
     ],
     reason:
       "仍在建库/试运行初期（2026-07），日志表尚未接入真实流量，且 sys_user 只有种子账号。",
@@ -124,6 +149,7 @@ export const WAIVERS = {
       "alter-column-type",
       "add-constraint-not-valid",
       "create-index-nonconcurrent",
+      "drop-column",
     ],
     reason:
       "日志表 username 长度收敛为 VARCHAR(64)、枚举/范围约束与权限唯一索引；已记录在 runbook 持锁清单，后续同类约束必须走 NOT VALID。",
@@ -177,6 +203,64 @@ export const WAIVERS = {
       "生成列回填 sys_user/sys_role 并重建 trgm 索引；尚未在生产 applied，已登记 runbook 持锁清单，首次升级必须维护窗口。",
     appliedIn: ["dev", "itest"],
     addedAt: "2026-11-13",
+  },
+
+  // ── 破坏性语句（DROP TABLE / DROP COLUMN / DELETE FROM）历史豁免 ──
+  // 这些迁移已 applied，改文件会破坏 Prisma checksum。新增迁移若含同类语句，
+  // 必须在 PR 里引用 preflight 结果与备份/恢复说明，不能直接登记豁免。
+  "20261110110000_clean_orphan_menus": {
+    rules: ["delete-from"],
+    reason:
+      "历史迁移：DO 块内按父节点缺失清理孤儿菜单及其角色关联；已 applied。",
+    appliedIn: ["dev", "itest"],
+    addedAt: "2026-12-16",
+  },
+  "20261105210000_drop_config_notice_modules": {
+    rules: ["drop-table", "delete-from"],
+    reason:
+      "历史迁移：移除 sys_config/sys_notice 模块（删表并清理菜单/角色关联）；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20261025050000_remove_post_management": {
+    rules: ["drop-table", "drop-column", "delete-from"],
+    reason:
+      "历史迁移：移除岗位管理模块（删 sys_post、sys_user.post_id 及菜单/角色关联）；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20261025040000_remove_auth_operation_logs": {
+    rules: ["delete-from"],
+    reason: "历史迁移：清理认证类操作日志；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20261025030000_fix_operation_log_operator": {
+    rules: ["delete-from"],
+    reason:
+      "历史迁移：修正操作日志 operator 字段时删除无法归属的旧日志行；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20261025015328_remove_user_sex": {
+    rules: ["drop-column"],
+    reason: "历史迁移：移除 sys_user.sex 列；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20260703220000_add_deleted_at_column": {
+    rules: ["drop-column", "delete-from"],
+    reason:
+      "历史迁移：软删除改造，删除各表旧 deleted 列并清理已标记删除的登录/操作日志；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
+  },
+  "20260627152723_remove_user_roleid_use_user_role_table": {
+    rules: ["drop-column"],
+    reason:
+      "历史迁移：删除 sys_user.role_id、改用 sys_user_role 关联表；已 applied。",
+    appliedIn: ["dev", "itest", "prod"],
+    addedAt: "2026-12-16",
   },
 };
 
@@ -531,6 +615,21 @@ export function targetTables(statement) {
   )) {
     tables.add(normalizeTable(match[1]));
   }
+  // DROP TABLE [IF EXISTS] a [, b ...] [CASCADE | RESTRICT]
+  for (const match of statement.matchAll(
+    /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+CASCADE|\s+RESTRICT|;|$)/gi,
+  )) {
+    for (const part of match[1].split(",")) {
+      const name = part.trim().split(/\s+/)[0];
+      if (name) tables.add(normalizeTable(name));
+    }
+  }
+  // DELETE FROM [ONLY] [schema.]tbl [WHERE ...]
+  for (const match of statement.matchAll(
+    new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${QUALIFIED}`, "gi"),
+  )) {
+    tables.add(normalizeTable(match[1]));
+  }
   return [...tables];
 }
 
@@ -644,6 +743,19 @@ function inspect(statement) {
     hits.push("truncate-table");
   }
 
+  // 破坏性规则：与表大小无关，分析阶段会跳过 LARGE_TABLES 过滤
+  if (/\bDROP\s+TABLE\b/i.test(statement)) {
+    hits.push("drop-table");
+  }
+
+  if (/\bDROP\s+COLUMN\b/i.test(statement)) {
+    hits.push("drop-column");
+  }
+
+  if (/\bDELETE\s+FROM\b/i.test(statement)) {
+    hits.push("delete-from");
+  }
+
   return [...new Set(hits)];
 }
 
@@ -736,10 +848,37 @@ export function analyzeMigration(sql, waiver) {
       (table) => LARGE_TABLES.has(table) && !newTables.has(table),
     );
 
+    /**
+     * 记一条违规；命中该迁移的豁免时只登记「已用规则」。
+     *
+     * @param {string} rule
+     * @param {string} tableLabel
+     */
+    const record = (rule, tableLabel) => {
+      if (waiver?.rules.includes(rule)) {
+        usedRules.add(rule);
+        return;
+      }
+      violations.push({
+        rule,
+        tables: tableLabel,
+        statement: preview(statement),
+      });
+    };
+
+    // 破坏性规则不看表大小：小表上的 DROP/DELETE 同样是不可回滚的数据丢失。
+    // 解析不出目标表（DO 块里的 format()/EXECUTE 拼接）时 fail-closed。
+    for (const rule of rules.filter((item) => DESTRUCTIVE_RULES.has(item))) {
+      record(rule, tables.length ? tables.join(", ") : "(未知目标表)");
+    }
+
+    const sizedRules = rules.filter((rule) => !DESTRUCTIVE_RULES.has(rule));
+    if (!sizedRules.length) continue;
+
     if (!relevant.length) {
       if (blockSet.has(statement) && tables.length === 0) {
         // DO 块里用 format()/EXECUTE 拼接表名时无法解析目标，fail-closed
-        for (const rule of rules) {
+        for (const rule of sizedRules) {
           violations.push({
             rule,
             tables: "(未知目标表)",
@@ -750,22 +889,14 @@ export function analyzeMigration(sql, waiver) {
       }
       smallTableCandidates.push({
         tables: tables.length ? tables.join(", ") : "(未知目标表)",
-        rules,
+        rules: sizedRules,
         statement: preview(statement),
       });
       continue;
     }
 
-    for (const rule of rules) {
-      if (waiver?.rules.includes(rule)) {
-        usedRules.add(rule);
-        continue;
-      }
-      violations.push({
-        rule,
-        tables: relevant.join(", "),
-        statement: preview(statement),
-      });
+    for (const rule of sizedRules) {
+      record(rule, relevant.join(", "));
     }
   }
 
