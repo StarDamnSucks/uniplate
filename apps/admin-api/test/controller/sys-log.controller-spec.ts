@@ -13,8 +13,13 @@
 import { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { SysLogController } from "@/system/log/sys-log.controller";
-import { SysLogService } from "@uniplate/system-core";
+import {
+  SysLogService,
+  type LoginLogResponseDto,
+  type OperationLogSummaryDto,
+} from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
+import { expectSwaggerShape } from "./helpers/swagger-contract";
 import { TEST_USER } from "../helpers/mock-jwt-guard";
 
 /** 模拟日志服务 */
@@ -30,30 +35,36 @@ const mockSysLogService = {
 
 /** 测试操作日志数据 */
 const mockOperationLog = {
-  operationId: 1,
+  operationId: "1",
   businessType: 1,
   requestMethod: 1,
   requestModule: "用户管理",
   requestUrl: "/sys-users",
   calledMethod: "SysUserController.create",
-  userId: 1,
+  operatorType: 1,
+  userId: "1",
   username: "admin",
   operatorIp: "127.0.0.1",
+  operatorLocation: null,
+  deptId: "10",
+  deptName: "研发部",
   status: 1,
-  operationTime: new Date().toISOString(),
-};
+  costTime: 12,
+  operationTime: "2026-10-28T00:00:00.000Z",
+} satisfies OperationLogSummaryDto;
 
 /** 测试登录日志数据 */
 const mockLoginLog = {
-  infoId: 1,
+  infoId: "1",
   username: "admin",
-  ip: "127.0.0.1",
+  ipAddress: "127.0.0.1",
   loginLocation: "内网IP",
   browser: "Chrome",
-  os: "Mac OS",
+  operationSystem: "Mac OS",
   status: 1,
-  loginTime: new Date().toISOString(),
-};
+  msg: "登录成功",
+  loginTime: "2026-10-28T00:00:00.000Z",
+} satisfies LoginLogResponseDto;
 
 describe("日志管理模块 (controller)", () => {
   let app: INestApplication;
@@ -91,6 +102,7 @@ describe("日志管理模块 (controller)", () => {
           expect(res.body.data.total).toBe(1);
           expect(res.body.data.rows[0].requestModule).toBe("用户管理");
           expect(Array.isArray(res.body.data)).toBe(false);
+          expectSwaggerShape("OperationLogListResponseDto", res.body.data);
         });
     });
 
@@ -167,6 +179,7 @@ describe("日志管理模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.operationParam).toBe('{"username":"admin"}');
+          expectSwaggerShape("OperationLogResponseDto", res.body.data);
         });
     });
   });
@@ -219,6 +232,7 @@ describe("日志管理模块 (controller)", () => {
           expect(Array.isArray(res.body.data.rows)).toBe(true);
           expect(res.body.data.total).toBe(1);
           expect(res.body.data.rows[0].username).toBe("admin");
+          expectSwaggerShape("LoginLogListResponseDto", res.body.data);
           expect(Array.isArray(res.body.data)).toBe(false);
         });
     });

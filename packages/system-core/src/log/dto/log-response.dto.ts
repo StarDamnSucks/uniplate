@@ -4,7 +4,7 @@
  * 描述操作日志、登录日志列表以及删除接口的响应结构。
  */
 
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 import { LOG_STATUS_VALUES } from "@uniplate/contracts";
 import { PaginationResponseDto } from "@uniplate/server-core";
 
@@ -39,36 +39,28 @@ export class OperationLogSummaryDto {
   operatorType!: number;
 
   /** 用户 ID */
-  @ApiPropertyOptional({ description: "用户 ID", type: String, nullable: true })
-  userId?: string | null;
+  @ApiProperty({ description: "用户 ID", type: String, nullable: true })
+  userId!: string | null;
 
   /** 用户名 */
-  @ApiPropertyOptional({ description: "用户名", type: String, nullable: true })
-  username?: string | null;
+  @ApiProperty({ description: "用户名" })
+  username!: string;
 
   /** 操作 IP */
   @ApiProperty({ description: "操作 IP", example: "127.0.0.1" })
   operatorIp!: string;
 
   /** 操作地点 */
-  @ApiPropertyOptional({
-    description: "操作地点",
-    type: String,
-    nullable: true,
-  })
-  operatorLocation?: string | null;
+  @ApiProperty({ description: "操作地点", type: String, nullable: true })
+  operatorLocation!: string | null;
 
   /** 部门 ID */
-  @ApiPropertyOptional({ description: "部门 ID", type: String, nullable: true })
-  deptId?: string | null;
+  @ApiProperty({ description: "部门 ID", type: String, nullable: true })
+  deptId!: string | null;
 
   /** 部门名称 */
-  @ApiPropertyOptional({
-    description: "部门名称",
-    type: String,
-    nullable: true,
-  })
-  deptName?: string | null;
+  @ApiProperty({ description: "部门名称" })
+  deptName!: string;
 
   /** 操作状态（1 成功 0 失败） */
   @ApiProperty({
@@ -90,28 +82,16 @@ export class OperationLogSummaryDto {
 /** 操作日志完整响应（详情/删除） */
 export class OperationLogResponseDto extends OperationLogSummaryDto {
   /** 请求参数 */
-  @ApiPropertyOptional({
-    description: "请求参数",
-    type: String,
-    nullable: true,
-  })
-  operationParam?: string | null;
+  @ApiProperty({ description: "请求参数", type: String, nullable: true })
+  operationParam!: string | null;
 
   /** 响应结果 */
-  @ApiPropertyOptional({
-    description: "响应结果",
-    type: String,
-    nullable: true,
-  })
-  operationResult?: string | null;
+  @ApiProperty({ description: "响应结果", type: String, nullable: true })
+  operationResult!: string | null;
 
   /** 错误堆栈 */
-  @ApiPropertyOptional({
-    description: "错误堆栈",
-    type: String,
-    nullable: true,
-  })
-  errorStack?: string | null;
+  @ApiProperty({ description: "错误堆栈（已脱敏，无错误时为空串）" })
+  errorStack!: string;
 }
 
 /** 登录日志响应 */

@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@/config/permissions";
 
 import { createAuthStore } from "../auth/auth-store";
+import { mockCurrentUser } from "@test/utils";
 
 describe("auth-store", () => {
   it("初始状态", () => {
@@ -21,6 +22,7 @@ describe("auth-store", () => {
   it("setUser 更新用户和权限", () => {
     const store = createAuthStore();
     const user = {
+      ...mockCurrentUser(),
       id: "1",
       username: "admin",
       nickname: "管理员",
@@ -42,6 +44,7 @@ describe("auth-store", () => {
     expect(store.getState().isDegraded).toBe(true);
 
     store.getState().setUser({
+      ...mockCurrentUser(),
       id: "1",
       username: "a",
       nickname: "b",
@@ -55,6 +58,7 @@ describe("auth-store", () => {
     const store = createAuthStore();
     store.getState().setAccessToken("token");
     store.getState().setUser({
+      ...mockCurrentUser(),
       id: "1",
       username: "a",
       nickname: "b",
@@ -80,6 +84,7 @@ describe("auth-store", () => {
     );
     expect(
       store.getState().setUserIfCurrent(staleEpoch, {
+        ...mockCurrentUser(),
         id: "1",
         username: "a",
         nickname: "b",
@@ -99,6 +104,7 @@ describe("auth-store", () => {
     it("超级管理员 *:*:* 拥有所有权限", () => {
       const store = createAuthStore();
       store.getState().setUser({
+        ...mockCurrentUser(),
         id: "1",
         username: "admin",
         nickname: "a",
@@ -113,6 +119,7 @@ describe("auth-store", () => {
     it("精确匹配权限", () => {
       const store = createAuthStore();
       store.getState().setUser({
+        ...mockCurrentUser(),
         id: "1",
         username: "u",
         nickname: "u",

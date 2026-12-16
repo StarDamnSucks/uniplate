@@ -9,7 +9,7 @@ import { screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 
 import { createAuthStore } from "@/stores/auth/auth-store";
-import { renderWithProviders } from "@test/utils";
+import { mockCurrentUser, renderWithProviders } from "@test/utils";
 import { server } from "@test/mocks/server";
 import Page from "../page";
 
@@ -17,11 +17,12 @@ function createStore(roleNames?: string[], permissions = ["*:*:*"]) {
   return createAuthStore({
     accessToken: "token",
     user: {
+      ...mockCurrentUser(),
       id: "1",
       username: "tester",
       nickname: "测试用户",
       roles: ["admin"],
-      ...(roleNames ? { roleNames } : {}),
+      roleNames: roleNames ?? [],
       permissions,
     },
     permissions,

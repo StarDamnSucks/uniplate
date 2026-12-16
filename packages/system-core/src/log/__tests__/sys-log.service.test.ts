@@ -11,6 +11,8 @@
 import { NotFoundException, ConflictException } from "@nestjs/common";
 import type { CurrentUser } from "@uniplate/server-core";
 import {
+  LOGIN_LOG_SELECT,
+  OPERATION_LOG_DETAIL_SELECT,
   OPERATION_LOG_SUMMARY_SELECT,
   SysLogService,
 } from "../sys-log.service";
@@ -232,6 +234,7 @@ describe("SysLogService", () => {
       expect(result).toEqual(detail);
       expect(mockPrisma.sysOperationLog.findFirst).toHaveBeenCalledWith({
         where: { operationId: BigInt(1) },
+        select: OPERATION_LOG_DETAIL_SELECT,
       });
     });
 
@@ -579,6 +582,7 @@ describe("SysLogService", () => {
           operationId: BigInt(1),
           deptId: { in: [BigInt(10)] },
         },
+        select: OPERATION_LOG_DETAIL_SELECT,
       });
     });
 
@@ -610,6 +614,7 @@ describe("SysLogService", () => {
       expect(callArgs.where.username).toEqual({
         in: ["alice", "bob"],
       });
+      expect(callArgs.select).toEqual(LOGIN_LOG_SELECT);
     });
 
     it("scope=5 时登录日志只看本人用户名", async () => {

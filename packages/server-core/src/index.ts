@@ -12,6 +12,7 @@ export * from "./common/dto/pagination-response.dto";
 export * from "./common/dto/operation-result.dto";
 export * from "./common/types/current-user";
 export * from "./common/types/authenticated-request";
+export * from "./common/types/dto-contract";
 export * from "./common/pipes/parse-bigint.pipe";
 export * from "./common/utils/crud-utils";
 export * from "./common/validators/password-policy";

@@ -23,6 +23,7 @@ import {
   REFRESH_LOCK_RETRY_TIMEOUT_MS,
   withRefreshLock,
 } from "@/lib/refresh-lock";
+import type { LoginResponse } from "@/types/api";
 
 export {
   clearCachedCsrfToken,
@@ -146,7 +147,7 @@ export async function refreshAccessToken(
   }
   const { data } = await withRefreshLock(
     () =>
-      api.post<{ accessToken: string; csrfToken?: string }>(
+      api.post<LoginResponse>(
         "/auth/refresh",
         {},
         { skipAuthRefresh: true, signal },
@@ -160,9 +161,7 @@ export async function refreshAccessToken(
     throw new Error("session-cleared");
   }
   updateAccessToken(data.accessToken);
-  if (data?.csrfToken) {
-    setCachedCsrfToken(data.csrfToken);
-  }
+  setCachedCsrfToken(data.csrfToken);
   return data;
 }
 

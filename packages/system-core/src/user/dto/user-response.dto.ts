@@ -2,9 +2,13 @@
  * @file 用户响应 DTO
  *
  * 描述用户列表、详情以及创建/更新接口的响应结构。
+ *
+ * 字段可空性以数据库与 Prisma select 的真实返回为准：
+ * 恒存在的列一律声明为必填（`!: T`），只有值本身可为 null 时才使用 `T | null`。
+ * `sys-user.service.ts` 用 `DtoConforms` 在编译期校验本文件与 Prisma 行一致。
  */
 
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 import { STATUS_VALUES } from "@uniplate/contracts";
 import { PaginationResponseDto } from "@uniplate/server-core";
 
@@ -26,8 +30,8 @@ export class UserDeptBriefResponseDto {
   deptName!: string;
 }
 
-/** 用户详情响应（创建/更新接口） */
-export class UserDetailResponseDto {
+/** 用户基础响应（列表与详情共有的字段，不含部门关系） */
+export class UserBaseResponseDto {
   /** 用户 ID */
   @ApiProperty({ description: "用户 ID", example: "1" })
   userId!: string;
@@ -41,20 +45,16 @@ export class UserDetailResponseDto {
   nickname!: string;
 
   /** 邮箱 */
-  @ApiPropertyOptional({ description: "邮箱", type: String, nullable: true })
-  email?: string | null;
+  @ApiProperty({ description: "邮箱", type: String, nullable: true })
+  email!: string | null;
 
   /** 手机号 */
-  @ApiPropertyOptional({ description: "手机号", type: String, nullable: true })
-  phoneNumber?: string | null;
+  @ApiProperty({ description: "手机号", type: String, nullable: true })
+  phoneNumber!: string | null;
 
   /** 头像 */
-  @ApiPropertyOptional({
-    description: "头像地址",
-    type: String,
-    nullable: true,
-  })
-  avatar?: string | null;
+  @ApiProperty({ description: "头像地址", type: String, nullable: true })
+  avatar!: string | null;
 
   /** 状态（1 正常 0 停用） */
   @ApiProperty({
@@ -65,36 +65,20 @@ export class UserDetailResponseDto {
   status!: number;
 
   /** 是否超级管理员 */
-  @ApiPropertyOptional({ description: "是否超级管理员", example: false })
-  isAdmin?: boolean;
+  @ApiProperty({ description: "是否超级管理员", example: false })
+  isAdmin!: boolean;
 
   /** 部门 ID */
-  @ApiPropertyOptional({ description: "部门 ID", type: String, nullable: true })
-  deptId?: string | null;
-
-  /** 部门信息 */
-  @ApiPropertyOptional({
-    description: "部门信息",
-    type: UserDeptBriefResponseDto,
-    nullable: true,
-  })
-  dept?: UserDeptBriefResponseDto | null;
+  @ApiProperty({ description: "部门 ID", type: String, nullable: true })
+  deptId!: string | null;
 
   /** 最后登录 IP */
-  @ApiPropertyOptional({
-    description: "最后登录 IP",
-    type: String,
-    nullable: true,
-  })
-  loginIp?: string | null;
+  @ApiProperty({ description: "最后登录 IP", type: String, nullable: true })
+  loginIp!: string | null;
 
   /** 最后登录时间 */
-  @ApiPropertyOptional({
-    description: "最后登录时间",
-    type: String,
-    nullable: true,
-  })
-  loginDate?: string | null;
+  @ApiProperty({ description: "最后登录时间", type: String, nullable: true })
+  loginDate!: string | null;
 
   /** 创建时间（数据库非空列，响应中必定存在） */
   @ApiProperty({ description: "创建时间", type: String })
@@ -105,15 +89,22 @@ export class UserDetailResponseDto {
   updateTime!: string;
 }
 
-/** 用户列表项响应 */
-export class UserListItemResponseDto extends UserDetailResponseDto {
-  /** 部门名称（列表接口已扁平化） */
-  @ApiPropertyOptional({
-    description: "部门名称",
-    type: String,
+/** 用户详情响应（创建/更新接口） */
+export class UserDetailResponseDto extends UserBaseResponseDto {
+  /** 部门信息 */
+  @ApiProperty({
+    description: "部门信息",
+    type: UserDeptBriefResponseDto,
     nullable: true,
   })
-  deptName?: string | null;
+  dept!: UserDeptBriefResponseDto | null;
+}
+
+/** 用户列表项响应 */
+export class UserListItemResponseDto extends UserBaseResponseDto {
+  /** 部门名称（列表接口已扁平化，不再返回 dept 对象） */
+  @ApiProperty({ description: "部门名称", type: String, nullable: true })
+  deptName!: string | null;
 
   /** 角色 ID 列表 */
   @ApiProperty({ description: "角色 ID 列表", type: [String] })

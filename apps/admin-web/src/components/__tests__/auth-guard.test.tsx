@@ -11,6 +11,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import type { StoreApi } from "zustand";
+import { mockCurrentUser } from "@test/utils";
 import type { AuthStore } from "../../stores/auth/auth-store";
 import { createAuthStore } from "../../stores/auth/auth-store";
 import {
@@ -59,6 +60,7 @@ describe("AuthGuard", () => {
     const store = createAuthStore({
       accessToken: "test-token",
       user: {
+        ...mockCurrentUser(),
         id: "1",
         username: "admin",
         nickname: "管理员",
@@ -89,6 +91,7 @@ describe("AuthGuard", () => {
     const store = createAuthStore({
       accessToken: "test-token",
       user: {
+        ...mockCurrentUser(),
         id: "1",
         username: "admin",
         nickname: "管理员",
@@ -108,6 +111,7 @@ describe("AuthGuard", () => {
     const store = createAuthStore({
       accessToken: "test-token",
       user: {
+        ...mockCurrentUser(),
         id: "1",
         username: "admin",
         nickname: "管理员",
@@ -179,6 +183,7 @@ describe("AuthGuard", () => {
     const store = createAuthStore({
       accessToken: "test-token",
       user: {
+        ...mockCurrentUser(),
         id: "1",
         username: "admin",
         nickname: "管理员",

@@ -2,9 +2,13 @@
  * @file 角色响应 DTO
  *
  * 描述角色列表与创建/更新接口的响应结构。
+ *
+ * 字段可空性以数据库与 Prisma select 的真实返回为准：
+ * 恒存在的列一律声明为必填（`!: T`），只有值本身可为 null 时才使用 `T | null`。
+ * `sys-role.service.ts` 用 `DtoConforms` 在编译期校验本文件与 Prisma 行一致。
  */
 
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 import { PaginationResponseDto } from "@uniplate/server-core";
 import { DATA_SCOPE_VALUES, STATUS_VALUES } from "@uniplate/contracts";
 
@@ -47,32 +51,28 @@ export class RoleResponseDto {
   isSystem!: boolean;
 
   /** 备注 */
-  @ApiPropertyOptional({ description: "备注", type: String, nullable: true })
-  remark?: string | null;
+  @ApiProperty({ description: "备注", type: String, nullable: true })
+  remark!: string | null;
 
   /** 创建人 ID */
-  @ApiPropertyOptional({ description: "创建人 ID", type: String, nullable: true })
-  creatorId?: string | null;
+  @ApiProperty({ description: "创建人 ID", type: String, nullable: true })
+  creatorId!: string | null;
 
   /** 创建时间（数据库非空列，响应中必定存在） */
   @ApiProperty({ description: "创建时间", type: String })
   createTime!: string;
 
   /** 更新人 ID */
-  @ApiPropertyOptional({ description: "更新人 ID", type: String, nullable: true })
-  updaterId?: string | null;
+  @ApiProperty({ description: "更新人 ID", type: String, nullable: true })
+  updaterId!: string | null;
 
   /** 更新时间（数据库非空列，响应中必定存在） */
   @ApiProperty({ description: "更新时间", type: String })
   updateTime!: string;
 
   /** 软删除时间 */
-  @ApiPropertyOptional({
-    description: "软删除时间",
-    type: String,
-    nullable: true,
-  })
-  deletedAt?: string | null;
+  @ApiProperty({ description: "软删除时间", type: String, nullable: true })
+  deletedAt!: string | null;
 }
 
 /** 角色分页列表响应 */

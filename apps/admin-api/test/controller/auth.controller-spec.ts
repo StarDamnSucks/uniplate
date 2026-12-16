@@ -10,9 +10,14 @@
 import { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { AuthController } from "@/auth/auth.controller";
-import { AuthService } from "@uniplate/system-core";
+import {
+  AuthService,
+  type CurrentUserResponseDto,
+  type LoginResponseDto,
+} from "@uniplate/system-core";
 import { AuthHttpService } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
+import { expectSwaggerShape } from "./helpers/swagger-contract";
 
 /** 模拟认证服务 */
 const mockAuthService = {
@@ -21,7 +26,30 @@ const mockAuthService = {
   logoutByRefreshToken: vi.fn(),
   exportAccountData: vi.fn(),
   deleteAccount: vi.fn(),
+  getCurrentUser: vi.fn(),
 };
+
+/** 登录/刷新的服务返回值（refreshToken 只写 Cookie，不进响应体） */
+const mockLoginResult = {
+  accessToken: "test-token",
+  refreshToken: "test-refresh-token",
+  csrfToken: "test-csrf-token",
+  mustChangePassword: false,
+} satisfies LoginResponseDto & { refreshToken: string };
+
+/** 当前用户响应 */
+const mockCurrentUser = {
+  id: "1",
+  username: "admin",
+  nickname: "管理员",
+  isAdmin: true,
+  email: "admin@example.com",
+  avatar: "",
+  roles: ["admin"],
+  roleNames: ["管理员"],
+  permissions: ["*:*:*"],
+  mustChangePassword: false,
+} satisfies CurrentUserResponseDto;
 
 describe("认证模块 (controller)", () => {
   let app: INestApplication;
@@ -50,7 +78,7 @@ describe("认证模块 (controller)", () => {
 
   describe("POST /auth/login", () => {
     it("登录成功应返回 accessToken", () => {
-      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+      mockAuthService.login.mockResolvedValue(mockLoginResult);
 
       return request(app.getHttpServer())
         .post("/auth/login")
@@ -59,6 +87,7 @@ describe("认证模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.accessToken).toBe("test-token");
+          expectSwaggerShape("LoginResponseDto", res.body.data);
         });
     });
 
@@ -90,7 +119,7 @@ describe("认证模块 (controller)", () => {
 
     it("受信 Origin 的登录请求应放行", async () => {
       vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
-      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+      mockAuthService.login.mockResolvedValue(mockLoginResult);
 
       await request(app.getHttpServer())
         .post("/auth/login")
@@ -118,7 +147,7 @@ describe("认证模块 (controller)", () => {
       // 回归：曾直接读 process.env（env.ts 的默认值不回写 process.env），
       // 未显式设置时 allowed 为空 → 来源校验被跳过，任意 Origin 都能登录。
       vi.stubEnv("CORS_ORIGIN", "");
-      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+      mockAuthService.login.mockResolvedValue(mockLoginResult);
 
       await request(app.getHttpServer())
         .post("/auth/login")
@@ -150,7 +179,7 @@ describe("认证模块 (controller)", () => {
       // 反代未透传 X-Forwarded-Proto 时 req.secure 为 false，
       // 按 scheme 比较会把合法的 http 同源请求误判为跨站。
       vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
-      mockAuthService.login.mockResolvedValue({ accessToken: "test-token" });
+      mockAuthService.login.mockResolvedValue(mockLoginResult);
 
       await request(app.getHttpServer())
         .post("/auth/login")
@@ -180,7 +209,10 @@ describe("认证模块 (controller)", () => {
 
   describe("POST /auth/refresh", () => {
     it("刷新成功应返回新的 accessToken", () => {
-      mockAuthService.refresh.mockResolvedValue({ accessToken: "new-token" });
+      mockAuthService.refresh.mockResolvedValue({
+        ...mockLoginResult,
+        accessToken: "new-token",
+      });
 
       return request(app.getHttpServer())
         .post("/auth/refresh")
@@ -188,6 +220,21 @@ describe("认证模块 (controller)", () => {
         .expect((res) => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.accessToken).toBe("new-token");
+          expectSwaggerShape("LoginResponseDto", res.body.data);
+        });
+    });
+  });
+
+  describe("GET /auth/me", () => {
+    it("获取当前用户信息应符合 CurrentUserResponseDto 契约", () => {
+      mockAuthService.getCurrentUser.mockResolvedValue(mockCurrentUser);
+
+      return request(app.getHttpServer())
+        .get("/auth/me")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expectSwaggerShape("CurrentUserResponseDto", res.body.data);
         });
     });
   });

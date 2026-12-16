@@ -64,7 +64,9 @@ export { ListUserDto } from "./user/dto/list-user.dto";
 export { BatchRemoveUserDto } from "./user/dto/batch-remove-user.dto";
 export { BatchUpdateUserStatusDto } from "./user/dto/batch-update-user-status.dto";
 export {
+  UserBaseResponseDto,
   UserListResponseDto,
+  UserListItemResponseDto,
   UserDetailResponseDto,
 } from "./user/dto/user-response.dto";
 export { CreateRoleDto } from "./role/dto/create-role.dto";
@@ -92,8 +94,10 @@ export { ListOperationLogDto } from "./log/dto/list-operation-log.dto";
 export { ListLoginLogDto } from "./log/dto/list-login-log.dto";
 export {
   LoginLogListResponseDto,
+  LoginLogResponseDto,
   OperationLogListResponseDto,
   OperationLogResponseDto,
+  OperationLogSummaryDto,
 } from "./log/dto/log-response.dto";
 export { CleanLogQueryDto } from "./log/dto/clean-log-query.dto";
 export { SensitiveAccessDto } from "./log/dto/sensitive-access.dto";

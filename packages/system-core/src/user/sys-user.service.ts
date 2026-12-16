@@ -18,6 +18,7 @@ import {
 import * as bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
+import type { DtoConforms, Expect } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
 import { findUserRoleIdSet } from "../rbac/queries/role-membership-query";
@@ -95,14 +96,9 @@ const USER_SELECT = {
 /** USER_SELECT 的查询结果（主键为 bigint、时间为 Date，序列化后才是字符串） */
 type UserSelectRow = Prisma.SysUserGetPayload<{ select: typeof USER_SELECT }>;
 
-/** 编译期断言：列集合只在 USER_SELECT 定义，DTO 漏同步时 tsc 直接失败 */
-type Expect<T extends true> = T;
-type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+/** 编译期断言：USER_SELECT 序列化后的字段与类型必须与 UserDetailResponseDto 一致 */
 type _UserSelectMatchesDto = Expect<
-  Equal<keyof typeof USER_SELECT, keyof UserDetailResponseDto>
+  DtoConforms<UserSelectRow, UserDetailResponseDto>
 >;
 
 /** 列表项的运行时形态：USER_SELECT 全部列（dept 扁平化）加角色信息 */
@@ -112,9 +108,9 @@ type UserListItemRow = Omit<UserSelectRow, "dept"> & {
   roles: UserRoleBriefResponseDto[];
 };
 
-/** 编译期断言：列表项字段与 DTO 完全一致（dept 只在详情响应中出现） */
+/** 编译期断言：列表项字段与 DTO 完全一致（列表不返回 dept） */
 type _UserListMatchesDto = Expect<
-  Equal<keyof UserListItemRow | "dept", keyof UserListItemResponseDto>
+  DtoConforms<UserListItemRow, UserListItemResponseDto>
 >;
 
 /**
@@ -826,3 +822,23 @@ export class SysUserService {
     return { count: result.count };
   }
 }
+
+/** 编译期断言：列表/创建/更新的实际返回类型必须与响应 DTO 一致 */
+type _UserListReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysUserService["list"]>>["rows"][number],
+    UserListItemResponseDto
+  >
+>;
+type _UserCreateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysUserService["create"]>>,
+    UserDetailResponseDto
+  >
+>;
+type _UserUpdateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysUserService["update"]>>,
+    UserDetailResponseDto
+  >
+>;
