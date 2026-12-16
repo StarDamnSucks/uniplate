@@ -11,7 +11,9 @@
 import type { CurrentUser } from "@uniplate/server-core";
 import { BadRequestException } from "@nestjs/common";
 import { SysUserService } from "../sys-user.service";
-import { UserAccessService } from "../user-access.service";
+import { UserAuthzService } from "../user-authz.service";
+import { UserQueryService } from "../user-query.service";
+import { UserWriteService } from "../user-write.service";
 
 /** 超管操作者 */
 const adminUser: CurrentUser = {
@@ -124,12 +126,18 @@ describe("SysUserService", () => {
   };
 
   beforeEach(() => {
-    service = new SysUserService(
+    const authz = new UserAuthzService(
       mockPrisma as any,
       mockCacheHelper as any,
-      mockCacheHelper as any,
-      mockUserRoleService as any,
-      new UserAccessService(mockPrisma as any, mockCacheHelper as any),
+    );
+    service = new SysUserService(
+      new UserQueryService(mockPrisma as any, mockCacheHelper as any),
+      new UserWriteService(
+        mockPrisma as any,
+        mockCacheHelper as any,
+        mockUserRoleService as any,
+        authz,
+      ),
     );
     vi.clearAllMocks();
     // 默认 $transaction 执行回调
