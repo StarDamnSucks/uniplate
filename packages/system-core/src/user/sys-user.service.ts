@@ -41,6 +41,11 @@ import { ResetUserPasswordDto } from "./dto/reset-user-password.dto";
 import { ListUserDto } from "./dto/list-user.dto";
 import { BatchRemoveUserDto } from "./dto/batch-remove-user.dto";
 import { BatchUpdateUserStatusDto } from "./dto/batch-update-user-status.dto";
+import type {
+  UserDetailResponseDto,
+  UserListItemResponseDto,
+  UserRoleBriefResponseDto,
+} from "./dto/user-response.dto";
 import { buildAnonymizedUserUpdate } from "./user-anonymization";
 
 /**
@@ -84,7 +89,50 @@ const USER_SELECT = {
   loginDate: true,
   createTime: true,
   updateTime: true,
-} as const;
+} satisfies Prisma.SysUserSelect;
+
+/** USER_SELECT 的查询结果（主键为 bigint、时间为 Date，序列化后才是字符串） */
+type UserSelectRow = Prisma.SysUserGetPayload<{ select: typeof USER_SELECT }>;
+
+/** 编译期断言：列集合只在 USER_SELECT 定义，DTO 漏同步时 tsc 直接失败 */
+type Expect<T extends true> = T;
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+type _UserSelectMatchesDto = Expect<
+  Equal<keyof typeof USER_SELECT, keyof UserDetailResponseDto>
+>;
+
+/** 列表项的运行时形态：USER_SELECT 全部列（dept 扁平化）加角色信息 */
+type UserListItemRow = Omit<UserSelectRow, "dept"> & {
+  deptName: string | null;
+  roleIds: string[];
+  roles: UserRoleBriefResponseDto[];
+};
+
+/** 编译期断言：列表项字段与 DTO 完全一致（dept 只在详情响应中出现） */
+type _UserListMatchesDto = Expect<
+  Equal<keyof UserListItemRow | "dept", keyof UserListItemResponseDto>
+>;
+
+/**
+ * 列表项映射：扁平化部门字段并附加角色信息
+ *
+ * 主键与时间保持 Prisma 原始值，由全局响应拦截器和 JSON 序列化转成字符串。
+ */
+function toUserListItem(
+  user: UserSelectRow,
+  roles: UserRoleBriefResponseDto[],
+): UserListItemRow {
+  const { dept, ...base } = user;
+  return {
+    ...base,
+    deptName: dept?.deptName ?? null,
+    roleIds: roles.map((role) => role.roleId),
+    roles,
+  };
+}
 
 /**
  * 权限/存在性判断所需的最小用户字段
@@ -303,7 +351,7 @@ export class SysUserService {
       "userId",
     ) as Prisma.SysUserOrderByWithRelationInput[];
 
-    const [rows, total] = await Promise.all([
+    const [users, total] = await Promise.all([
       this.prisma.sysUser.findMany({
         where,
         select: USER_SELECT,
@@ -314,39 +362,27 @@ export class SysUserService {
       this.prisma.sysUser.count({ where }),
     ]);
 
-    // 扁平化 dept 字段 + 查询用户角色 ID 列表
-    const userIds = rows.map((u) => u.userId);
+    // 查询用户角色列表，再交给统一映射函数扁平化 dept
+    const userIds = users.map((u) => u.userId);
     const roleMap =
       userIds.length > 0
         ? await this.getUserRoleIdsMap(userIds)
-        : new Map<bigint, Array<{ roleId: string; roleName: string }>>();
+        : new Map<bigint, UserRoleBriefResponseDto[]>();
 
-    const enrichedRows = rows.map((user) => ({
-      userId: user.userId,
-      username: user.username,
-      nickname: user.nickname,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      avatar: user.avatar,
-      status: user.status,
-      isAdmin: user.isAdmin,
-      deptId: user.deptId,
-      deptName: user.dept?.deptName ?? null,
-      loginIp: user.loginIp,
-      loginDate: user.loginDate,
-      createTime: user.createTime,
-      updateTime: user.updateTime,
-      roleIds: roleMap.get(user.userId)?.map((r) => r.roleId) ?? [],
-      roles: roleMap.get(user.userId) ?? [],
-    }));
-
-    return { rows: enrichedRows, total, pageNum, pageSize };
+    return {
+      rows: users.map((user) =>
+        toUserListItem(user, roleMap.get(user.userId) ?? []),
+      ),
+      total,
+      pageNum,
+      pageSize,
+    };
   }
 
   /** 角色简要信息 */
   private async getUserRoleIdsMap(
     userIds: bigint[],
-  ): Promise<Map<bigint, Array<{ roleId: string; roleName: string }>>> {
+  ): Promise<Map<bigint, UserRoleBriefResponseDto[]>> {
     const userRoles = await this.prisma.sysUserRole.findMany({
       // 回显全部未删除角色（含停用）：编辑表单据此回填 roleIds，
       // 若只返回启用角色，保存时会把用户原有的停用角色关联静默删除。
@@ -359,7 +395,7 @@ export class SysUserService {
         role: { select: { roleId: true, roleName: true } },
       },
     });
-    const map = new Map<bigint, Array<{ roleId: string; roleName: string }>>();
+    const map = new Map<bigint, UserRoleBriefResponseDto[]>();
     for (const ur of userRoles) {
       const list = map.get(ur.userId) ?? [];
       list.push({
