@@ -6,6 +6,7 @@
 
 import type { Prisma } from "@prisma/client";
 import {
+  areDeptsInDataScope,
   isDeptInDataScope,
   resolveAndApplyDataScope,
   resolveVisibleDeptIds,
@@ -95,6 +96,18 @@ describe("resolveAndApplyDataScope", () => {
       createPrisma([{ roleId: BigInt(2), dataScope: 1 }]),
     );
     expect(where).toEqual({});
+  });
+
+  it("解析角色数据范围时应只查询 roleId 与 dataScope", async () => {
+    const prisma = createPrisma([{ roleId: BigInt(2), dataScope: 5 }]);
+    const where: Prisma.SysUserWhereInput = {};
+
+    await resolveAndApplyDataScope(where, USER, cacheHelper as any, prisma);
+
+    expect(prisma.sysRole.findMany).toHaveBeenCalledWith({
+      where: { roleId: { in: [BigInt(2)] }, status: 1 },
+      select: { roleId: true, dataScope: true },
+    });
   });
 
   it("角色已停用（查询为空）时应拒绝全部数据", async () => {
@@ -405,6 +418,93 @@ describe("isDeptInDataScope", () => {
     await expect(
       isDeptInDataScope(BigInt(10), USER, cacheHelper as any, createPrisma([])),
     ).resolves.toBe(false);
+  });
+});
+
+describe("areDeptsInDataScope", () => {
+  beforeEach(() => {
+    cacheHelper.getOrSetVersioned.mockClear();
+  });
+
+  it("空列表不应触发任何查询", async () => {
+    const prisma = createPrisma([{ roleId: BigInt(2), dataScope: 1 }]);
+
+    await expect(
+      areDeptsInDataScope([], USER, cacheHelper as any, prisma),
+    ).resolves.toEqual([]);
+    expect(prisma.sysUserRole.findMany).not.toHaveBeenCalled();
+  });
+
+  it("管理员全部可见", async () => {
+    await expect(
+      areDeptsInDataScope(
+        [BigInt(1), BigInt(2)],
+        { ...USER, isAdmin: true },
+        cacheHelper as any,
+        createPrisma([]),
+      ),
+    ).resolves.toEqual([true, true]);
+  });
+
+  it("scope=2 应一次解析覆盖多个部门", async () => {
+    const prisma = createPrisma([{ roleId: BigInt(2), dataScope: 2 }]);
+    prisma.sysRoleDept.findMany.mockResolvedValue([
+      { deptId: BigInt(10) },
+      { deptId: BigInt(11) },
+    ]);
+
+    await expect(
+      areDeptsInDataScope(
+        [BigInt(10), BigInt(11), BigInt(12)],
+        USER,
+        cacheHelper as any,
+        prisma,
+      ),
+    ).resolves.toEqual([true, true, false]);
+    // 关键：部门数量增加时查询次数不变
+    expect(prisma.sysUserRole.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.sysRoleDept.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("scope=4 应批量判断本部门及子孙部门", async () => {
+    const prisma = createPrisma([{ roleId: BigInt(2), dataScope: 4 }]);
+    prisma.sysDept.findMany.mockResolvedValue([
+      { deptId: BigInt(10), ancestors: "0" },
+      { deptId: BigInt(11), ancestors: "0,10" },
+      { deptId: BigInt(12), ancestors: "0,5" },
+    ]);
+
+    await expect(
+      areDeptsInDataScope(
+        [BigInt(10), BigInt(11), BigInt(12)],
+        USER,
+        cacheHelper as any,
+        prisma,
+      ),
+    ).resolves.toEqual([true, true, false]);
+    expect(prisma.sysDept.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("scope=4 本部门不在部门树缓存中也应允许", async () => {
+    const prisma = createPrisma([{ roleId: BigInt(2), dataScope: 4 }]);
+    prisma.sysDept.findMany.mockResolvedValue([
+      { deptId: BigInt(11), ancestors: "0,10" },
+    ]);
+
+    await expect(
+      areDeptsInDataScope([BigInt(10)], USER, cacheHelper as any, prisma),
+    ).resolves.toEqual([true]);
+  });
+
+  it("用户无启用角色时应拒绝所有部门", async () => {
+    await expect(
+      areDeptsInDataScope(
+        [BigInt(10), BigInt(11)],
+        USER,
+        cacheHelper as any,
+        createPrisma([]),
+      ),
+    ).resolves.toEqual([false, false]);
   });
 });
 

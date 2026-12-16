@@ -1135,6 +1135,52 @@ describe("SysRoleService", () => {
       ).rejects.toThrow("数据权限范围");
       expect(mockPrisma.sysRoleDept.createMany).not.toHaveBeenCalled();
     });
+
+    it("校验多个部门时只解析一次数据权限（避免循环内 N+1）", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(2),
+        dataScope: 2,
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(10), status: 1 },
+        { deptId: BigInt(11), status: 1 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
+      mockCacheHelper.getOrSetVersioned.mockImplementation(
+        async (
+          key: string,
+          _versionKey: string,
+          factory: () => Promise<unknown>,
+        ) => {
+          if (key.startsWith("cache:datascope:")) {
+            return { dataScope: 2, deptIds: ["10", "11"] };
+          }
+          return factory();
+        },
+      );
+      const tx = {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValue([{ dept_id: BigInt(10) }, { dept_id: BigInt(11) }]),
+        sysRoleDept: {
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+          findMany: mockPrisma.sysRoleDept.findMany,
+        },
+        sysDept: { findMany: mockPrisma.sysDept.findMany },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+      await service.assignDepts(BigInt(2), ["10", "11"], normalUser);
+
+      const scopeResolutions =
+        mockCacheHelper.getOrSetVersioned.mock.calls.filter(([key]) =>
+          String(key).startsWith("cache:datascope:"),
+        );
+      expect(scopeResolutions).toHaveLength(1);
+    });
   });
 
   describe("removeDeptGrants", () => {
