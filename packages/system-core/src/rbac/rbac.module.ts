@@ -1,16 +1,15 @@
-import { Global, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
 
 import { RbacCacheService } from "./rbac-cache.service";
 
 /**
  * RBAC 缓存模块
  *
- * 全局导出 `RbacCacheService`，供 auth/user/role/menu/dept 域注入，
- * 避免每个领域模块重复 imports。PrismaService / RedisService 来自
- * server-core 的 @Global 模块，由 SystemModule 装配的 ServerCoreModule
- * 提供，这里不再重复导入。
+ * 导出 `RbacCacheService`，auth/user/role/menu/dept 域按需显式导入本模块。
+ * 不用 @Global：依赖关系留在模块图上，单独复用任一领域模块时不会因
+ * 缺少 imports 而 DI 失败。PrismaService / RedisService 来自 server-core
+ * 的全局基础设施模块，无需在此重复导入。
  */
-@Global()
 @Module({
   providers: [RbacCacheService],
   exports: [RbacCacheService],

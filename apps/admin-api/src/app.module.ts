@@ -19,7 +19,7 @@ import {
   RequestIdMiddleware,
   ServerCoreModule,
 } from "@uniplate/server-core";
-import { buildCoreGuardProviders } from "@uniplate/system-core";
+import { buildCoreGuardProviders, SysLogModule } from "@uniplate/system-core";
 import { ControllersModule } from "@/controllers.module";
 import { MetricsModule } from "@/metrics/metrics.module";
 import { MetricsMiddleware } from "@/metrics/metrics.middleware";
@@ -30,6 +30,10 @@ import { createPinoHttpOptions } from "@/config/logger";
     ServerCoreModule, // 平台层：数据库/缓存/认证（全局守卫依赖）
     MetricsModule, // MetricsMiddleware 的宿主模块（ControllersModule 内另有同实例导入）
     ControllersModule, // 全部 HTTP 控制器
+    // OPERATION_LOG_WRITER 的提供方：全局 OperationLogInterceptor 依赖它，
+    // 不能靠 SysLogModule 曾经的 @Global 隐式获得（与 ControllersModule 内
+    // 的 SystemModule 是同一实例，Nest 按模块类去重）
+    SysLogModule,
     // 使用异步工厂在应用初始化阶段读取 env，避免 esbuild 提升 import
     // 导致模块求值早于 main.ts 中的 dotenv.config()
     LoggerModule.forRootAsync({
