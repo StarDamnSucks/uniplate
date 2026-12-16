@@ -259,6 +259,8 @@ export class SysLogService {
       (args) => this.prisma.sysOperationLog.findFirst(args),
       where,
       "操作日志",
+      undefined,
+      ERROR_CODES.LOG_NOT_FOUND,
     );
 
     // L17: 落库时已不写堆栈，但 Prisma/PG 的 message 仍可能带表名、
@@ -308,6 +310,8 @@ export class SysLogService {
       (args) => this.prisma.sysOperationLog.findFirst(args),
       where,
       "操作日志",
+      undefined,
+      ERROR_CODES.LOG_NOT_FOUND,
     );
     assertOutsideRetention(log.operationTime, "操作日志");
     // 单条删除同样先归档：否则持有 monitor:operlog:remove 的人
@@ -373,6 +377,8 @@ export class SysLogService {
       (args) => this.prisma.sysLoginInfo.findFirst(args),
       where,
       "登录日志",
+      undefined,
+      ERROR_CODES.LOG_NOT_FOUND,
     );
     assertOutsideRetention(log.loginTime, "登录日志");
     const outcome = await this.retention.archiveSingleLog("login", id);

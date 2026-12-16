@@ -264,6 +264,8 @@ export class SysMenuService {
       (args) => this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
+      undefined,
+      ERROR_CODES.MENU_NOT_FOUND,
     );
 
     if (!currentUser.isAdmin) {
@@ -363,6 +365,8 @@ export class SysMenuService {
       (args) => this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
+      undefined,
+      ERROR_CODES.MENU_NOT_FOUND,
     );
 
     if (!currentUser.isAdmin) {

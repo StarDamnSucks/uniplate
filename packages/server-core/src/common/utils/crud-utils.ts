@@ -8,7 +8,7 @@
  */
 
 import { NotFoundException } from "@nestjs/common";
-import { ERROR_CODES } from "@uniplate/contracts";
+import { ERROR_CODES, type ErrorCode } from "@uniplate/contracts";
 import {
   getPaginationArgs,
   type PaginationQuery,
@@ -57,6 +57,8 @@ export async function softRemove<T>(
  * @param entityName - 实体名称（用于错误消息）
  * @param select - 可选字段投影：只取调用方真正需要的列，避免把密码哈希、
  *   刷新令牌哈希等敏感字段读进内存
+ * @param errorCode - 不存在时使用的错误码（默认通用 NOT_FOUND），
+ *   领域 Service 可传更具体的错误码
  * @returns 实体对象
  * @throws NotFoundException 实体不存在
  *
@@ -75,10 +77,11 @@ export async function findOrThrow<T>(
   where: Record<string, unknown>,
   entityName: string,
   select?: Record<string, boolean>,
+  errorCode: ErrorCode = ERROR_CODES.NOT_FOUND,
 ): Promise<T> {
   const entity = await findUniqueFn(select ? { where, select } : { where });
   if (!entity) {
-    throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: `${entityName} ${String(where[Object.keys(where)[0]])} 不存在` });
+    throw new NotFoundException({ code: errorCode, message: `${entityName} ${String(where[Object.keys(where)[0]])} 不存在` });
   }
   return entity;
 }
