@@ -1,73 +1,92 @@
-export * from "./guards";
-export * from "./auth/auth.module";
-export * from "./auth/auth.service";
-export * from "./auth/auth-token.service";
-export * from "./auth/auth-token-blacklist.service";
-export * from "./auth/auth-token-rotation.service";
-export * from "./auth/auth-security.service";
-export * from "./auth/auth-user.service";
-export * from "./auth/privacy-consent.service";
-export * from "./auth/auth-http.service";
-export * from "./auth/auth.constants";
-export * from "./auth/jwt.strategy";
-export * from "./auth/jwt-auth.guard";
-export * from "./auth/must-change-password.guard";
-export * from "./auth/public.decorator";
-export * from "./auth/set-auth-cookies";
-export * from "./auth/jwt-config";
-export * from "./auth/ip-location";
-export * from "./auth/user-agent";
-export * from "./auth/dto/login.dto";
-export * from "./auth/dto/change-password.dto";
-export * from "./auth/dto/delete-account.dto";
-export * from "./auth/dto/account-data-export.dto";
-export * from "./auth/dto/auth-response.dto";
-export * from "./auth/dto/unlock-account.dto";
-export * from "./rbac/permissions.guard";
-export * from "./rbac/rbac-cache.service";
-export * from "./rbac/rbac.module";
-export * from "./rbac/require-permissions.decorator";
-export * from "./rbac/require-any-permissions.decorator";
-export * from "./rbac/data-scope";
-export * from "./rbac/data-scope-resolver";
-export * from "./rbac/relation-filters";
-export * from "./system.module";
-export * from "./user/sys-user.module";
-export * from "./role/sys-role.module";
-export * from "./menu/sys-menu.module";
-export * from "./dept/sys-dept.module";
-export * from "./log/sys-log.module";
-export * from "./user/sys-user.service";
-export * from "./user/user-role.service";
-export * from "./user/user-access.service";
-export * from "./user/dto/create-user.dto";
-export * from "./user/dto/update-user.dto";
-export * from "./user/dto/reset-user-password.dto";
-export * from "./user/dto/list-user.dto";
-export * from "./user/dto/batch-remove-user.dto";
-export * from "./user/dto/batch-update-user-status.dto";
-export * from "./user/dto/user-response.dto";
-export * from "./role/sys-role.service";
-export * from "./role/dto/create-role.dto";
-export * from "./role/dto/update-role.dto";
-export * from "./role/dto/list-role.dto";
-export * from "./role/dto/assign-menus.dto";
-export * from "./role/dto/assign-depts.dto";
-export * from "./role/dto/role-response.dto";
-export * from "./menu/sys-menu.service";
-export * from "./menu/dto/menu-tree-query.dto";
-export * from "./menu/dto/create-menu.dto";
-export * from "./menu/dto/update-menu.dto";
-export * from "./menu/dto/menu-response.dto";
-export * from "./dept/sys-dept.service";
-export * from "./dept/dto/create-dept.dto";
-export * from "./dept/dto/update-dept.dto";
-export * from "./dept/dto/dept-response.dto";
-export * from "./log/sys-log.service";
-export * from "./log/log-retention.service";
-export * from "./log/operation-log-writer.service";
-export * from "./log/dto/list-operation-log.dto";
-export * from "./log/dto/list-login-log.dto";
-export * from "./log/dto/log-response.dto";
-export * from "./log/dto/clean-log-query.dto";
-export * from "./log/dto/sensitive-access.dto";
+/**
+ * @file system-core 公共出口
+ *
+ * 只导出包外真正需要的「可注入面」与 HTTP 契约：
+ * - 模块、Provider、Guard 与装饰器（Nest 装配和全局守卫用）
+ * - controller 直接引用的 DTO，以及 Cookie/数据权限等响应辅助函数
+ *
+ * 领域内部实现（token 轮换、安全策略、缓存服务、JWT 配置、IP/UA 解析等）
+ * 留在 `src/<domain>/` 内，包内用相对路径导入。新增导出前先确认包外有
+ * 使用点，否则桶文件会重新膨胀成「什么都导出」。
+ */
+
+// ── 装配入口 ──
+export { SystemModule } from "./system.module";
+
+// ── 全局守卫与权限装饰器 ──
+export { buildCoreGuardProviders } from "./guards";
+export { JwtAuthGuard } from "./auth/jwt-auth.guard";
+export { MustChangePasswordGuard } from "./auth/must-change-password.guard";
+export { PermissionsGuard } from "./rbac/permissions.guard";
+export { Public } from "./auth/public.decorator";
+export { RequirePermissions } from "./rbac/require-permissions.decorator";
+export { RequireAnyPermissions } from "./rbac/require-any-permissions.decorator";
+
+// ── 可注入 Service / Provider ──
+export { AuthService } from "./auth/auth.service";
+export { AuthHttpService } from "./auth/auth-http.service";
+export { SysUserService } from "./user/sys-user.service";
+export { SysRoleService } from "./role/sys-role.service";
+export { SysMenuService } from "./menu/sys-menu.service";
+export { SysDeptService } from "./dept/sys-dept.service";
+export { SysLogService } from "./log/sys-log.service";
+export { LogRetentionService } from "./log/log-retention.service";
+export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
+
+// ── 响应辅助 ──
+export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";
+export { buildDataScopeFilter } from "./rbac/data-scope";
+
+// ── HTTP 契约 DTO（controller 直接引用） ──
+export { AccountDataExportDto } from "./auth/dto/account-data-export.dto";
+export {
+  CurrentUserResponseDto,
+  LoginResponseDto,
+} from "./auth/dto/auth-response.dto";
+export { ChangePasswordDto } from "./auth/dto/change-password.dto";
+export { DeleteAccountDto } from "./auth/dto/delete-account.dto";
+export { LoginDto } from "./auth/dto/login.dto";
+export {
+  UnlockAccountDto,
+  UnlockAccountResponseDto,
+} from "./auth/dto/unlock-account.dto";
+export { CreateUserDto } from "./user/dto/create-user.dto";
+export { UpdateUserDto } from "./user/dto/update-user.dto";
+export { ResetUserPasswordDto } from "./user/dto/reset-user-password.dto";
+export { ListUserDto } from "./user/dto/list-user.dto";
+export { BatchRemoveUserDto } from "./user/dto/batch-remove-user.dto";
+export { BatchUpdateUserStatusDto } from "./user/dto/batch-update-user-status.dto";
+export {
+  UserListResponseDto,
+  UserDetailResponseDto,
+} from "./user/dto/user-response.dto";
+export { CreateRoleDto } from "./role/dto/create-role.dto";
+export { UpdateRoleDto } from "./role/dto/update-role.dto";
+export { ListRoleDto } from "./role/dto/list-role.dto";
+export { AssignMenusDto } from "./role/dto/assign-menus.dto";
+export { AssignDeptsDto } from "./role/dto/assign-depts.dto";
+export {
+  RoleListResponseDto,
+  RoleOptionDto,
+  RoleResponseDto,
+} from "./role/dto/role-response.dto";
+export { MenuTreeQueryDto } from "./menu/dto/menu-tree-query.dto";
+export { CreateMenuDto } from "./menu/dto/create-menu.dto";
+export { UpdateMenuDto } from "./menu/dto/update-menu.dto";
+export { MenuResponseDto } from "./menu/dto/menu-response.dto";
+export { CreateDeptDto } from "./dept/dto/create-dept.dto";
+export { UpdateDeptDto } from "./dept/dto/update-dept.dto";
+export {
+  DeptOptionDto,
+  DeptRemoveResponseDto,
+  DeptResponseDto,
+} from "./dept/dto/dept-response.dto";
+export { ListOperationLogDto } from "./log/dto/list-operation-log.dto";
+export { ListLoginLogDto } from "./log/dto/list-login-log.dto";
+export {
+  LoginLogListResponseDto,
+  OperationLogListResponseDto,
+  OperationLogResponseDto,
+} from "./log/dto/log-response.dto";
+export { CleanLogQueryDto } from "./log/dto/clean-log-query.dto";
+export { SensitiveAccessDto } from "./log/dto/sensitive-access.dto";
