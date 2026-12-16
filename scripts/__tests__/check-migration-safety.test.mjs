@@ -423,3 +423,56 @@ test("表名解析：LOCK / TRUNCATE / REINDEX", () => {
     "sys_user",
   ]);
 });
+
+test("表名解析：DROP TABLE 与 DELETE FROM", () => {
+  assert.deepEqual(targetTables("DROP TABLE sys_post"), ["sys_post"]);
+  assert.deepEqual(
+    targetTables('DROP TABLE IF EXISTS "public"."sys_config", sys_notice CASCADE'),
+    ["sys_config", "sys_notice"],
+  );
+  assert.deepEqual(
+    targetTables("DELETE FROM ONLY public.sys_operation_log WHERE id > 0"),
+    ["sys_operation_log"],
+  );
+});
+
+test("破坏性规则不看表大小：DROP TABLE / DROP COLUMN / DELETE FROM 一律违规", () => {
+  // 这三张表都不在 LARGE_TABLES 里，仍必须拦截：数据丢失不可回滚
+  expectViolation("DROP TABLE sys_post;", "drop-table");
+  expectViolation("ALTER TABLE sys_config DROP COLUMN deleted;", "drop-column");
+  expectViolation("DELETE FROM sys_login_info WHERE deleted = true;", "delete-from");
+});
+
+test("破坏性规则可按迁移精确豁免", () => {
+  const { violations, usedRules } = analyzeMigration("DROP TABLE sys_post;", {
+    rules: ["drop-table"],
+    reason: "测试用：已确认备份",
+  });
+  assert.equal(violations.length, 0);
+  assert.deepEqual([...usedRules], ["drop-table"]);
+});
+
+test("DROP INDEX / DROP CONSTRAINT / DROP DEFAULT 不算破坏性数据丢失", () => {
+  expectClean("DROP INDEX IF EXISTS sys_user_email_idx;");
+  expectClean("ALTER TABLE sys_user DROP CONSTRAINT sys_user_pkey;");
+  expectClean("ALTER TABLE sys_user ALTER COLUMN username DROP DEFAULT;");
+  expectClean("ALTER TABLE sys_user ALTER COLUMN username DROP NOT NULL;");
+});
+
+test("DO 块内 DROP TABLE / 动态 DELETE 也要拦截", () => {
+  const dropped = analyzeMigration("DO $$ BEGIN DROP TABLE sys_post; END $$;");
+  assert.ok(dropped.violations.some((item) => item.rule === "drop-table"));
+
+  // format() 拼接表名时解析不出目标，必须 fail-closed
+  const dynamic = analyzeMigration(
+    "DO $$ BEGIN EXECUTE format('DELETE FROM %I', 'sys_operation_log'); END $$;",
+  );
+  assert.ok(dynamic.violations.some((item) => item.rule === "delete-from"));
+});
+
+test("同迁移新建的表也不能豁免破坏性规则", () => {
+  const { violations } = analyzeMigration(
+    "CREATE TABLE tmp_backfill (id BIGINT); DROP TABLE tmp_backfill;",
+  );
+  assert.ok(violations.some((item) => item.rule === "drop-table"));
+});
