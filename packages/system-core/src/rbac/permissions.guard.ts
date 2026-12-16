@@ -30,6 +30,7 @@ import {
   CACHE_TTL,
   withTtlJitter,
 } from "@uniplate/server-core";
+import { findUserPermissions } from "./queries/permission-query";
 
 /**
  * 权限守卫
@@ -151,28 +152,12 @@ export class PermissionsGuard implements CanActivate {
       globalVersion = null;
     }
 
-    // 缓存未命中，查询数据库
-    // 通过用户-角色-菜单关联链查询权限标识（联合表无 Prisma 关联，使用原始 SQL）
-    // 注意：原始 SQL 不会经过软删除扩展，需显式过滤停用/已删除角色
-    const rows = await this.prisma.$queryRaw<Array<{ permission: string }>>`
-      SELECT DISTINCT m.permission
-      FROM sys_user_role ur
-      INNER JOIN sys_role r ON ur.role_id = r.role_id
-      INNER JOIN sys_role_menu rm ON ur.role_id = rm.role_id
-      INNER JOIN sys_menu m ON rm.menu_id = m.menu_id
-      WHERE ur.user_id = ${BigInt(userId)}
-        AND r.status = 1
-        AND r.deleted_at IS NULL
-        AND m.status = 1
-        AND m.deleted_at IS NULL
-        AND m.permission IS NOT NULL
-        AND m.permission != ''
-    `;
-
-    const permissions = new Set<string>();
-    for (const row of rows) {
-      permissions.add(row.permission);
-    }
+    // 缓存未命中，查询数据库：权限 SQL 只有 rbac/queries 一份实现，
+    // 守卫与角色授权校验共用同一过滤口径。
+    const permissions = await findUserPermissions(
+      this.prisma,
+      BigInt(userId),
+    );
 
     // 写入 Redis 缓存：Lua 内校验版本号，SADD 与 EXPIRE 原子完成。
     // 若查库期间权限已被撤销（版本变化），放弃回写，避免旧权限再存活 5 分钟。

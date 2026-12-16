@@ -24,7 +24,8 @@ import {
   mergeRoleScopes,
   type DataScopeFilter,
 } from "./data-scope";
-import { ACTIVE_ROLE_FILTER, NOT_DELETED_DEPT_FILTER } from "./relation-filters";
+import { NOT_DELETED_DEPT_FILTER } from "./relation-filters";
+import { findUserRoleIds } from "./queries/role-membership-query";
 import { normalizeAncestors } from "../dept/dept-utils";
 import { CurrentUser } from "@uniplate/server-core";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
@@ -319,16 +320,12 @@ async function resolveScopeFromDb(
   prisma: PrismaService,
 ): Promise<{ dataScope: number; deptIds: bigint[] } | null> {
   // 以数据库为准查询用户角色，避免 JWT 中 roleIds 过期导致数据权限滞后
-  const userRoles = await prisma.sysUserRole.findMany({
-    where: {
-      userId: BigInt(currentUser.id),
-      role: ACTIVE_ROLE_FILTER,
-    },
-    select: { roleId: true },
-  });
-  if (userRoles.length === 0) return null;
-
-  const roleIds = userRoles.map((item) => item.roleId);
+  const roleIds = await findUserRoleIds(
+    prisma,
+    BigInt(currentUser.id),
+    "active",
+  );
+  if (roleIds.length === 0) return null;
   const roles = await prisma.sysRole.findMany({
     where: { roleId: { in: roleIds }, status: 1 },
     // 只取合并数据范围需要的两列：角色名、备注等字段与本逻辑无关

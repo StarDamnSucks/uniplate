@@ -19,6 +19,11 @@ import {
 } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { resolveAndApplyDataScope } from "../rbac/data-scope-resolver";
+import {
+  findUserRoleIdSet,
+  findUserRoleLinks,
+  hasHigherRole,
+} from "../rbac/queries/role-membership-query";
 
 /** 访问控制所需的最小用户字段集合 */
 export interface AccessibleUser {
@@ -149,13 +154,10 @@ export class UserAccessService {
     if (currentUser.isAdmin) return;
 
     const [operatorRoles, targetRoles] = await Promise.all([
-      this.getUserRoleIds(BigInt(currentUser.id)),
-      this.getUserRoleIds(targetUserId),
+      findUserRoleIdSet(this.prisma, BigInt(currentUser.id)),
+      findUserRoleIdSet(this.prisma, targetUserId),
     ]);
-    const hasHigherRole = [...targetRoles].some(
-      (roleId) => !operatorRoles.has(roleId),
-    );
-    if (hasHigherRole) {
+    if (hasHigherRole(operatorRoles, targetRoles)) {
       throw new ForbiddenException({
         code: ERROR_CODES.USER_FORBIDDEN,
         message: "无权操作角色权限高于自己的用户",
@@ -179,11 +181,8 @@ export class UserAccessService {
     if (currentUser.isAdmin || targetUserIds.length === 0) return;
 
     const [operatorRoles, targetRoles] = await Promise.all([
-      this.getUserRoleIds(BigInt(currentUser.id)),
-      this.prisma.sysUserRole.findMany({
-        where: { userId: { in: targetUserIds } },
-        select: { userId: true, roleId: true },
-      }),
+      findUserRoleIdSet(this.prisma, BigInt(currentUser.id)),
+      findUserRoleLinks(this.prisma, targetUserIds),
     ]);
 
     const rolesByUser = new Map<string, Set<string>>();
@@ -197,25 +196,13 @@ export class UserAccessService {
     for (const targetUserId of targetUserIds) {
       const targetRoleIds = rolesByUser.get(String(targetUserId));
       if (!targetRoleIds) continue;
-      const hasHigherRole = [...targetRoleIds].some(
-        (roleId) => !operatorRoles.has(roleId),
-      );
-      if (hasHigherRole) {
+      if (hasHigherRole(operatorRoles, targetRoleIds)) {
         throw new ForbiddenException({
           code: ERROR_CODES.USER_FORBIDDEN,
           message: "无权操作角色权限高于自己的用户",
         });
       }
     }
-  }
-
-  /** 查询用户当前拥有的角色 ID 集合 */
-  private async getUserRoleIds(userId: bigint): Promise<Set<string>> {
-    const roles = await this.prisma.sysUserRole.findMany({
-      where: { userId },
-      select: { roleId: true },
-    });
-    return new Set(roles.map((item) => String(item.roleId)));
   }
 
   /** 构造统一的 404 异常 */

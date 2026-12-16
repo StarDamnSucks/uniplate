@@ -30,6 +30,7 @@ import {
   filterMenuTree,
   MenuTreeNode,
 } from "./menu-tree";
+import { findUserRoleIds } from "../rbac/queries/role-membership-query";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
 
@@ -106,13 +107,10 @@ export class SysMenuService {
 
     // 以数据库中的实时角色关联为准，避免 JWT 中 roleIds 在角色撤销后
     // 最长 15 分钟内仍显示旧菜单（接口鉴权本身已按 DB 权限执行）。
-    const userRoles = await this.prisma.sysUserRole.findMany({
-      where: { userId: BigInt(user.id) },
-      select: { roleId: true },
-    });
+    const roleIds = await findUserRoleIds(this.prisma, BigInt(user.id));
     return this.filterTreeByRoles(
       tree,
-      userRoles.map((item) => String(item.roleId)),
+      roleIds.map((roleId) => String(roleId)),
     );
   }
 
