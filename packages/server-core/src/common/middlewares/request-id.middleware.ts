@@ -9,22 +9,18 @@
  * - 响应头中返回 X-Request-Id
  */
 
-import { Injectable, NestMiddleware } from '@nestjs/common';
-import { Request, Response, NextFunction } from 'express';
-import { randomUUID } from 'crypto';
-import { REQUEST_ID_PATTERN } from '../constants/request-id';
+import { Injectable, NestMiddleware } from "@nestjs/common";
+import { Request, Response, NextFunction } from "express";
+import { resolveRequestId } from "../utils/request-id";
 
 @Injectable()
 export class RequestIdMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction) {
     // 优先使用合法的客户端 Request-Id，否则自动生成 UUID
-    const rawId = req.headers['x-request-id'];
-    const candidate = Array.isArray(rawId) ? rawId[0] : rawId;
-    const requestId =
-      candidate && REQUEST_ID_PATTERN.test(candidate) ? candidate : randomUUID();
+    const requestId = resolveRequestId(req.headers["x-request-id"]);
 
     // 注入到请求对象，供后续日志使用
-    req.headers['x-request-id'] = requestId;
+    req.headers["x-request-id"] = requestId;
 
     // 响应头返回 Request-Id
     res.setHeader('X-Request-Id', requestId);

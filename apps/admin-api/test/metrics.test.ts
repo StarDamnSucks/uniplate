@@ -5,7 +5,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
 import { MetricsService } from "@/metrics/metrics.service";
-import { MetricsMiddleware } from "@/metrics/metrics.middleware";
+import {
+  MetricsMiddleware,
+  normalizeHttpMethod,
+} from "@/metrics/metrics.middleware";
 import { MetricsController } from "@/metrics/metrics.controller";
 
 describe("MetricsService", () => {
@@ -97,6 +100,12 @@ describe("MetricsService", () => {
       499,
       expect.any(Number),
     );
+  });
+
+  it("未知 HTTP 方法应归一化为 OTHER，避免标签基数失控", () => {
+    expect(normalizeHttpMethod("get")).toBe("GET");
+    expect(normalizeHttpMethod("PROPFIND")).toBe("OTHER");
+    expect(normalizeHttpMethod(undefined)).toBe("OTHER");
   });
 });
 
