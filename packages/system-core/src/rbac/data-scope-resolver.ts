@@ -220,10 +220,73 @@ export async function resolveVisibleDeptIds(
 }
 
 /**
+ * 批量判断目标部门是否在操作者的数据权限范围内
+ *
+ * 与逐个调用 {@link isDeptInDataScope} 相比只解析一次数据范围（以及一次部门树），
+ * 避免 N 个部门触发 N 次缓存/数据库查询。返回顺序与入参一致。
+ *
+ * @param deptIds - 待判断的部门 ID（允许重复）
+ * @param currentUser - 当前登录用户
+ * @param cacheHelper - 缓存工具
+ * @param prisma - Prisma 数据库服务
+ * @returns 与 deptIds 一一对应的可见性数组
+ */
+export async function areDeptsInDataScope(
+  deptIds: bigint[],
+  currentUser: CurrentUser,
+  cacheHelper: CacheHelper,
+  prisma: PrismaService,
+): Promise<boolean[]> {
+  if (deptIds.length === 0) return [];
+  if (currentUser.isAdmin) return deptIds.map(() => true);
+
+  const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
+  if (!scopeInfo?.dataScope) return deptIds.map(() => false);
+
+  const ownDeptId =
+    currentUser.deptId != null ? BigInt(currentUser.deptId) : null;
+
+  switch (scopeInfo.dataScope) {
+    case 1:
+      return deptIds.map(() => true);
+    case 2: {
+      const allowed = new Set(
+        scopeInfo.deptIds.map((id) => String(BigInt(id))),
+      );
+      return deptIds.map((id) => allowed.has(String(id)));
+    }
+    case 3:
+    case 5:
+      return deptIds.map((id) => ownDeptId !== null && ownDeptId === id);
+    case 4: {
+      if (ownDeptId === null) return deptIds.map(() => false);
+      const allDepts = await loadAllDepts(cacheHelper, prisma);
+      const ownDeptKey = String(ownDeptId);
+      // 本部门总是可见（即使部门树缓存里暂时没有它），与单部门版本保持一致
+      const visible = new Set([ownDeptKey]);
+      for (const dept of allDepts) {
+        if (
+          new Set(normalizeAncestors(dept.ancestors).split(",")).has(
+            ownDeptKey,
+          )
+        ) {
+          visible.add(String(dept.deptId));
+        }
+      }
+      return deptIds.map((id) => visible.has(String(id)));
+    }
+    default:
+      return deptIds.map(() => false);
+  }
+}
+
+/**
  * 判断目标部门是否在操作者的数据权限范围内
  *
  * 用于创建/更新用户时校验 deptId，避免普通用户把用户挂到任意部门。
  * scope=5（仅本人）仅允许操作者自己的部门或无部门。
+ *
+ * 需要连续判断多个部门时改用 {@link areDeptsInDataScope}，避免循环内重复解析。
  */
 export async function isDeptInDataScope(
   deptId: bigint,
@@ -231,35 +294,13 @@ export async function isDeptInDataScope(
   cacheHelper: CacheHelper,
   prisma: PrismaService,
 ): Promise<boolean> {
-  if (currentUser.isAdmin) return true;
-
-  const scopeInfo = await resolveScopeInfo(currentUser, cacheHelper, prisma);
-  if (!scopeInfo?.dataScope) return false;
-
-  const ownDeptId =
-    currentUser.deptId != null ? BigInt(currentUser.deptId) : null;
-
-  switch (scopeInfo.dataScope) {
-    case 1:
-      return true;
-    case 2:
-      return scopeInfo.deptIds.some((id) => BigInt(id) === deptId);
-    case 3:
-    case 5:
-      return ownDeptId !== null && ownDeptId === deptId;
-    case 4: {
-      if (ownDeptId !== null && ownDeptId === deptId) return true;
-      if (ownDeptId === null) return false;
-      const allDepts = await loadAllDepts(cacheHelper, prisma);
-      const target = allDepts.find((dept) => dept.deptId === deptId);
-      if (!target) return false;
-      return new Set(normalizeAncestors(target.ancestors).split(",")).has(
-        String(ownDeptId),
-      );
-    }
-    default:
-      return false;
-  }
+  const [allowed] = await areDeptsInDataScope(
+    [deptId],
+    currentUser,
+    cacheHelper,
+    prisma,
+  );
+  return allowed ?? false;
 }
 
 /**
@@ -290,6 +331,8 @@ async function resolveScopeFromDb(
   const roleIds = userRoles.map((item) => item.roleId);
   const roles = await prisma.sysRole.findMany({
     where: { roleId: { in: roleIds }, status: 1 },
+    // 只取合并数据范围需要的两列：角色名、备注等字段与本逻辑无关
+    select: { roleId: true, dataScope: true },
   });
 
   if (roles.length === 0) return null;

@@ -53,8 +53,10 @@ export async function softRemove<T>(
  * 查找实体，不存在则抛出 NotFoundException
  *
  * @param findUniqueFn - Prisma model 的 findUnique 调用函数
- * @param id - 实体 ID（BigInt）
+ * @param where - 唯一键条件（如 `{ deptId: id }`）
  * @param entityName - 实体名称（用于错误消息）
+ * @param select - 可选字段投影：只取调用方真正需要的列，避免把密码哈希、
+ *   刷新令牌哈希等敏感字段读进内存
  * @returns 实体对象
  * @throws NotFoundException 实体不存在
  *
@@ -64,6 +66,7 @@ export async function softRemove<T>(
  *   (args) => this.prisma.sysDept.findUnique(args),
  *   { deptId: id },
  *   "部门",
+ *   { deptId: true, deptName: true },
  * );
  * ```
  */
@@ -71,8 +74,9 @@ export async function findOrThrow<T>(
   findUniqueFn: (args: any) => Promise<T | null>,
   where: Record<string, unknown>,
   entityName: string,
+  select?: Record<string, boolean>,
 ): Promise<T> {
-  const entity = await findUniqueFn({ where });
+  const entity = await findUniqueFn(select ? { where, select } : { where });
   if (!entity) {
     throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: `${entityName} ${String(where[Object.keys(where)[0]])} 不存在` });
   }
