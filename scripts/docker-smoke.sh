@@ -114,13 +114,13 @@ if [ "$pg_ready" -ne 1 ]; then
 fi
 
 # --- 3. 迁移 -------------------------------------------------------------
-# 迁移跑在**镜像自身**里，这样顺带验证镜像内的 Prisma CLI 与 schema 路径可用
-log "执行 prisma migrate deploy（在镜像内）"
+# 迁移跑在**镜像自身**里，走与生产 compose 相同的统一入口：
+# 先并发预建大表索引，再执行 prisma migrate deploy。
+log "执行 migrate.mjs（在镜像内）"
 docker run --rm --network "$NETWORK" \
   -e DATABASE_URL="$DATABASE_URL" \
   "$IMAGE" \
-  packages/database/node_modules/.bin/prisma migrate deploy \
-  --schema packages/database/prisma/schema.prisma
+  node packages/database/scripts/migrate.mjs
 
 # --- 4. 起 API -----------------------------------------------------------
 log "启动 API 容器（NODE_ENV=production, CORS_ORIGIN=$CORS_ORIGIN）"

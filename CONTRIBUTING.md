@@ -67,7 +67,7 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 | --- | --- |
 | controller / 包导出 | `pnpm check:structure` |
 | DTO / OpenAPI | `pnpm gen:swagger && pnpm check:api-types` |
-| 数据库迁移 | `pnpm check:migrations`（大表重写、非并发索引、非 `NOT VALID` 约束会被拦截） |
+| 数据库迁移 | `pnpm check:migrations`（大表重写、非并发索引、非 `NOT VALID` 约束会被拦截）；大表索引需登记到 `packages/database/scripts/lib/prebuild-indexes.mjs`，由迁移入口在部署前自动并发预建 |
 | 前端页面 / 组件 | `pnpm -F admin-web test` + 相关 E2E |
 | API 生产代码 | `pnpm -F admin-api typecheck` 等三个包的类型检查 |
 

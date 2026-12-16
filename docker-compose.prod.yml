@@ -90,14 +90,9 @@ services:
     environment:
       # 生产强制迁移账号与运行账号分离；缺少变量时 compose 直接拒绝启动
       DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
-    command:
-      [
-        "packages/database/node_modules/.bin/prisma",
-        "migrate",
-        "deploy",
-        "--schema",
-        "packages/database/prisma/schema.prisma",
-      ]
+    # 统一入口：先对未应用迁移中的大表索引做事务外 CREATE INDEX CONCURRENTLY，
+    # 再执行 prisma migrate deploy；直接调 prisma 会在大表上阻塞写入。
+    command: ["node", "packages/database/scripts/migrate.mjs"]
     depends_on:
       postgres:
         condition: service_healthy

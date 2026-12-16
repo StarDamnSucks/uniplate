@@ -64,6 +64,7 @@ COPY --from=builder /app/packages/database/package.json ./packages/database/pack
 COPY --from=builder /app/packages/database/tsconfig.json ./packages/database/tsconfig.json
 COPY --from=builder /app/packages/database/node_modules ./packages/database/node_modules
 COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
+COPY --from=builder /app/packages/database/scripts ./packages/database/scripts
 COPY --from=builder /app/packages/contracts ./packages/contracts
 
 USER app

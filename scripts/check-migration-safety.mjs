@@ -71,14 +71,14 @@ export const WAIVERS = {
   "20261215110000_log_archive_archived_at_index": {
     rules: ["create-index-nonconcurrent"],
     reason:
-      "归档表 archived_at 索引按大表流程在事务外 CONCURRENTLY 预建，迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
+      "归档表 archived_at 索引由 packages/database/scripts/migrate.mjs 在部署前事务外 CONCURRENTLY 预建，迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
     appliedIn: ["dev"],
     addedAt: "2026-12-15",
   },
   "20261213100000_sys_user_email_trgm_index": {
     rules: ["create-index-nonconcurrent"],
     reason:
-      "sys_user 邮箱 trigram 索引按大表流程在事务外 CONCURRENTLY 预建，迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
+      "sys_user 邮箱 trigram 索引由 packages/database/scripts/migrate.mjs 在部署前事务外 CONCURRENTLY 预建，迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
     appliedIn: ["dev"],
     addedAt: "2026-12-13",
   },
