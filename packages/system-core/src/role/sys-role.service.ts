@@ -27,6 +27,18 @@ import { buildOrderBy } from "@uniplate/server-core";
 import type { PaginatedResult } from "@uniplate/server-core";
 import { buildRoleFilters, ROLE_SORT_WHITELIST } from "./dto/role-filter";
 import { NOT_DELETED_DEPT_FILTER, NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
+import {
+  findUserPermissions,
+  userHasPermission,
+} from "../rbac/queries/permission-query";
+import {
+  findRoleMemberIds,
+  findUserRoleIdSet,
+  findUserRoleLinks,
+  hasHigherRole,
+  toRoleIdSet,
+  userHasRole,
+} from "../rbac/queries/role-membership-query";
 import { pickDefined } from "@uniplate/server-core";
 import { ListRoleDto } from "./dto/list-role.dto";
 import { CreateRoleDto } from "./dto/create-role.dto";
@@ -87,11 +99,7 @@ export class SysRoleService {
    */
   private async assertNotOwnRole(roleId: bigint, currentUser: CurrentUser) {
     if (currentUser.isAdmin) return;
-    const owned = await this.prisma.sysUserRole.findMany({
-      where: { userId: BigInt(currentUser.id), roleId },
-      select: { roleId: true },
-    });
-    if (owned.length > 0) {
+    if (await userHasRole(this.prisma, BigInt(currentUser.id), roleId)) {
       throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能修改自己所属角色" });
     }
   }
@@ -109,28 +117,20 @@ export class SysRoleService {
   ) {
     if (currentUser.isAdmin) return;
 
-    const operatorRoles = new Set(
-      (
-        await this.prisma.sysUserRole.findMany({
-          where: { userId: BigInt(currentUser.id) },
-          select: { roleId: true },
-        })
-      ).map((item) => String(item.roleId)),
+    const operatorRoles = await findUserRoleIdSet(
+      this.prisma,
+      BigInt(currentUser.id),
     );
-    const members = await this.prisma.sysUserRole.findMany({
-      where: { roleId },
-      select: { userId: true },
-    });
-    if (members.length === 0) return;
+    const memberIds = await findRoleMemberIds(this.prisma, roleId);
+    if (memberIds.length === 0) return;
 
-    const memberRoles = await this.prisma.sysUserRole.findMany({
-      where: { userId: { in: members.map((item) => item.userId) } },
-      select: { roleId: true },
-    });
-    const hasHigherRole = memberRoles.some(
-      (item) => !operatorRoles.has(String(item.roleId)),
-    );
-    if (hasHigherRole) {
+    const memberRoles = await findUserRoleLinks(this.prisma, memberIds);
+    if (
+      hasHigherRole(
+        operatorRoles,
+        toRoleIdSet(memberRoles.map((item) => item.roleId)),
+      )
+    ) {
       throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "无权操作拥有更高权限成员的角色" });
     }
   }
@@ -163,21 +163,11 @@ export class SysRoleService {
     permission: string,
   ): Promise<boolean> {
     if (currentUser.isAdmin) return true;
-    const rows = await this.prisma.$queryRaw<Array<{ allowed: number }>>`
-      SELECT 1 AS allowed
-      FROM sys_user_role ur
-      INNER JOIN sys_role r ON ur.role_id = r.role_id
-      INNER JOIN sys_role_menu rm ON ur.role_id = rm.role_id
-      INNER JOIN sys_menu m ON rm.menu_id = m.menu_id
-      WHERE ur.user_id = ${BigInt(currentUser.id)}
-        AND r.status = 1
-        AND r.deleted_at IS NULL
-        AND m.status = 1
-        AND m.deleted_at IS NULL
-        AND m.permission = ${permission}
-      LIMIT 1
-    `;
-    return rows.length > 0;
+    return userHasPermission(
+      this.prisma,
+      BigInt(currentUser.id),
+      permission,
+    );
   }
 
   /**
@@ -190,21 +180,7 @@ export class SysRoleService {
     currentUser: CurrentUser,
   ): Promise<Set<string>> {
     if (currentUser.isAdmin) return new Set();
-    const rows = await this.prisma.$queryRaw<Array<{ permission: string }>>`
-      SELECT DISTINCT m.permission
-      FROM sys_user_role ur
-      INNER JOIN sys_role r ON ur.role_id = r.role_id
-      INNER JOIN sys_role_menu rm ON ur.role_id = rm.role_id
-      INNER JOIN sys_menu m ON rm.menu_id = m.menu_id
-      WHERE ur.user_id = ${BigInt(currentUser.id)}
-        AND r.status = 1
-        AND r.deleted_at IS NULL
-        AND m.status = 1
-        AND m.deleted_at IS NULL
-        AND m.permission IS NOT NULL
-        AND m.permission <> ''
-    `;
-    return new Set(rows.map((row) => row.permission));
+    return findUserPermissions(this.prisma, BigInt(currentUser.id));
   }
 
   /** 获取表单选项用的启用角色列表 */

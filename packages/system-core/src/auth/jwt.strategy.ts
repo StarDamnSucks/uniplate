@@ -18,7 +18,6 @@
 import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import { PassportStrategy } from "@nestjs/passport";
 import { ExtractJwt, Strategy } from "passport-jwt";
-import { Request } from "express";
 import * as crypto from "crypto";
 import { CurrentUser } from "@uniplate/server-core";
 import { PrismaService } from "@uniplate/server-core";
@@ -35,6 +34,8 @@ import {
   JWT_AUDIENCE,
   JWT_ISSUER,
 } from "./jwt-config";
+import { extractBearerToken } from "./bearer-token";
+import type { HttpRequestLike } from "./http-context";
 
 /** JWT payload 结构 */
 interface JwtPayload {
@@ -91,7 +92,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    * @param payload - JWT 解码后的 payload
    * @returns 注入到 request.user 的用户对象
    */
-  async validate(req: Request, payload: JwtPayload): Promise<CurrentUser> {
+  async validate(
+    req: HttpRequestLike,
+    payload: JwtPayload,
+  ): Promise<CurrentUser> {
     if (!payload.sub) {
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "无效的令牌" });
     }
@@ -104,7 +108,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     // 检查 Token 是否在黑名单中（登出后立即失效）
     try {
-      const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req);
+      const token = extractBearerToken(req);
       if (token) {
         const tokenHash = crypto
           .createHash("sha256")

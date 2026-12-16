@@ -13,7 +13,7 @@
 import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import { PrismaService } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
-import { ACTIVE_ROLE_FILTER } from "../rbac/relation-filters";
+import { findUserRoleIds } from "../rbac/queries/role-membership-query";
 import type { CurrentUserResponseDto } from "./dto/auth-response.dto";
 
 /**
@@ -103,12 +103,9 @@ export class AuthUserService {
    * @returns 角色 ID 数组（字符串形式，避免 BigInt 精度丢失）
    */
   async getUserRoleIds(userId: bigint): Promise<string[]> {
-    const userRoles = await this.prisma.sysUserRole.findMany({
-      // 只统计启用且未删除的角色，停用角色不参与鉴权
-      where: { userId, role: ACTIVE_ROLE_FILTER },
-      select: { roleId: true },
-    });
-    return userRoles.map((ur: { roleId: bigint }) => String(ur.roleId));
+    // 只统计启用且未删除的角色，停用角色不参与鉴权
+    const roleIds = await findUserRoleIds(this.prisma, userId, "active");
+    return roleIds.map((roleId) => String(roleId));
   }
 
   /**
@@ -144,11 +141,11 @@ export class AuthUserService {
     }
 
     // 查询用户角色（仅启用且未删除的角色）
-    const userRoles = await this.prisma.sysUserRole.findMany({
-      where: { userId: BigInt(userId), role: ACTIVE_ROLE_FILTER },
-      select: { roleId: true },
-    });
-    const roleIds = userRoles.map((ur) => ur.roleId);
+    const roleIds = await findUserRoleIds(
+      this.prisma,
+      BigInt(userId),
+      "active",
+    );
 
     // 查询角色信息（roles 保留 roleKey 以兼容现有调用方，roleNames 用于界面展示）
     let roles: string[] = [];

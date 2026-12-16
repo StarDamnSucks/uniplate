@@ -15,6 +15,7 @@ import {
   PrismaService,
   RedisService,
 } from "@uniplate/server-core";
+import { findRoleMemberIds } from "./queries/role-membership-query";
 
 /** 角色可声明的缓存失效字段 */
 export type RoleCacheField = "dataScope" | "status" | "menus" | "depts";
@@ -100,13 +101,8 @@ export class RbacCacheService implements OnModuleDestroy {
         return;
       }
       try {
-        const userRoles = await this.prisma.sysUserRole.findMany({
-          where: { roleId: change.id },
-          select: { userId: true },
-        });
-        await this.clearUserPermissionCaches(
-          userRoles.map((item) => String(item.userId)),
-        );
+        const memberIds = await findRoleMemberIds(this.prisma, change.id);
+        await this.clearUserPermissionCaches(memberIds.map(String));
       } catch (error) {
         this.logger.warn(
           `清除角色 ${change.id} 关联用户缓存失败: ${(error as Error).message}`,

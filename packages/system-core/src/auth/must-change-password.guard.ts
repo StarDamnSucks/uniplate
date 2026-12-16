@@ -10,9 +10,13 @@ import {
   ForbiddenException,
   Injectable,
 } from "@nestjs/common";
-import { Request } from "express";
-import type { CurrentUser } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
+
+/** 守卫需要的最小请求结构（Express Request 结构上满足） */
+interface MustChangePasswordRequest {
+  path: string;
+  user?: { mustChangePassword?: boolean };
+}
 
 /** 强制改密期间允许访问的路径 */
 const ALLOWED_PATHS = new Set([
@@ -36,8 +40,9 @@ function normalizePath(path: string): string {
 @Injectable()
 export class MustChangePasswordGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-    const user = (request as Request & { user?: CurrentUser }).user;
+    const request =
+      context.switchToHttp().getRequest<MustChangePasswordRequest>();
+    const user = request.user;
 
     if (!user?.mustChangePassword) return true;
     if (ALLOWED_PATHS.has(normalizePath(request.path))) return true;

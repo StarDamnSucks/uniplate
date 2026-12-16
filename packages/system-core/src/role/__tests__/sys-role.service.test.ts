@@ -138,7 +138,11 @@ describe("SysRoleService", () => {
     it("非超管创建自定义角色时不能分配超出自身数据权限范围的部门", async () => {
       mockPrisma.sysRole.findFirst.mockResolvedValue(null);
       // 拥有 system:role:grant
-      mockPrisma.$queryRaw.mockResolvedValue([{ allowed: 1 }]);
+      mockPrisma.$queryRaw.mockImplementation(async (strings: unknown) =>
+        (strings as string[]).join(" ").includes("DISTINCT m.permission")
+          ? [{ permission: "system:role:grant" }]
+          : [],
+      );
       mockCacheHelper.getOrSetVersioned.mockImplementation(
         async (
           key: string,
@@ -169,10 +173,14 @@ describe("SysRoleService", () => {
     it("非超管创建自定义角色时可分配自身数据权限范围内的部门", async () => {
       mockPrisma.sysRole.findFirst.mockResolvedValue(null);
       mockPrisma.$queryRaw.mockImplementation(
-        async (_strings: unknown, ...values: unknown[]) =>
-          values.includes("system:role:grant")
-            ? [{ allowed: 1 }]
-            : [{ dept_id: BigInt(1) }],
+        async (first: any) => {
+          const text = Array.isArray(first)
+            ? first.join(" ")
+            : first.strings.join(" ");
+          return text.includes("DISTINCT m.permission")
+            ? [{ permission: "system:role:grant" }]
+            : [{ dept_id: BigInt(1) }];
+        },
       );
       mockCacheHelper.getOrSetVersioned.mockImplementation(
         async (
@@ -787,7 +795,11 @@ describe("SysRoleService", () => {
         dataScope: 5,
         isSystem: false,
       });
-      mockPrisma.$queryRaw.mockResolvedValue([{ allowed: 1 }]);
+      mockPrisma.$queryRaw.mockImplementation(async (strings: unknown) =>
+        (strings as string[]).join(" ").includes("DISTINCT m.permission")
+          ? [{ permission: "system:role:grant" }]
+          : [],
+      );
       mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(2) });
 
       await service.update(BigInt(2), { dataScope: 3 }, normalUser);
