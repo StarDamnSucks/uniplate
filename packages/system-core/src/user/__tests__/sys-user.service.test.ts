@@ -443,6 +443,35 @@ describe("SysUserService", () => {
       expect(result).toEqual({ success: true });
     });
 
+    it("权限判断查找用户时只投影必要字段", async () => {
+      mockPrisma.sysUser.findUnique.mockResolvedValue({
+        userId: BigInt(2),
+        username: "operator",
+        isAdmin: false,
+        status: 1,
+        deptId: null,
+      });
+      mockPrisma.sysUser.update.mockResolvedValue({ userId: 2 });
+      mockBcrypt.hash.mockResolvedValue("new-hashed");
+
+      await service.resetPassword(
+        BigInt(2),
+        { password: "Newpass123" },
+        adminUser,
+      );
+
+      expect(mockPrisma.sysUser.findUnique).toHaveBeenCalledWith({
+        where: { userId: BigInt(2) },
+        select: {
+          userId: true,
+          username: true,
+          isAdmin: true,
+          status: true,
+          deptId: true,
+        },
+      });
+    });
+
     it("并发删除导致 P2025 时应返回 404", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({
         userId: BigInt(2),

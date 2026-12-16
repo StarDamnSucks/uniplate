@@ -18,7 +18,7 @@ import { PrismaService } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService, type RoleCacheField } from "../rbac/rbac-cache.service";
-import { isDeptInDataScope } from "../rbac/data-scope-resolver";
+import { areDeptsInDataScope } from "../rbac/data-scope-resolver";
 import { findOrThrow } from "@uniplate/server-core";
 import { handlePrismaError } from "@uniplate/server-core";
 import { paginatedQuery } from "@uniplate/server-core";
@@ -503,16 +503,16 @@ export class SysRoleService {
     message = "不能分配超出自身数据权限范围的部门",
   ): Promise<void> {
     if (currentUser.isAdmin || deptIds.length === 0) return;
-    for (const deptId of this.normalizeDeptIds(deptIds)) {
-      const allowed = await isDeptInDataScope(
-        BigInt(deptId),
-        currentUser,
-        this.cacheHelper,
-        this.prisma,
-      );
-      if (!allowed) {
-        throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message });
-      }
+    // 批量解析：一次数据范围查询覆盖全部部门，避免循环内 N+1
+    const uniqueDeptIds = this.normalizeDeptIds(deptIds);
+    const allowed = await areDeptsInDataScope(
+      uniqueDeptIds.map((id) => BigInt(id)),
+      currentUser,
+      this.cacheHelper,
+      this.prisma,
+    );
+    if (allowed.includes(false)) {
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message });
     }
   }
 
@@ -738,7 +738,7 @@ export class SysRoleService {
           Array<{ menu_id: bigint; permission: string | null }>
         >(
           Prisma.sql`
-            SELECT menu_id
+            SELECT menu_id, permission
             FROM sys_menu
             WHERE menu_id IN (${Prisma.join(
               uniqueMenuIds.map((id) => BigInt(id)),

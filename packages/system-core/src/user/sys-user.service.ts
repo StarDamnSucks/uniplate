@@ -86,6 +86,20 @@ const USER_SELECT = {
   updateTime: true,
 } as const;
 
+/**
+ * 权限/存在性判断所需的最小用户字段
+ *
+ * 与 {@link USER_SELECT} 分开：这里只回答「是谁、能不能操作」，
+ * 不读取密码哈希、refresh token 哈希、登录 IP 等敏感列。
+ */
+const USER_ACCESS_SELECT = {
+  userId: true,
+  username: true,
+  isAdmin: true,
+  status: true,
+  deptId: true,
+} as const;
+
 @Injectable()
 export class SysUserService {
   constructor(
@@ -102,12 +116,15 @@ export class SysUserService {
 
   /**
    * 查找用户，不存在则抛出 NotFoundException
+   *
+   * 只投影权限判断需要的字段，避免把密码哈希等敏感列读进内存。
    */
   private async findUserOrThrow(id: bigint) {
     return findOrThrow(
       (args) => this.prisma.sysUser.findUnique(args),
       { userId: id },
       "用户",
+      USER_ACCESS_SELECT,
     );
   }
 
