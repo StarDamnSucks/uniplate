@@ -96,6 +96,13 @@ jobs:
         env:
           DATABASE_URL: postgresql://user:password@localhost:5432/uniplate?schema=public
 
+      # 迁移与 schema.prisma 必须保持同一目标态：手写 DDL 后漏补迁移、
+      # 或改了 schema 却没生成迁移，都会在这里变红。
+      - name: Schema 漂移检查
+        run: pnpm check:schema-drift
+        env:
+          DATABASE_URL: postgresql://user:password@localhost:5432/uniplate?schema=public
+
       - name: Lint 与类型检查
         run: pnpm lint
 
@@ -121,6 +128,66 @@ jobs:
 
       - name: 覆盖率门禁
         run: pnpm check:coverage
+
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_itest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # 复用 service 容器，避免 CI 里的 Docker-in-Docker；
+      # 集成用例会清空目标库，所以必须是独立库 uniplate_itest。
+      INTEGRATION_USE_SERVICE: "1"
+      DATABASE_URL: postgresql://user:password@localhost:5432/uniplate_itest?schema=public
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 迁移集成测试数据库
+        run: pnpm -F @uniplate/database migrate
+
+      - name: API 集成测试
+        run: pnpm -F admin-api test:integration
 
   e2e:
     name: e2e
@@ -183,3 +250,17 @@ jobs:
 
       - name: E2E 冒烟
         run: pnpm test:e2e:smoke
+
+  docker:
+    name: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # 只依赖 Docker 与 bash，不需要先安装 workspace 依赖；
+      # 直接跑脚本，避免 pnpm 在无 node_modules 时触发自动安装。
+      # 镜像能起来 + /health 可达，这条链路其余门禁都不覆盖。
+      - name: 镜像启动冒烟
+        run: bash scripts/docker-smoke.sh
