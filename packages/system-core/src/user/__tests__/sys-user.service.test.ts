@@ -191,6 +191,32 @@ describe("SysUserService", () => {
       expect(result.total).toBe(1);
     });
 
+    it("应扁平化部门并附加角色信息", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        {
+          userId: 1n,
+          username: "admin",
+          deptId: 10n,
+          dept: { deptName: "研发部" },
+        },
+      ]);
+      mockPrisma.sysUser.count.mockResolvedValue(1);
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { userId: 1n, role: { roleId: 2n, roleName: "管理员" } },
+      ]);
+
+      const [row] = (await service.list({}, adminUser)).rows;
+
+      expect(row).toMatchObject({
+        username: "admin",
+        deptId: 10n,
+        deptName: "研发部",
+        roleIds: ["2"],
+        roles: [{ roleId: "2", roleName: "管理员" }],
+      });
+      expect(row).not.toHaveProperty("dept");
+    });
+
     it("应支持按用户名筛选", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([]);
       mockPrisma.sysUser.count.mockResolvedValue(0);
