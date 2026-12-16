@@ -446,6 +446,57 @@ describe("日志管理集成测试", () => {
       expect(archivedOps).toBe(1);
     });
 
+    it("按数据范围归档时只处理范围内的日志", async () => {
+      const scopeUserId = 4_000_000n + (BigInt(ts) % 1_000_000n);
+      const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+      const inScope = `itest_lg_scope_in_${ts}`;
+      const outScope = `itest_lg_scope_out_${ts}`;
+      const base = {
+        businessType: 1,
+        requestMethod: 1,
+        requestModule: "T",
+        requestUrl: "/scope",
+        calledMethod: "T",
+        operatorType: 1,
+        operatorIp: "127.0.0.1",
+        status: 1,
+        operationTime: oldDate,
+      };
+      await prisma.sysOperationLog.create({
+        data: { ...base, username: inScope, userId: scopeUserId },
+      });
+      await prisma.sysOperationLog.create({
+        data: { ...base, username: outScope, userId: scopeUserId + 1n },
+      });
+
+      await retention.archiveBefore(
+        new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+        {
+          domains: ["operation"],
+          scope: { operation: { userId: scopeUserId } },
+        },
+      );
+
+      // 范围内的日志已归档并删除
+      expect(
+        await prisma.sysOperationLog.count({ where: { username: inScope } }),
+      ).toBe(0);
+      expect(
+        await prisma.sysOperationLogArchive.count({
+          where: { username: inScope },
+        }),
+      ).toBe(1);
+      // 范围外的日志既不能被归档，也不能被删除
+      expect(
+        await prisma.sysOperationLog.count({ where: { username: outScope } }),
+      ).toBe(1);
+      expect(
+        await prisma.sysOperationLogArchive.count({
+          where: { username: outScope },
+        }),
+      ).toBe(0);
+    });
+
     it("清理归档表时应按 archived_at 删除过期行并保留未过期行", async () => {
       const username = `itest_lg_purge_${ts}`;
       const oldArchived = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
