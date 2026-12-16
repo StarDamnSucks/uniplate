@@ -372,6 +372,11 @@ describe("审查整改集成测试（真实权限守卫）", () => {
       `itest_rev_grant_${ts}`,
       "system:role:grant",
     );
+    // 非超管只能授予自己已拥有的权限：把目标菜单挂到授权角色上，
+    // 让授权者「拥有」该菜单的权限标识。
+    await prisma.sysRoleMenu.create({
+      data: { roleId: grantRole.roleId, menuId: targetMenu.menuId },
+    });
     const granter = await createUser({
       username: `itest_rev_granter_${ts}`,
     });
@@ -408,6 +413,8 @@ describe("审查整改集成测试（真实权限守卫）", () => {
         permission: `system:rev:own_${ts}`,
         status: 1,
         metaInfo: "{}",
+        // 非超管只能维护自己创建的菜单
+        creatorId: editor.userId,
       },
     });
     await prisma.sysRoleMenu.create({
