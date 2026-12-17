@@ -98,6 +98,8 @@ pnpm dev:web   # http://localhost:8081
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
+
 ## 部署
 
 ```bash
