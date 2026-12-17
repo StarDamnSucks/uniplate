@@ -2,6 +2,7 @@
  * @file 用户角色关联服务单元测试
  */
 
+import { BadRequestException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { UserRoleService } from "../user-role.service";
 
@@ -56,6 +57,17 @@ describe("UserRoleService.assignRoles", () => {
     });
     expect(tx.sysRole.findMany).not.toHaveBeenCalled();
     expect(tx.sysUserRole.createMany).not.toHaveBeenCalled();
+  });
+
+  it("角色列表为 null 时应返回 400，而不是抛 TypeError", async () => {
+    const tx = createTx();
+    const service = new UserRoleService();
+
+    await expect(
+      service.assignRoles(tx, BigInt(1), null as unknown as string[]),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.sysUserRole.deleteMany).not.toHaveBeenCalled();
+    expect(tx.sysRole.findMany).not.toHaveBeenCalled();
   });
 });
 
