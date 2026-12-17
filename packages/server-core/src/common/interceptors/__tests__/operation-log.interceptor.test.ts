@@ -15,9 +15,11 @@ import { Reflector } from "@nestjs/core";
 import { of } from "rxjs";
 
 const mockWrite = vi.fn().mockResolvedValue(undefined);
+const mockWriteDeadLetter = vi.fn().mockResolvedValue(undefined);
 const mockGetDeptName = vi.fn().mockResolvedValue("测试部门");
 const mockWriter = {
   write: mockWrite,
+  writeDeadLetter: mockWriteDeadLetter,
   getDeptName: mockGetDeptName,
 };
 

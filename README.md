@@ -116,6 +116,20 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
 - API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
 
+### 监控与告警
+
+`METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入，写入失败会重试、重试耗尽后进入死信表；相关指标：
+
+| 指标 | 含义 | 建议告警 |
+| --- | --- | --- |
+| `operation_log_write_success_total` | 成功写入在线表的累计条数 | — |
+| `operation_log_write_retry_total` | 写入失败的累计重试次数 | `rate(...[5m]) > 0` 持续 10 分钟时排查数据库 |
+| `operation_log_dead_letter_total` | 进入死信表的累计条数 | `increase(...[10m]) > 0` 即告警，需人工补录 |
+| `operation_log_lost_total` | 彻底丢失的累计条数（队列满或死信写入失败） | `increase(...[10m]) > 0` 立即告警 |
+| `operation_log_pending` | 当前未完成的写入任务数 | 持续高于 100 或接近队列上限 |
+
+这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
+
 ## 隐私与第三方请求
 
 - API 默认不向任何第三方发送数据；登录地点查询（`IP_GEO_API_URL`）默认关闭。

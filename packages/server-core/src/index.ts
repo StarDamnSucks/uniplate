@@ -31,6 +31,7 @@ export * from "./common/utils/get-client-ip";
 export * from "./common/utils/mask-sensitive-field";
 export * from "./common/utils/sanitize-error-text";
 export * from "./common/utils/operation-log-builder";
+export * from "./common/utils/operation-log-dispatcher";
 export * from "./common/interfaces/operation-log-writer";
 export * from "./common/build-tree";
 export * from "./common/decorators/biz-log.decorator";
