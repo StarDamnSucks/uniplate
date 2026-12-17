@@ -18,8 +18,7 @@ import {
   Matches,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
-import { Type } from "class-transformer";
+import { IsBigIntId, IsOptionalNotNull, ToInt, Trim } from "@uniplate/server-core";
 import {
   DATA_SCOPE,
   DATA_SCOPE_VALUES,
@@ -53,7 +52,7 @@ export class CreateRoleDto {
     maximum: 2_147_483_647,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @Min(0, { message: "显示顺序不能为负数" })
   @Max(2_147_483_647, { message: "显示顺序超出允许范围" })
@@ -65,7 +64,7 @@ export class CreateRoleDto {
     default: DATA_SCOPE.SELF,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(DATA_SCOPE_VALUES, { message: "数据权限范围必须为 1-5" })
   dataScope?: number;
@@ -76,7 +75,7 @@ export class CreateRoleDto {
     default: STATUS.ENABLED,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;

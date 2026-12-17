@@ -12,9 +12,8 @@ import {
   IsInt,
   IsIn,
 } from "class-validator";
-import { Type } from "class-transformer";
 import { ApiProperty } from "@nestjs/swagger";
-import { IsBigIntId } from "@uniplate/server-core";
+import { IsBigIntId, ToInt } from "@uniplate/server-core";
 import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 批量更新用户状态请求 DTO */
@@ -31,7 +30,7 @@ export class BatchUpdateUserStatusDto {
     description: "状态(1启用 0停用)",
     enum: [...STATUS_VALUES],
   })
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status!: number;
