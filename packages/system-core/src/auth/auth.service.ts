@@ -21,7 +21,7 @@ import * as bcrypt from "bcryptjs";
 import { PrismaService, type CurrentUser } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
-import { UserAccessService } from "../user/user-access.service";
+import { UserAuthzService } from "../user/user-authz.service";
 import { RefreshParams } from "./auth-http.service";
 import { AuthTokenService, UserInfo } from "./auth-token.service";
 import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
@@ -82,7 +82,7 @@ export class AuthService {
     private readonly userRole: UserRoleService,
     private readonly prisma: PrismaService,
     private readonly rbacCache: RbacCacheService,
-    private readonly userAccess: UserAccessService,
+    private readonly userAuthz: UserAuthzService,
     private readonly privacyConsent: PrivacyConsentService,
     private readonly loginLog: LoginLogWriter,
   ) {}
@@ -617,7 +617,7 @@ export class AuthService {
    * @returns 是否成功与清理的计数键数量
    */
   async unlockAccount(username: string, currentUser: CurrentUser) {
-    const target = await this.userAccess.findManageableUserByUsernameOrThrow(
+    const target = await this.userAuthz.findManageableUserByUsernameOrThrow(
       username,
       currentUser,
     );
