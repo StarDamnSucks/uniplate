@@ -27,6 +27,8 @@ import { AuthHttpService } from "./auth-http.service";
 import { PrivacyConsentService } from "./privacy-consent.service";
 import { JwtStrategy } from "./jwt.strategy";
 import { SysUserModule } from "../user/sys-user.module";
+import { RbacModule } from "../rbac/rbac.module";
+import { SysLogModule } from "../log/sys-log.module";
 import {
   getJwtSecret,
   JWT_ALGORITHM,
@@ -38,6 +40,8 @@ import {
   imports: [
     PassportModule, // Passport 身份验证框架
     SysUserModule, // 注销账号时需要删除用户角色关联
+    RbacModule, // 权限缓存失效
+    SysLogModule, // AuthService 记录登录日志（LoginLogWriter）
     // 使用异步工厂，避免 esbuild 在 dotenv 加载前就读取 JWT 密钥
     JwtModule.registerAsync({
       useFactory: () => ({

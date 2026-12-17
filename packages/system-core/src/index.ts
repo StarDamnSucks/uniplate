@@ -12,6 +12,7 @@
 
 // ── 装配入口 ──
 export { SystemModule } from "./system.module";
+export { SysLogModule } from "./log/sys-log.module";
 
 // ── 全局守卫与权限装饰器 ──
 export { buildCoreGuardProviders } from "./guards";

@@ -92,6 +92,13 @@ export const DESTRUCTIVE_RULES = new Set([
  * 未命中任何规则的条目会被提示删除，防止清单膨胀成通配符。
  */
 export const WAIVERS = {
+  "20261217003000_sys_user_dept_status_time_index": {
+    rules: ["create-index-nonconcurrent"],
+    reason:
+      "sys_user 复合部分索引按大表流程在事务外 CONCURRENTLY 预建（登记于 packages/database/scripts/lib/prebuild-indexes.mjs），迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
+    appliedIn: ["dev"],
+    addedAt: "2026-12-16",
+  },
   "20261215110000_log_archive_archived_at_index": {
     rules: ["create-index-nonconcurrent"],
     reason:

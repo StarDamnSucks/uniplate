@@ -6,6 +6,7 @@ import test from "node:test";
 
 import {
   findModuleIssues,
+  hasGlobalDecorator,
   readArrayFromSource,
 } from "../check-system-modules.mjs";
 
@@ -50,4 +51,11 @@ test("悬空模块引用要报", () => {
     new Set(["B"]),
   );
   assert.deepEqual(issues.dangling, ["B"]);
+});
+
+test("@Global() 装饰器要识别，注释里的不算", () => {
+  assert.equal(hasGlobalDecorator("@Global()\n@Module({})"), true);
+  assert.equal(hasGlobalDecorator("@Global ( )\n@Module({})"), true);
+  assert.equal(hasGlobalDecorator("// @Global()\n@Module({})"), false);
+  assert.equal(hasGlobalDecorator("@Module({})"), false);
 });

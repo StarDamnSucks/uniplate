@@ -1,5 +1,5 @@
 /**
- * @file 用户访问控制服务单元测试
+ * @file 用户授权服务单元测试
  *
  * 覆盖用户域三类校验：超管保护、数据权限范围、角色层级。
  * 这些校验同时服务用户管理与认证入口（如解除登录锁定），
@@ -8,14 +8,14 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
-import { UserAccessService } from "../user-access.service";
+import { UserAuthzService } from "../user-authz.service";
 import { resolveAndApplyDataScope } from "../../rbac/data-scope-resolver";
 
 vi.mock("../../rbac/data-scope-resolver", () => ({
   resolveAndApplyDataScope: vi.fn(),
 }));
 
-describe("UserAccessService", () => {
+describe("UserAuthzService", () => {
   const mockPrisma = {
     sysUser: { findFirst: vi.fn() },
     sysUserRole: { findMany: vi.fn() },
@@ -41,11 +41,11 @@ describe("UserAccessService", () => {
     deptId: BigInt(10),
   };
 
-  let service: UserAccessService;
+  let service: UserAuthzService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new UserAccessService(
+    service = new UserAuthzService(
       mockPrisma as any,
       mockCacheHelper as any,
     );

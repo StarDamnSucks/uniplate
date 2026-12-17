@@ -15,7 +15,7 @@ import { assertReadOnlySql } from "./lib/sql-readonly.mjs";
 
 const prisma = new PrismaClient();
 
-/** 原生对象清单（89 项） */
+/** 原生对象清单（90 项） */
 export const checks = JSON.parse(
   fs.readFileSync(
     fileURLToPath(new URL("../contract/native-objects.json", import.meta.url)),

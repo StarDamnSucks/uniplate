@@ -25,6 +25,16 @@
  * @type {Record<string, PrebuildIndex[]>}
  */
 export const PREBUILD_INDEXES = {
+  "20261217003000_sys_user_dept_status_time_index": [
+    {
+      table: "sys_user",
+      index: "sys_user_dept_status_time_active_idx",
+      createSql:
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "sys_user_dept_status_time_active_idx" ' +
+        'ON "sys_user" ("dept_id", "status", "create_time" DESC, "user_id" DESC) ' +
+        'WHERE "deleted_at" IS NULL',
+    },
+  ],
   "20261213100000_sys_user_email_trgm_index": [
     {
       table: "sys_user",

@@ -128,6 +128,10 @@
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_create_time_active_idx'\n            AND indexdef LIKE '%(create_time DESC, user_id DESC)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
   },
   {
+    "name": "index sys_user_dept_status_time_active_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_user'\n            AND indexname = 'sys_user_dept_status_time_active_idx'\n            AND indexdef LIKE '%(dept_id, status, create_time DESC, user_id DESC)%'\n            AND indexdef LIKE '%deleted_at IS NULL%'"
+  },
+  {
     "name": "index sys_operation_log_status_time_idx",
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_status_time_idx'\n            AND indexdef LIKE '%(status, operation_time DESC)%'"
   },

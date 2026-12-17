@@ -5,6 +5,8 @@
  * 扫描 `packages/system-core/src/<domain>/*.module.ts` 下的领域模块，
  * 校验它们同时出现在 `system.module.ts` 的 imports 与 exports 数组中。
  * 只导入不导出会导致消费方无法注入该域 Service；预期路径缺失时直接失败。
+ * 同时禁止领域模块使用 `@Global()`：业务依赖必须写在 imports 里，
+ * 否则单独复用领域模块时 DI 失败，模块图也看不出真实依赖。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -78,6 +80,16 @@ export function readArrayFromSource(source, name) {
 }
 
 /**
+ * 判断源码是否给模块加了 `@Global()` 装饰器（忽略注释）
+ *
+ * @param {string} source - 模块源码
+ * @returns {boolean}
+ */
+export function hasGlobalDecorator(source) {
+  return /@Global\s*\(\s*\)/.test(stripComments(source));
+}
+
+/**
  * 计算领域模块注册问题
  *
  * @param {Set<string>} found - 源码里的领域模块
@@ -111,6 +123,7 @@ function run() {
   }
 
   const found = new Set();
+  const globalModules = [];
   for (const file of walk(src, {
     skip: new Set(["node_modules", "__tests__", "dist", "coverage"]),
   })) {
@@ -120,6 +133,9 @@ function run() {
       /^[ \t]*export\s+class\s+(\w+Module)\b/gm,
     )) {
       found.add(match[1]);
+    }
+    if (hasGlobalDecorator(source)) {
+      globalModules.push(path.relative(root, file));
     }
   }
 
@@ -150,6 +166,13 @@ function run() {
     localImportNames,
   );
 
+  if (globalModules.length) {
+    console.error(
+      "领域模块不得使用 @Global()（请在 imports/exports 中显式声明依赖）：",
+      globalModules,
+    );
+  }
+
   if (missingImports.length || missingExports.length || dangling.length) {
     if (missingImports.length)
       console.error("未在 imports 注册：", missingImports);
@@ -158,7 +181,8 @@ function run() {
     if (dangling.length) console.error("悬空模块引用：", dangling);
     return 1;
   }
-  console.log(`✔ 系统领域模块注册一致（${found.size} 个）`);
+  if (globalModules.length) return 1;
+  console.log(`✔ 系统领域模块注册一致（${found.size} 个，无 @Global）`);
   return 0;
 }
 
