@@ -15,8 +15,9 @@
  * ```
  */
 
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
   validateRoleIds,
   buildUserRoleCreateData,
@@ -41,6 +42,15 @@ export class UserRoleService {
     userId: bigint,
     roleIds: string[],
   ): Promise<void> {
+    // 防御未经 DTO 校验的调用方：null/undefined 不是合法角色列表，
+    // 直接 map 会抛 TypeError 变成 500；这里显式拒绝并映射为 400。
+    if (!Array.isArray(roleIds)) {
+      throw new BadRequestException({
+        code: ERROR_CODES.USER_BAD_REQUEST,
+        message: "角色ID列表格式不正确",
+      });
+    }
+
     // 去重并规范化，避免重复 ID 导致校验数量不匹配或主键冲突
     const uniqueRoleIds = [...new Set(roleIds.map((id) => String(BigInt(id))))];
 

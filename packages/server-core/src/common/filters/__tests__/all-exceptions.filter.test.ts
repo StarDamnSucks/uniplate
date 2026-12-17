@@ -14,6 +14,7 @@ import { ERROR_CODES } from "@uniplate/contracts";
 describe("AllExceptionsFilter", () => {
   let filter: AllExceptionsFilter;
   let mockResponse: any;
+  let mockRequest: any;
   let mockHost: any;
 
   afterEach(() => {
@@ -28,11 +29,37 @@ describe("AllExceptionsFilter", () => {
       status: vi.fn().mockReturnThis(),
       json: vi.fn(),
     };
+    mockRequest = { headers: {} };
     mockHost = {
       switchToHttp: () => ({
         getResponse: () => mockResponse,
+        getRequest: () => mockRequest,
       }),
     };
+  });
+
+  it("错误体应携带 RequestIdMiddleware 注入的 X-Request-Id", () => {
+    mockRequest.headers["x-request-id"] = "req-123";
+    const exception = new HttpException("Not Found", HttpStatus.NOT_FOUND);
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 10004,
+      message: "Not Found",
+      data: null,
+      requestId: "req-123",
+    });
+  });
+
+  it("X-Request-Id 为数组时取第一个值", () => {
+    mockRequest.headers["x-request-id"] = ["req-1", "req-2"];
+
+    filter.catch(new HttpException("boom", HttpStatus.BAD_REQUEST), mockHost);
+
+    expect(mockResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "req-1" }),
+    );
   });
 
   it("HttpException 应使用其原始状态码和消息", () => {
