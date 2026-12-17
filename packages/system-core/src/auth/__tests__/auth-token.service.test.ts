@@ -278,6 +278,25 @@ describe("AuthTokenService refresh token 哈希", () => {
     });
   });
 
+  describe("revokeAllSessions", () => {
+    it("应清空哈希并递增 authVersion", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.revokeAllSessions(BigInt(1))).resolves.toBe(true);
+
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1) },
+        data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+      });
+    });
+
+    it("用户不存在时应返回 false", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.revokeAllSessions(BigInt(999))).resolves.toBe(false);
+    });
+  });
+
   describe("verifyAccessToken", () => {
     it("应接受无 jti 的 access 令牌", () => {
       mockJwt.verify.mockReturnValue({ sub: "5", tokenType: "access" });
