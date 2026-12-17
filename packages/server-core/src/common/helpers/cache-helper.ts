@@ -23,11 +23,33 @@ function safeStringify(value: unknown): string {
 /**
  * 未抢到缓存锁时的最长等待时间上限（毫秒）
  *
- * 默认 lockTtl=10s 时原先等待 `2 × lockTtl = 20s`，与 30s 的 API 超时
+ * 若按 `2 × lockTtl` 等待（默认 40s 时为 80s），与 30s 的 API 超时
  * 叠加后余量极小：慢查询期间请求会长时间挂起。这里给等待设上限，
  * 超时后按既有降级路径直接查库（factory），不再无限排队。
  */
 export const MAX_LOCK_WAIT_MS = 5000;
+
+/**
+ * 分布式锁默认 TTL（秒）
+ *
+ * PostgreSQL `statement_timeout` 默认 30s（见 prisma.service.ts），
+ * 慢查询耗时可能超过锁 TTL。取 30s + 10s 余量，同时持锁期间还会续期，
+ * 即使调大 `DB_STATEMENT_TIMEOUT_MS` 也不会让锁提前过期。
+ */
+export const DEFAULT_CACHE_LOCK_TTL_SECONDS = 40;
+
+/**
+ * 计算锁续期间隔（毫秒）
+ *
+ * 取 TTL 的 1/3：两次续期失败也仍有一次机会，避免锁在 factory 执行期间过期。
+ *
+ * @param lockTtl - 锁过期时间（秒）
+ * @returns 续期间隔毫秒数（非法 TTL 回退到 1 秒）
+ */
+export function resolveLockRenewIntervalMs(lockTtl: number): number {
+  if (!Number.isFinite(lockTtl) || lockTtl <= 0) return 1000;
+  return Math.max(100, Math.floor((lockTtl * 1000) / 3));
+}
 
 /**
  * 计算缓存锁等待窗口
@@ -61,6 +83,19 @@ end
 return {version, raw}
 `;
 
+/**
+ * 原子续期锁的 Lua 脚本
+ *
+ * 仅当锁仍由本实例持有时延长 TTL，避免把已过期后被他人抢到的锁续成自己的。
+ */
+const RENEW_LOCK_LUA = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("expire", KEYS[1], ARGV[2])
+  else
+    return 0
+  end
+`;
+
 @Injectable()
 export class CacheHelper {
   private readonly logger = new Logger(CacheHelper.name);
@@ -78,14 +113,14 @@ export class CacheHelper {
    * @param key - Redis 缓存 key
    * @param factory - 缓存未命中时的回退函数（通常为数据库查询）
    * @param ttl - 缓存过期时间（秒），不传则不设过期
-   * @param lockTtl - 分布式锁过期时间（秒），默认 10 秒
+   * @param lockTtl - 分布式锁过期时间（秒），默认 40 秒，持锁期间自动续期
    * @returns 缓存值或 factory 的返回值
    */
   async getOrSet<T>(
     key: string,
     factory: () => Promise<T>,
     ttl?: number,
-    lockTtl = 10,
+    lockTtl = DEFAULT_CACHE_LOCK_TTL_SECONDS,
   ): Promise<T> {
     return this.getOrSetInternal(key, factory, ttl, lockTtl);
   }
@@ -101,14 +136,14 @@ export class CacheHelper {
    * @param versionKey - 版本号 key（失效时递增）
    * @param factory - 缓存未命中时的回退函数
    * @param ttl - 缓存过期时间（秒）
-   * @param lockTtl - 分布式锁过期时间（秒）
+   * @param lockTtl - 分布式锁过期时间（秒），持锁期间自动续期
    */
   async getOrSetVersioned<T>(
     key: string,
     versionKey: string,
     factory: () => Promise<T>,
     ttl?: number,
-    lockTtl = 10,
+    lockTtl = DEFAULT_CACHE_LOCK_TTL_SECONDS,
   ): Promise<T> {
     return this.getOrSetInternal(key, factory, ttl, lockTtl, { versionKey });
   }
@@ -178,6 +213,16 @@ export class CacheHelper {
         .eval(unlockScript, 1, lockKey, lockValue)
         .catch(() => {});
     };
+    /** 续期：factory 可能超过锁 TTL（statement_timeout 默认 30s），不续期会失去互斥 */
+    const renewLock = async () => {
+      try {
+        await this.redis
+          .getClient()
+          .eval(RENEW_LOCK_LUA, 1, lockKey, lockValue, String(lockTtl));
+      } catch (err) {
+        this.logger.warn(`分布式锁续期失败: ${key}`, (err as Error).message);
+      }
+    };
 
     // 仅将“获取锁”本身视为可降级错误；factory 抛错必须向上传播
     let locked: string | null = null;
@@ -219,13 +264,31 @@ export class CacheHelper {
       return value;
     };
 
-    if (locked === "OK") {
+    /**
+     * 持锁执行 factory
+     *
+     * 持锁期间按 TTL 的 1/3 续期，并在拿到锁后再读一次缓存：
+     * 等待锁期间其他请求可能已经回填，无需重复回源。
+     */
+    const runWithLock = async (): Promise<T> => {
+      const renewTimer = setInterval(
+        () => void renewLock(),
+        resolveLockRenewIntervalMs(lockTtl),
+      );
+      renewTimer.unref?.();
       try {
+        const filled = await readCached();
+        if (filled !== undefined) return filled;
         return await runFactory();
       } finally {
-        // 无论 factory 成功或失败都要释放锁，避免锁一直占满 lockTtl
+        clearInterval(renewTimer);
         await releaseLock();
       }
+    };
+
+    if (locked === "OK") {
+      // 无论 factory 成功或失败都要释放锁，避免锁一直占满 lockTtl
+      return await runWithLock();
     }
 
     // 未获取到锁，使用指数退避重试；等待上限见 resolveLockWaitMs
@@ -250,11 +313,7 @@ export class CacheHelper {
           .getClient()
           .set(lockKey, lockValue, "EX", lockTtl, "NX");
         if (acquired === "OK") {
-          try {
-            return await runFactory();
-          } finally {
-            await releaseLock();
-          }
+          return await runWithLock();
         }
       } catch {
         // 抢锁失败（Redis 抖动）时继续等待下一轮
