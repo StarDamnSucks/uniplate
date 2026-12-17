@@ -779,6 +779,72 @@ describe("SysUserService", () => {
         service.batchRemove({ ids: ["2"] }, adminUser),
       ).rejects.toThrow("部分用户不存在");
     });
+
+    it("非超管批量删除时事务内写入应复用数据范围谓词", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2), isAdmin: false },
+        { userId: BigInt(3), isAdmin: false },
+      ]);
+      // 数据范围解析与角色层级校验共用 sysUserRole.findMany：
+      // 操作者（42）拥有角色 2，目标用户没有角色
+      mockPrisma.sysUserRole.findMany.mockImplementation(
+        async (args: { where?: { userId?: bigint | { in: bigint[] } } }) => {
+          if (args?.where?.userId === BigInt(42)) {
+            return [{ roleId: BigInt(2) }];
+          }
+          return [];
+        },
+      );
+      // 角色 2 为「本部门数据权限」，操作者部门为 10
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 3 },
+      ]);
+      const mockTx = {
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await service.batchRemove({ ids: ["2", "3"] }, scopedUser);
+
+      // 写入谓词必须与前置读检查一致：目标 id + 数据范围（本部门 10）
+      expect(mockTx.sysUser.updateMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: { userId: BigInt(2), deptId: { in: [BigInt(10)] } },
+        }),
+      );
+      expect(mockTx.sysUser.updateMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: { userId: BigInt(3), deptId: { in: [BigInt(10)] } },
+        }),
+      );
+    });
+
+    it("写入命中行数不足时应整批回滚且不清理角色关联", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2), isAdmin: false },
+        { userId: BigInt(3), isAdmin: false },
+      ]);
+      // 第二个目标在检查后被移出数据范围/并发删除，命中 0 行
+      const mockTx = {
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUser: {
+          updateMany: vi
+            .fn()
+            .mockResolvedValueOnce({ count: 1 })
+            .mockResolvedValueOnce({ count: 0 }),
+        },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.batchRemove({ ids: ["2", "3"] }, adminUser),
+      ).rejects.toThrow("部分用户不存在");
+      expect(mockUserRoleService.removeByUserIds).not.toHaveBeenCalled();
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
+    });
   });
 
   describe("batchUpdateStatus", () => {
