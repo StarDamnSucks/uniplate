@@ -92,6 +92,8 @@ export interface ApiErrorBody {
   code: number;
   message: string;
   data: null;
+  /** 本次请求的排障 ID（与 X-Request-Id 响应头一致），便于与服务端日志关联 */
+  requestId?: string;
 }
 
 /** API 请求超时（毫秒）；刷新租约必须长于该值 */
