@@ -64,7 +64,11 @@ export function createPinoHttpOptions(nodeEnv: string): Options {
     autoLogging: {
       ignore: (req) => {
         const path = (req.url ?? "").split("?")[0];
-        return path === "/health" || path === "/metrics";
+        return (
+          path === "/health" ||
+          path.startsWith("/health/") ||
+          path === "/metrics"
+        );
       },
     },
     genReqId: (req, res) => {
