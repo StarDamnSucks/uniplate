@@ -361,6 +361,21 @@ describe("SysDeptService", () => {
       expect(mockCache.clearAllPermissionCache).not.toHaveBeenCalled();
     });
 
+    it("纯字段更新也应走同一事务并持有部门树锁", async () => {
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await service.update(BigInt(1), { deptName: "研发中心" }, adminUser);
+
+      // 不允许再存在绕过事务/锁的第二条路径
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
+      const lockIndex = mockPrisma.$queryRaw.mock.calls.findIndex((call) =>
+        (call[0] as string[]).join("").includes("pg_advisory_xact_lock"),
+      );
+      expect(lockIndex).toBeGreaterThanOrEqual(0);
+    });
+
     it("parentId 变更后仍应清理数据权限缓存", async () => {
       mockCache.invalidateFor.mockClear();
       mockCache.clearAllPermissionCache.mockClear();

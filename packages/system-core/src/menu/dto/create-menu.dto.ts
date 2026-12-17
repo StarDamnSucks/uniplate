@@ -16,8 +16,7 @@ import {
   Matches,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, IsJsonString, IsOptionalNotNull, Trim } from "@uniplate/server-core";
-import { Type } from "class-transformer";
+import { IsBigIntId, IsJsonString, IsOptionalNotNull, ToInt, Trim } from "@uniplate/server-core";
 import { MENU_TYPE, MENU_TYPE_VALUES, STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 创建菜单请求数据传输对象 */
@@ -35,7 +34,7 @@ export class CreateMenuDto {
     default: MENU_TYPE.DIRECTORY,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(MENU_TYPE_VALUES, {
     message: "菜单类型必须为 0(目录)、1(菜单) 或 2(按钮)",
@@ -49,7 +48,7 @@ export class CreateMenuDto {
     maximum: 2_147_483_647,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @Min(0, { message: "显示排序不能为负数" })
   @Max(2_147_483_647, { message: "显示排序超出允许范围" })
@@ -116,7 +115,7 @@ export class CreateMenuDto {
     default: STATUS.ENABLED,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
