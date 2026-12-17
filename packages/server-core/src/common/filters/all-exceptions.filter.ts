@@ -2,7 +2,7 @@
  * @file 全局异常过滤器
  *
  * 捕获应用中所有未处理的异常，统一转换为标准响应格式：
- * { code: number, message: string, data: null }
+ * { code: number, message: string, data: null, requestId?: string }
  *
  * 处理策略：
  * - HttpException：使用其状态码和错误消息（响应体自带注册表内的 code 时优先使用）
@@ -24,8 +24,12 @@ import {
   Injectable,
   Logger,
 } from "@nestjs/common";
-import { Response } from "express";
-import { fallbackErrorCode, isErrorCode, type ErrorCode } from "@uniplate/contracts";
+import { Request, Response } from "express";
+import {
+  fallbackErrorCode,
+  isErrorCode,
+  type ErrorCode,
+} from "@uniplate/contracts";
 import { sanitizeErrorText } from "../utils/sanitize-error-text";
 
 /** 将常见 Prisma 错误码映射为 HTTP 状态与通用消息 */
@@ -130,6 +134,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const httpResponse = ctx.getResponse<Response>(); // 重命名避免与 exception.getResponse() 遮蔽
+    const httpRequest = ctx.getRequest<Request>();
 
     // 响应已发出时（例如请求超时中间件已写入 503）不能再写第二次，
     // 否则会抛 ERR_HTTP_HEADERS_SENT 并把原错误掩盖掉。
@@ -235,11 +240,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.debug(`${status} ${message}`);
     }
 
+    // 错误体带上请求 ID：跨域前端通过响应体/响应头拿到它，
+    // 用户报错时可直接与服务端日志关联，不必再靠时间点猜。
+    const rawRequestId = httpRequest?.headers?.["x-request-id"];
+    const requestId = Array.isArray(rawRequestId)
+      ? rawRequestId[0]
+      : rawRequestId;
+
     // 返回统一格式的错误响应
     httpResponse.status(status).json({
       code: bizCode ?? fallbackErrorCode(status),
       message,
       data: null,
+      ...(requestId ? { requestId } : {}),
     });
   }
 }

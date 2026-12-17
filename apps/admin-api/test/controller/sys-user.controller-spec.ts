@@ -270,6 +270,32 @@ describe("用户管理模块 (controller)", () => {
           expectSwaggerShape("UserDetailResponseDto", res.body.data);
         });
     });
+
+    it("roleIds 显式传 null 应返回 400，而不是 500", () => {
+      return request(app.getHttpServer())
+        .patch("/sys-users/1")
+        .send({ roleIds: null })
+        .expect(400)
+        .expect(() => {
+          expect(mockSysUserService.update).not.toHaveBeenCalled();
+        });
+    });
+
+    it("roleIds 传空数组仍可清空角色", () => {
+      mockSysUserService.update.mockResolvedValue(mockUserDetail);
+
+      return request(app.getHttpServer())
+        .patch("/sys-users/1")
+        .send({ roleIds: [] })
+        .expect(200)
+        .expect(() => {
+          expect(mockSysUserService.update).toHaveBeenCalledWith(
+            BigInt(1),
+            expect.objectContaining({ roleIds: [] }),
+            expect.objectContaining({ id: "1", isAdmin: true }),
+          );
+        });
+    });
   });
 
   describe("PATCH /sys-users/:id/password", () => {

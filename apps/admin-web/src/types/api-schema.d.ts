@@ -1649,6 +1649,8 @@ export interface components {
             message: string;
             /** @description 固定为 null */
             data: unknown;
+            /** @description 本次请求的排障 ID（同时出现在 X-Request-Id 响应头） */
+            requestId?: string;
         };
     };
     responses: never;

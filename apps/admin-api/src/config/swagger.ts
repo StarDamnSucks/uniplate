@@ -122,6 +122,10 @@ function addSharedSchemas(document: OpenAPIObject): void {
         example: "请求参数错误",
       },
       data: { description: "固定为 null" },
+      requestId: {
+        type: "string",
+        description: "本次请求的排障 ID（同时出现在 X-Request-Id 响应头）",
+      },
     },
   };
 }

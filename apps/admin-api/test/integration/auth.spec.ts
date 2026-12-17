@@ -70,10 +70,22 @@ describe("认证模块集成测试", () => {
         },
       });
     }
-    // 显式主键不会推进序列，后续自动创建用户会与 userId=1 冲突
-    await prisma.$queryRawUnsafe(
-      `SELECT setval(pg_get_serial_sequence('sys_user', 'user_id'), GREATEST((SELECT COALESCE(MAX(user_id), 1) FROM sys_user), 1))`,
-    );
+    // 显式主键不会推进序列，后续自动创建用户会与 userId=1 冲突。
+    // 只允许把序列往前推，绝不回退：回退会让后续测试文件复用已删除用户的 ID，
+    // 撞上 Redis 里按 userId 缓存的权限 / 认证状态（表现为随机的 200 或 401）。
+    await prisma.$queryRawUnsafe(`
+      WITH seq AS (
+        SELECT pg_get_serial_sequence('sys_user', 'user_id')::regclass AS name
+      )
+      SELECT setval(
+        name,
+        GREATEST(
+          (SELECT COALESCE(MAX(user_id), 1) FROM sys_user),
+          COALESCE(pg_sequence_last_value(name), 1)
+        )
+      )
+      FROM seq
+    `);
   });
 
   afterAll(async () => {
