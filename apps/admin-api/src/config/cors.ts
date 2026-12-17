@@ -11,6 +11,27 @@
 export const DEFAULT_CORS_ORIGIN = "http://localhost:8081";
 
 /**
+ * CORS 预检允许的请求头。
+ *
+ * - `X-CSRF-Token`：refresh 使用 double-submit，跨域前端必须能带上 CSRF token；
+ * - `X-Request-Id`：允许客户端透传排障 ID，服务端日志与错误体会复用它。
+ */
+export const CORS_ALLOWED_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "X-CSRF-Token",
+  "X-Request-Id",
+];
+
+/**
+ * CORS 暴露给前端的响应头。
+ *
+ * 不暴露时浏览器会拦截跨域读取，前端就看不到 `X-Request-Id`，
+ * 无法把页面上的报错与服务端日志对上。
+ */
+export const CORS_EXPOSED_HEADERS = ["X-Request-Id"];
+
+/**
  * 解析逗号分隔的 CORS 来源列表
  *
  * @param raw - 原始配置值；为空时回退到默认来源

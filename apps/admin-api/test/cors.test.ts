@@ -7,11 +7,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CORS_ALLOWED_HEADERS,
+  CORS_EXPOSED_HEADERS,
   DEFAULT_CORS_ORIGIN,
   normalizeOrigin,
   normalizeOriginHost,
   resolveCorsOrigins,
 } from "@/config/cors";
+
+describe("CORS 头配置", () => {
+  it("应允许并暴露 X-Request-Id，便于跨域前端透传与读取排障 ID", () => {
+    expect(CORS_ALLOWED_HEADERS).toContain("X-Request-Id");
+    expect(CORS_EXPOSED_HEADERS).toContain("X-Request-Id");
+  });
+});
 
 describe("resolveCorsOrigins", () => {
   it("未配置时回退到默认来源而不是空数组", () => {

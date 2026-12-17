@@ -22,7 +22,11 @@ dotenv.config({ path: envPath });
 
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "@/app.module";
-import { resolveCorsOrigins } from "@/config/cors";
+import {
+  CORS_ALLOWED_HEADERS,
+  CORS_EXPOSED_HEADERS,
+  resolveCorsOrigins,
+} from "@/config/cors";
 import { validateEnv } from "@/config/env";
 import { SwaggerModule } from "@nestjs/swagger";
 import { createOpenApiDocument } from "@/config/swagger";
@@ -104,9 +108,9 @@ async function bootstrap() {
     origin: allowAllOrigins ? true : corsOrigins,
     credentials: !allowAllOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
+    allowedHeaders: CORS_ALLOWED_HEADERS,
     // 前端要读取请求 ID 才能把报错与后端日志对上
-    exposedHeaders: ["X-Request-Id"],
+    exposedHeaders: CORS_EXPOSED_HEADERS,
     // 预检结果缓存 10 分钟，减少 OPTIONS 往返
     maxAge: 600,
   });
