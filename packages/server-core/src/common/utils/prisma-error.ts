@@ -5,12 +5,16 @@ import { ERROR_CODES } from "@uniplate/contracts";
  * 提供统一的 Prisma 错误处理函数，消除各服务中重复的错误处理逻辑。
  * 主要处理：
  * - P2000：字段值超长 → BadRequestException
+ * - P2011：非空约束失败 → BadRequestException
+ * - P2023：无效 ID/数据不一致 → BadRequestException
  * - P2004：数据库约束失败 → BadRequestException（旧版/前向兼容）
  * - SQLSTATE 23514：CHECK 约束或触发器真实报错 → BadRequestException
  * - SQLSTATE 55P03：lock_timeout 等锁超时 → ConflictException
  *   （Prisma 6 + PostgreSQL 16 常抛 PrismaClientUnknownRequestError，无 code 字段）
  * - P2002：唯一约束冲突 → ConflictException
  * - P2003：外键约束失败 → BadRequestException
+ * - P2014：关系约束失败（关联数据仍被引用） → ConflictException
+ * - P2022：数据库列不存在（结构漂移） → InternalServerErrorException
  * - P2034：事务写冲突/死锁 → ConflictException
  * - P2028：事务超时/已关闭等 API 错误 → ConflictException
  * - P2025：记录不存在 → NotFoundException
@@ -19,6 +23,7 @@ import { ERROR_CODES } from "@uniplate/contracts";
 import {
   BadRequestException,
   ConflictException,
+  InternalServerErrorException,
   NotFoundException,
 } from "@nestjs/common";
 
@@ -26,12 +31,20 @@ import {
 const PRISMA_ERROR_CODES = {
   /** 字段值超出数据库列长度 */
   VALUE_TOO_LONG: "P2000",
+  /** 非空约束失败 */
+  NULL_CONSTRAINT: "P2011",
   /** 数据库约束失败 */
   CONSTRAINT_FAILED: "P2004",
   /** 唯一约束冲突 */
   UNIQUE_CONSTRAINT: "P2002",
   /** 外键约束失败 */
   FOREIGN_KEY_CONSTRAINT: "P2003",
+  /** 关系约束失败（关联数据仍被引用） */
+  REQUIRED_RELATION: "P2014",
+  /** 数据库列不存在（代码与库结构不一致） */
+  COLUMN_NOT_FOUND: "P2022",
+  /** 列数据类型不一致/无效 ID */
+  INCONSISTENT_COLUMN_DATA: "P2023",
   /** 事务写冲突或死锁 */
   WRITE_CONFLICT: "P2034",
   /** 事务 API 错误（超时、事务已关闭等） */
@@ -113,7 +126,8 @@ export function getUniqueConflictTargets(e: unknown): string[] {
 /**
  * 综合处理常见 Prisma 错误
  *
- * 按优先级依次检查：P2000 → P2004 / SQLSTATE 23514 → P2002 → P2003 → P2034 → P2028 → P2025 → 其他（原样抛出）
+ * 按优先级依次检查：P2000 → P2011 → P2023 → P2004 / SQLSTATE 23514 → 锁超时 →
+ * P2002 → P2003 → P2014 → P2022 → P2034 → P2028 → P2025 → 其他（原样抛出）
  *
  * @param e - 捕获的异常
  * @param options - 自定义错误消息配置
@@ -121,8 +135,9 @@ export function getUniqueConflictTargets(e: unknown): string[] {
  * @param options.uniqueMessageFor - P2002 按冲突目标细分文案；返回 `undefined` 时回退 `uniqueMessage`
  * @param options.notFoundMessage - P2025 的文案
  * @param options.foreignKeyMessage - P2003 的文案
- * @throws BadRequestException 字段超长、CHECK 约束/触发器拒绝、外键失败时抛出
- * @throws ConflictException 唯一约束冲突、写冲突/死锁或事务 API 错误时抛出
+ * @throws BadRequestException 字段超长、非空约束、数据格式不一致、CHECK 约束/触发器拒绝、外键失败时抛出
+ * @throws ConflictException 唯一约束冲突、关系约束冲突、写冲突/死锁或事务 API 错误时抛出
+ * @throws InternalServerErrorException 数据库列不存在（结构漂移）时抛出
  * @throws NotFoundException 记录不存在时抛出
  */
 export function handlePrismaError(
@@ -139,6 +154,13 @@ export function handlePrismaError(
 
   if (isPrismaError(e, PRISMA_ERROR_CODES.VALUE_TOO_LONG)) {
     throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "字段长度超出限制" });
+  }
+  if (isPrismaError(e, PRISMA_ERROR_CODES.NULL_CONSTRAINT)) {
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "必填字段不能为空" });
+  }
+  if (isPrismaError(e, PRISMA_ERROR_CODES.INCONSISTENT_COLUMN_DATA)) {
+    // 典型场景：int8 越界/非法 ID、列中存了无法转换的数据，属于客户端可纠正的输入问题
+    throw new BadRequestException({ code: ERROR_CODES.BAD_REQUEST, message: "参数格式无效" });
   }
   if (
     isPrismaError(e, PRISMA_ERROR_CODES.CONSTRAINT_FAILED) ||
@@ -161,6 +183,20 @@ export function handlePrismaError(
     throw new BadRequestException({
         code: ERROR_CODES.BAD_REQUEST,
         message: foreignKeyMessage ?? "关联数据不存在",
+      });
+  }
+  if (isPrismaError(e, PRISMA_ERROR_CODES.REQUIRED_RELATION)) {
+    throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message: "关联数据仍被引用，无法完成操作",
+      });
+  }
+  if (isPrismaError(e, PRISMA_ERROR_CODES.COLUMN_NOT_FOUND)) {
+    // 列不存在是数据库结构漂移（迁移未执行/版本不一致），属于服务端故障，
+    // 不能伪装成 400；生产环境由全局过滤器统一脱敏。
+    throw new InternalServerErrorException({
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message: "服务器内部错误",
       });
   }
   if (isPrismaError(e, PRISMA_ERROR_CODES.WRITE_CONFLICT)) {
