@@ -201,6 +201,33 @@ describe("AllExceptionsFilter", () => {
     }
   });
 
+  it("Prisma P2011/P2023 应映射为 400", () => {
+    for (const code of ["P2011", "P2023"]) {
+      mockResponse.status.mockClear();
+      mockResponse.json.mockClear();
+      const exception = Object.assign(new Error("invalid data"), { code });
+
+      filter.catch(exception, mockHost);
+
+      expect(mockResponse.status).toHaveBeenCalledWith(400);
+    }
+  });
+
+  it("Prisma P2014 应映射为 409", () => {
+    const exception = Object.assign(new Error("required relation"), {
+      code: "P2014",
+    });
+
+    filter.catch(exception, mockHost);
+
+    expect(mockResponse.status).toHaveBeenCalledWith(409);
+    expect(mockResponse.json).toHaveBeenCalledWith({
+      code: 10006,
+      message: "关联数据仍被引用，无法完成操作",
+      data: null,
+    });
+  });
+
   it("SQLSTATE 23514 应映射为 400", () => {
     const exception = Object.assign(
       new Error('ConnectorError ... code: "23514"'),

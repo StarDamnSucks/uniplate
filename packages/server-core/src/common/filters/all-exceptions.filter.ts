@@ -61,12 +61,21 @@ function mapPrismaError(
   switch (code) {
     case "P2000":
       return { status: HttpStatus.BAD_REQUEST, message: "字段值超出允许范围" };
+    case "P2011":
+      return { status: HttpStatus.BAD_REQUEST, message: "必填字段不能为空" };
+    case "P2023":
+      return { status: HttpStatus.BAD_REQUEST, message: "参数格式无效" };
     case "P2004":
       return { status: HttpStatus.BAD_REQUEST, message: "数据库约束不满足" };
     case "P2002":
       return { status: HttpStatus.CONFLICT, message: "数据已存在" };
     case "P2003":
       return { status: HttpStatus.BAD_REQUEST, message: "关联数据不存在" };
+    case "P2014":
+      return {
+        status: HttpStatus.CONFLICT,
+        message: "关联数据仍被引用，无法完成操作",
+      };
     case "P2034":
       return { status: HttpStatus.CONFLICT, message: "并发冲突，请重试" };
     case "P2028":
