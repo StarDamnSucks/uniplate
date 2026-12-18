@@ -36,9 +36,6 @@ model SysDept {
   updateTime DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
   deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
 
-  @@index([parentId]) // 子部门查询
-  @@index([orderNum]) // 排序
-  @@index([status]) // 状态筛选
   // L8: 同父部门下名称唯一（部分索引，通过 raw SQL migration 实现）
   // UNIQUE (parent_id, dept_name) WHERE deleted_at IS NULL
   @@map("sys_dept")
@@ -75,7 +72,7 @@ model SysLoginInfoArchive {
   /// 搬入归档表的时间（业务时间之外的迁移时间线）
   archivedAt      DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
 
-  @@index([loginTime])
+  // 业务时间列不建索引：归档数据只按 username 导出读取，清理按 archived_at
   @@index([archivedAt])
   @@map("sys_login_info_archive")
 }
@@ -100,9 +97,6 @@ model SysMenu {
   updateTime DateTime      @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
   deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
 
-  @@index([parentId]) // 子菜单查询
-  @@index([orderNum]) // 排序
-  @@index([status, menuType]) // 菜单树查询条件
   @@map("sys_menu")
 }
 
@@ -160,7 +154,7 @@ model SysOperationLogArchive {
   /// 搬入归档表的时间（业务时间之外的迁移时间线）
   archivedAt       DateTime @default(now()) @map("archived_at") @db.Timestamptz(3)
 
-  @@index([operationTime])
+  // 业务时间列不建索引：归档数据只按 user_id 导出读取，清理按 archived_at
   @@index([archivedAt])
   @@map("sys_operation_log_archive")
 }
@@ -202,8 +196,6 @@ model SysRole {
   roleDepts     SysRoleDept[]
   userRoles     SysUserRole[]
 
-  @@index([status]) // 状态筛选
-  @@index([roleSort]) // 排序
   // 角色名模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261108120000 迁移
   @@index([roleName(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_role_role_name_trgm_idx")
   // 角色标识模糊搜索走生成列 role_key_search，见 20261112090000 迁移
@@ -274,10 +266,8 @@ model SysUser {
   remark             String?       @db.VarChar(512)
   deletedAt          DateTime?     @map("deleted_at") @db.Timestamptz(3) // 软删除时间（NULL=未删除）
 
-  @@index([deptId]) // 数据权限过滤
-  @@index([username, status]) // 登录查询
   @@index([usernameSearch(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_username_trgm_idx")
-  @@index([status]) // 状态筛选
+  @@index([status]) // 用户列表状态筛选（唯一以 status 开头的索引）
   // 昵称模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261108120000 迁移
   @@index([nickname(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_user_nickname_trgm_idx")
   // 邮箱模糊搜索（ILIKE '%kw%'）走 pg_trgm GIN 索引，见 20261213100000 迁移
@@ -289,6 +279,7 @@ model SysUser {
 
 /// 隐私政策同意记录：用户在某次登录时对某个政策版本作出同意。
 /// 同一用户同一版本只记录一次（唯一约束），政策版本变更后再次登录会追加新记录。
+/// 只写不读（createMany），除唯一约束外不建二级索引。
 model SysPrivacyConsent {
   consentId     BigInt   @id @default(autoincrement()) @map("consent_id")
   userId        BigInt   @map("user_id")
@@ -299,7 +290,5 @@ model SysPrivacyConsent {
   user          SysUser  @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@unique([userId, policyVersion], map: "sys_privacy_consent_user_id_policy_version_key")
-  @@index([policyVersion])
-  @@index([consentedAt]) // 保留期清理
   @@map("sys_privacy_consent")
 }

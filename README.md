@@ -130,6 +130,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
 - API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
+- postgres 默认开启 WAL 归档（`archive_mode=on`、`wal_level=replica`、`archive_timeout=60`），归档目录由 `POSTGRES_WAL_ARCHIVE_DIR` 指定（默认 `./backups/wal-archive`，内容等同数据库本身，权限 700）。这是时间点恢复（PITR）的前提；目录需要定期同步到异地存储。验证：`docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "SHOW archive_mode;" -c "SELECT * FROM pg_stat_archiver;"'`。
+- PITR 工具：`pnpm db:basebackup` 生成基线备份（保留 14 天），`DRY_RUN=1 pnpm db:wal:prune` 预览旧 WAL 清理（确认已异地保存后加 `CONFIRM_WAL_PRUNE=yes`），`pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08'` 在临时实例里恢复到指定时间点供核对（不触碰生产数据卷）。逻辑备份/恢复仍是 `pnpm db:backup` / `pnpm db:restore`。
 - 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 已将其指向持久命名卷 `operation_log_spool`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
 
 ### 监控与告警
