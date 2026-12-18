@@ -103,10 +103,10 @@ describe("LogRetentionService 归档", () => {
   });
 
   it("操作日志归档失败时仍执行登录日志并抛出首个错误", async () => {
-    prisma.queue.push(
-      new Error("operation archive failed"),
-      { deleted: 1, inserted: 1 },
-    );
+    prisma.queue.push(new Error("operation archive failed"), {
+      deleted: 1,
+      inserted: 1,
+    });
 
     await expect(service.cleanup(30)).rejects.toThrow(
       "operation archive failed",
@@ -146,18 +146,50 @@ describe("LogRetentionService 归档", () => {
       conflicted: false,
     });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("达到最大批次"),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("达到最大批次"));
   });
 
   it("非法批大小应由环境校验拒绝", async () => {
     vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "0");
 
-    await expect(service.cleanup(30)).rejects.toThrow(
-      /LOG_ARCHIVE_BATCH_SIZE/,
-    );
+    await expect(service.cleanup(30)).rejects.toThrow(/LOG_ARCHIVE_BATCH_SIZE/);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("进度回调抛出异常时不应中断归档并继续上报后续批次", async () => {
+    vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "2");
+    prisma.queue.push(
+      { deleted: 2, inserted: 2 },
+      { deleted: 1, inserted: 1 },
+      { deleted: 1, inserted: 1 },
+    );
+    const events: Array<{
+      domain: string;
+      deleted: number;
+      inserted: number;
+      batch: number;
+    }> = [];
+
+    const result = await service.archiveBefore(new Date(), {
+      onProgress: (progress) => {
+        events.push(progress);
+        if (events.length === 1) {
+          throw new Error("progress callback failed");
+        }
+      },
+    });
+
+    expect(result).toEqual({
+      operationLogs: 3,
+      loginLogs: 1,
+      truncated: false,
+      conflicted: false,
+    });
+    expect(events).toEqual([
+      { domain: "operation", deleted: 2, inserted: 2, batch: 1 },
+      { domain: "operation", deleted: 3, inserted: 3, batch: 2 },
+      { domain: "login", deleted: 1, inserted: 1, batch: 1 },
+    ]);
   });
 
   it("保留天数非法时应拒绝执行", async () => {
@@ -303,7 +335,10 @@ describe("LogRetentionService 归档", () => {
       const warn = vi
         .spyOn(Logger.prototype, "warn")
         .mockImplementation(() => {});
-      prisma.queue.push({ deleted: 1, inserted: 1 }, { deleted: 0, inserted: 0 });
+      prisma.queue.push(
+        { deleted: 1, inserted: 1 },
+        { deleted: 0, inserted: 0 },
+      );
 
       const result = await service.cleanup(30);
 
@@ -488,9 +523,9 @@ describe("LogRetentionService 归档", () => {
         conflicted: 1,
       } as any);
 
-      await expect(
-        service.archiveSingleLog("login", BigInt(2)),
-      ).resolves.toBe("conflict");
+      await expect(service.archiveSingleLog("login", BigInt(2))).resolves.toBe(
+        "conflict",
+      );
     });
 
     it("在线行已不存在时应返回 missing（幂等成功）", async () => {
@@ -640,9 +675,7 @@ describe("LogRetentionService 归档表清理", () => {
       loginLogs: 0,
       truncated: true,
     });
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("达到最大批次"),
-    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("达到最大批次"));
   });
 
   it("锁被占用时定时清理应跳过，手动清理应报冲突", async () => {
@@ -706,9 +739,13 @@ describe("LogRetentionService 定时任务", () => {
   /** 构造带调度器 mock 的实例 */
   function createScheduled() {
     const addCronJob = vi.fn();
-    const service = new LogRetentionService({} as any, {} as any, {
-      addCronJob,
-    } as any);
+    const service = new LogRetentionService(
+      {} as any,
+      {} as any,
+      {
+        addCronJob,
+      } as any,
+    );
     return { service, addCronJob };
   }
 
@@ -744,11 +781,15 @@ describe("LogRetentionService 定时任务", () => {
   it("关闭时应停止并移除定时任务", () => {
     const stop = vi.fn();
     const deleteCronJob = vi.fn();
-    const service = new LogRetentionService({} as any, {} as any, {
-      addCronJob: vi.fn(),
-      getCronJob: vi.fn().mockReturnValue({ stop }),
-      deleteCronJob,
-    } as any);
+    const service = new LogRetentionService(
+      {} as any,
+      {} as any,
+      {
+        addCronJob: vi.fn(),
+        getCronJob: vi.fn().mockReturnValue({ stop }),
+        deleteCronJob,
+      } as any,
+    );
 
     service.onModuleDestroy();
 
