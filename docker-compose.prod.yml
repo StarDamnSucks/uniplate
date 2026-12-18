@@ -52,8 +52,8 @@ services:
       - maintenance_work_mem=128MB
       - -c
       - autovacuum_work_mem=64MB
-      # 容量公式：副本数 × DB_CONNECTION_LIMIT + 迁移/监控/人工 + 3 保留 ≤ 100。
-      # 4 副本 × 20 + 5 + 5 + 3 = 93；超过 4 副本必须同时调大并复核内存。
+      # 容量公式与副本预算见 runbook 2.1 节：4 副本 × 20 + 运维 10 + 3 = 93，
+      # 已接近上限；超过 4 副本必须同时调大并复核内存。
       - -c
       - max_connections=100
       # SSD：随机读成本接近顺序读，并发 IO 队列可以更深

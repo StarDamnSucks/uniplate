@@ -139,20 +139,14 @@ DATABASE_URL="postgresql://..." pnpm audit:indexes -- --table sys_operation_log 
 | `work_mem` | 4MB | 20 个池连接 × 3 个排序/哈希节点 × 4MB ≈ 240MB 上限 |
 | `maintenance_work_mem` | 128MB | 手工 `VACUUM` / `CREATE INDEX` |
 | `autovacuum_work_mem` | 64MB | 3 个 autovacuum worker 最多 192MB |
-| `max_connections` | 100 | 见下方容量公式 |
+| `max_connections` | 100 | 显式固定，连接预算见 2.1 节 |
 | `random_page_cost` | 1.1 | SSD：随机读成本接近顺序读 |
 | `effective_io_concurrency` | 200 | SSD 并发 IO（PG16 默认 1） |
 | `maintenance_io_concurrency` | 100 | 维护操作的并发 IO |
 
 最坏情况内存预算：512MB（shared_buffers）+ 16MB（wal_buffers）+ 200MB（100 个连接 × 约 2MB）+ 240MB（work_mem）+ 192MB（autovacuum）+ 约 100MB（其他共享内存/开销）≈ 1.26GB，剩余约 0.7GB 给 OS page cache，仍在 2g cgroup 内。
 
-**连接容量公式**：
-
-```text
-副本数 × DB_CONNECTION_LIMIT + 迁移/seed 临时连接 + 监控/人工 + superuser_reserved_connections(3) ≤ max_connections
-```
-
-当前 1 副本 × 20 = 20；4 副本为 80，加迁移/监控/保留仍在 100 内。扩到 5 副本就会撞上限：先调大 `max_connections`，再按「每个连接约 2MB」复核容器内存。
+`max_connections` 显式固定为 100：连接预算、副本扩容与 PgBouncer 评估见 2.1 / 2.2 节。每个连接约占 2MB 私有内存，调大连接数前先看上面的内存预算；2GB 实例不要盲目调高（2.1 节已说明 4 副本只剩 7 个连接）。
 
 验证参数已生效：
 
