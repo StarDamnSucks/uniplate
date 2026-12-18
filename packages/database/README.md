@@ -22,8 +22,26 @@ Uniplate Admin 的数据库契约包：Prisma schema、SQL 迁移、seed，以�
   正式环境只允许 `prisma migrate deploy`。
 - 改 schema 时同时检查是否需要新迁移；重型 DDL（大表改类型、非并发索引、非
   `NOT VALID` 约束等）会被 `pnpm check:migrations` 拦截。
-- 原生对象的真源是 `contract/native-objects.json`（88 项，含每项用于校验的 SQL）。
+- 原生对象的真源是 `contract/native-objects.json`（86 项，含每项用于校验的 SQL）。
   新增/删除原生对象时同步更新该文件，否则 `check:db-catalog` 会失败。
+
+## 大表索引删除
+
+`prisma migrate deploy` 会把每条迁移包进事务，迁移里的 `DROP INDEX` 在大表上会取
+`ACCESS EXCLUSIVE` 锁，并可能排在长事务后面。对 `sys_user`、日志表、归档表等大表的索引，
+先在维护窗口手工并发删除，再部署迁移（迁移内写 `DROP INDEX IF EXISTS`，随后为 no-op）：
+
+```bash
+# 逐条执行；CONCURRENTLY 不能出现在事务块里
+PGOPTIONS='-c lock_timeout=5s' \
+  psql "$MIGRATOR_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY IF EXISTS "idx_name";'
+```
+
+- 使用索引属主（`uniplate_migrator`）或超级用户，`uniplate_app` 无权删除索引。
+- 一次只删一个；不要把 `SET` 和 `DROP INDEX` 放进同一个 `psql -c`（多语句会被当成一个隐式事务）。
+- 避开 03:00 的日志归档/清理任务；`CONCURRENTLY` 仍需等待持有旧快照的事务结束。
+- 失败后先查是否残留 `indisvalid = false` 的索引，再并发重试或改用普通 `DROP INDEX`。
+- 确认索引已删除后再执行 `pnpm -F @uniplate/database migrate`。
 
 ## 常用命令
 
