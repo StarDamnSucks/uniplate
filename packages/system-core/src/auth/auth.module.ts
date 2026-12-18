@@ -17,6 +17,7 @@
 import { Module } from "@nestjs/common";
 import { JwtModule } from "@nestjs/jwt";
 import { PassportModule } from "@nestjs/passport";
+import { ServerCoreModule } from "@uniplate/server-core";
 import { AuthService } from "./auth.service";
 import { AuthTokenService } from "./auth-token.service";
 import { AuthTokenBlacklistService } from "./auth-token-blacklist.service";
@@ -38,6 +39,7 @@ import {
 
 @Module({
   imports: [
+    ServerCoreModule, // Prisma / Redis（PrismaService、AuthTokenBlacklistService 等依赖）
     PassportModule, // Passport 身份验证框架
     SysUserModule, // AuthUserService 注销账号时需要删除用户角色关联
     RbacModule, // 权限缓存失效

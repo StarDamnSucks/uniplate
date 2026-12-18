@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  findInfrastructureAggregationIssues,
+  findMissingInfraImports,
   findModuleIssues,
   hasGlobalDecorator,
   readArrayFromSource,
@@ -58,4 +60,34 @@ test("@Global() 装饰器要识别，注释里的不算", () => {
   assert.equal(hasGlobalDecorator("@Global ( )\n@Module({})"), true);
   assert.equal(hasGlobalDecorator("// @Global()\n@Module({})"), false);
   assert.equal(hasGlobalDecorator("@Module({})"), false);
+});
+
+test("领域模块必须显式导入 ServerCoreModule", () => {
+  const missing = findMissingInfraImports([
+    { name: "GoodModule", imports: new Set(["ServerCoreModule"]) },
+    { name: "BadModule", imports: new Set(["RbacModule"]) },
+    { name: "NoImportsModule", imports: null },
+  ]);
+  assert.deepEqual(missing, ["BadModule", "NoImportsModule"]);
+});
+
+test("ServerCoreModule 必须导入并导出 PrismaModule / RedisModule", () => {
+  assert.deepEqual(
+    findInfrastructureAggregationIssues(
+      new Set(["PrismaModule", "RedisModule"]),
+      new Set(["PrismaModule", "RedisModule"]),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    findInfrastructureAggregationIssues(new Set(["PrismaModule"]), null),
+    ["PrismaModule", "RedisModule"],
+  );
+  assert.deepEqual(
+    findInfrastructureAggregationIssues(
+      new Set(["PrismaModule", "RedisModule"]),
+      new Set(["PrismaModule"]),
+    ),
+    ["RedisModule"],
+  );
 });

@@ -2,11 +2,11 @@
  * @file 系统管理聚合模块
  *
  * 按领域拆分为独立模块后在此聚合，对外仍以 SystemModule 作为统一入口。
- * 每个领域模块只导出自己域内的 Service，便于按需导入与独立测试。
+ * 每个领域模块只导出自己域内的 Service，并显式导入 ServerCoreModule；
+ * 本模块只做业务聚合，不直接声明基础设施依赖，也不导出 ServerCoreModule。
  */
 
 import { Module } from "@nestjs/common";
-import { ServerCoreModule } from "@uniplate/server-core";
 import { AuthModule } from "./auth/auth.module";
 import { RbacModule } from "./rbac/rbac.module";
 import { SysUserModule } from "./user/sys-user.module";
@@ -17,7 +17,6 @@ import { SysLogModule } from "./log/sys-log.module";
 
 @Module({
   imports: [
-    ServerCoreModule,
     RbacModule,
     AuthModule,
     SysUserModule,

@@ -27,11 +27,12 @@ import { ThrottlerModule } from "@nestjs/throttler";
 import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import { CanActivate, INestApplication } from "@nestjs/common";
 import cookieParser from "cookie-parser";
-import { CORE_GLOBAL_PROVIDERS } from "@uniplate/server-core";
-import { PrismaModule } from "@uniplate/server-core";
-import { PrismaService } from "@uniplate/server-core";
-import { RedisModule } from "@uniplate/server-core";
-import { RedisService } from "@uniplate/server-core";
+import {
+  CORE_GLOBAL_PROVIDERS,
+  PrismaService,
+  RedisService,
+  ServerCoreModule,
+} from "@uniplate/server-core";
 import {
   JwtAuthGuard,
   PermissionsGuard,
@@ -53,8 +54,8 @@ export interface CreateIntegrationAppOptions {
   realPermissions?: boolean;
 }
 
-/** 默认导入的基础设施模块 */
-const INFRA_MODULES = [PrismaModule, RedisModule];
+/** 默认导入的基础设施聚合模块（Prisma/Redis 不再全局注册） */
+const INFRA_MODULES = [ServerCoreModule];
 
 /** 集成测试统一放行权限校验，认证仍由 JwtAuthGuard/MockJwtGuard 负责 */
 export class AllowAllPermissionsGuard implements CanActivate {
@@ -109,6 +110,8 @@ export async function createIntegrationApp(
     // DevSkipThrottlerGuard 需要 ThrottlerModule 提供 storage。存储与生产一致走
     // Redis（内存存储会让多实例/并发用例与真实行为脱节）；测试环境本身跳过限流。
     ThrottlerModule.forRootAsync({
+      // forRootAsync 是独立动态模块，必须自己导入 ServerCoreModule 才能注入 RedisService
+      imports: [ServerCoreModule],
       inject: [RedisService],
       useFactory: (redis: RedisService) => ({
         throttlers: [{ ttl: 60_000, limit: 100 }],

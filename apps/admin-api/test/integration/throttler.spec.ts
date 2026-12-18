@@ -21,7 +21,7 @@ import {
 } from "@nestjs/throttler";
 import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import request from "supertest";
-import { RedisModule, RedisService } from "@uniplate/server-core";
+import { RedisService, ServerCoreModule } from "@uniplate/server-core";
 
 /** 测试用限流接口：每个窗口仅允许 2 次 */
 @Controller("throttle-test")
@@ -40,8 +40,9 @@ describe("限流 Redis 存储集成", () => {
   beforeAll(async () => {
     const moduleFixture = await Test.createTestingModule({
       imports: [
-        RedisModule,
+        ServerCoreModule,
         ThrottlerModule.forRootAsync({
+          imports: [ServerCoreModule],
           inject: [RedisService],
           useFactory: (redisService: RedisService) => ({
             throttlers: [{ ttl: 60_000, limit: 100 }],
