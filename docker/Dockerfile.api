@@ -68,6 +68,10 @@ COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
 COPY --from=builder /app/packages/database/scripts ./packages/database/scripts
 COPY --from=builder /app/packages/contracts ./packages/contracts
 
+# 操作日志持久化 spool 目录：预创建并归属运行用户，命名卷初始化时继承该属主
+RUN mkdir -p /var/lib/uniplate/operation-log-spool \
+    && chown -R app:app /var/lib/uniplate
+
 USER app
 
 EXPOSE 8080

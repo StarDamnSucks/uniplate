@@ -225,6 +225,9 @@ services:
       # 过期日志搬入归档表的单批条数与每类日志最大批次数
       LOG_ARCHIVE_BATCH_SIZE: ${LOG_ARCHIVE_BATCH_SIZE:-5000}
       LOG_ARCHIVE_MAX_BATCHES: ${LOG_ARCHIVE_MAX_BATCHES:-100}
+      # 操作日志投递前先落盘的本地 spool；写库/死信确认后删除，重启时重放
+      # 未确认记录。必须位于持久卷上，不能放 tmpfs（主机重启也会丢）。
+      OPERATION_LOG_SPOOL_DIR: /var/lib/uniplate/operation-log-spool
     # 仅绑定宿主机回环，外部统一经 nginx 访问，避免绕过反向代理
     ports:
       - "127.0.0.1:8080:8080"
@@ -235,6 +238,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      # 操作日志持久化 spool：跨容器重启/重建保留未确认记录（每实例独立卷）
+      - operation_log_spool:/var/lib/uniplate/operation-log-spool
     cap_drop:
       - ALL
     security_opt:
@@ -311,3 +317,4 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  operation_log_spool:

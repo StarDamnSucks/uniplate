@@ -85,7 +85,7 @@ export class LoginLogWriter implements OnApplicationShutdown {
    * @param event - 认证域上报的登录事件
    */
   record(event: LoginLogEvent): void {
-    this.dispatcher.enqueue({
+    void this.dispatcher.enqueue({
       event: { ...event },
       loginTime: new Date(),
     });

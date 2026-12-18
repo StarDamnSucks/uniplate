@@ -59,6 +59,11 @@ export const logEnvSchema = z.object({
   ),
   /** 归档锁不可用时是否跳过归档（true/false；默认降级执行） */
   LOG_ARCHIVE_REQUIRE_LOCK: optionalBooleanString,
+  /** 操作日志本地持久化 spool 目录；off/false/disabled 关闭，空值按 NODE_ENV 决定默认 */
+  OPERATION_LOG_SPOOL_DIR: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().optional(),
+  ),
 });
 
 /** 日志保留与归档配置 */
