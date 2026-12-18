@@ -1,0 +1,7 @@
+# /etc/cron.d/uniplate-db-backup
+# 与 systemd timer 二选一，不要同时启用，否则每天会跑两次（锁只会阻止重叠，
+# 不会阻止先后执行）。
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+30 3 * * * root /opt/uniplate/scripts/db-backup-cron.sh >> /var/log/uniplate-db-backup.log 2>&1
