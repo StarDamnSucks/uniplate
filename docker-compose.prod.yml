@@ -2,6 +2,14 @@ services:
   postgres:
     image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
     restart: unless-stopped
+    # WAL 归档是时间点恢复（PITR）的前提，archive_mode 只能在启动时开启。
+    # archive_command 的实现要求（改错会静默断链）：
+    #   1. 已存在的段绝不覆盖（`test ! -f`）；
+    #   2. 只有真正落盘才返回 0（cp 后 sync 该文件），否则 PostgreSQL
+    #      会认为归档成功并回收 WAL，恢复链在这里断掉；
+    #   3. umask 077：WAL 含全部业务变更，归档文件不能对其它用户可读。
+    # archive_timeout 让低流量时半满的段也会按时归档，限定 RPO。
+    entrypoint: ["/usr/local/bin/postgres-entrypoint.sh"]
     # 可观测性基线：
     # - pg_stat_statements 需预加载才能在库中创建（迁移会尝试 CREATE EXTENSION，
     #   迁移账号非超级用户时由 DBA 手动创建，见 docs/database/operations-runbook.md）
@@ -9,6 +17,14 @@ services:
     #   参数值（可能含 PII、口令哈希）落盘，只保留带 $1 占位符的 SQL 模板
     command:
       - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=60
+      - -c
+      - "archive_command=umask 077 && test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f && sync /var/lib/postgresql/wal-archive/%f"
       - -c
       - shared_preload_libraries=pg_stat_statements
       - -c
@@ -25,6 +41,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-uniplate}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # WAL 归档目录放在宿主上，便于异地同步与 PITR 时挂载到临时实例。
+      # 入口脚本负责把它交给容器内 postgres 用户；目录内容等同数据库本身，必须 700。
+      - ${POSTGRES_WAL_ARCHIVE_DIR:-./backups/wal-archive}:/var/lib/postgresql/wal-archive
+      - ./docker/postgres-entrypoint.sh:/usr/local/bin/postgres-entrypoint.sh:ro
     # 数据库只挂在内部网络，不暴露到 frontend
     networks:
       - backend

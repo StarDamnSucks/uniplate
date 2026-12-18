@@ -1,0 +1,216 @@
+# 运维 Runbook
+
+> 最后核对：2026-12-18。覆盖本地开发与单机 Docker 部署；云上托管数据库/Redis 时只替换连接串部分。
+
+## 1. 拓扑
+
+### 本地（docker-compose.yml）
+
+| 服务 | 端口 | 默认凭据 |
+| --- | --- | --- |
+| PostgreSQL 16 | 5432 | `user` / `password` / 库 `uniplate` |
+| pgAdmin 4 | 5050 | `admin@uniplate.com` / `admin123` |
+| Redis 7 | 6379 | 无密码 |
+
+应用进程：`pnpm dev:api`（:8080，Node --watch + ts-node）、`pnpm dev:web`（:8081，Vite，`/api` 代理到 :8080 并去前缀）。
+
+### 生产（docker-compose.prod.yml）
+
+服务：`postgres`、`redis`、`migrate`、`seed`（profile）、`api`、`web`、`nginx` 网关。
+
+- 容器 `read_only`、`cap_drop: ALL`、`no-new-privileges`；`backend` 网络 `internal: true`（API 不出网）。
+- Web 仅暴露 80；前置网关必须终结 TLS 并传 `X-Forwarded-Proto: https`。
+- `TRUST_PROXY` 生产不能为 `true`（必须显式列出可信代理）。
+
+## 2. 环境变量
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`。独立部署（docker/k8s/pm2）必须显式设置 |
+| `PORT` | 否 | 默认 8080 |
+| `DATABASE_URL` / `APP_DATABASE_URL` | 是 | API 运行账号连接串（含 `DB_CONNECTION_LIMIT`、`DB_POOL_TIMEOUT`、`DB_STATEMENT_TIMEOUT_MS` 相关参数） |
+| `MIGRATOR_DATABASE_URL` | 生产 migrate/seed | 迁移账号 |
+| `REDIS_URL` / `REDIS_PASSWORD` | 是 | 缓存与限流存储 |
+| `JWT_SECRET` | 是 | 缺失/占位/生产过短直接启动失败 |
+| `CORS_ORIGIN` | 否 | 默认 `http://localhost:8081`，逗号分隔多源；`*` 与 credentials 互斥 |
+| `COOKIE_SECURE` | 否 | `true`/`false` 覆盖 Cookie Secure；留空按协议/NODE_ENV 判断 |
+| `REQUEST_TIMEOUT_MS` | 否 | 默认 30000，0 关闭 |
+| `THROTTLE_ENABLED` | 否 | `false` 只在非生产生效 |
+| `METRICS_ENABLED` / `METRICS_TOKEN` | 否/生产必填 | `/metrics` 开关与 Bearer 保护（常量时间比较） |
+| `ADMIN_IP_ALLOWLIST` | 否 | 逗号分隔 IP/CIDR；需配合正确的 `TRUST_PROXY` |
+| `IP_GEO_API_URL` | 否 | 登录日志归属地查询，`{ip}` 占位；默认不外发 |
+| `SWAGGER_ENABLED` | 否 | 生产默认关闭 |
+| `LOG_RETENTION_DAYS` | 否 | 在线日志保留天数，默认 180，`0` 关闭整套保留任务 |
+| `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
+| `LOG_ARCHIVE_BATCH_SIZE` / `LOG_ARCHIVE_MAX_BATCHES` | 否 | 归档批量，默认 5000 / 100 |
+| `API_STOP_GRACE_PERIOD` | 否 | 优雅关闭窗口，默认 45s |
+| `POSTGRES_WAL_ARCHIVE_DIR` | 否 | WAL 归档宿主目录（bind mount），默认 `./backups/wal-archive`；内容等同数据库，见第 5.2 节 |
+
+完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
+
+## 3. 健康检查与可观测性
+
+| 端点 | 用途 |
+| --- | --- |
+| `GET /health` | 汇总：database + redis |
+| `GET /health/live` | 存活探针 |
+| `GET /health/ready` | 就绪探针 |
+| `GET /metrics` | Prometheus 指标（生产需 `Authorization: Bearer $METRICS_TOKEN`） |
+
+日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。
+
+### 索引使用审计
+
+```bash
+DATABASE_URL="postgresql://..." pnpm audit:indexes
+DATABASE_URL="postgresql://..." pnpm audit:indexes -- --table sys_operation_log --trgm
+```
+
+- 数据来自 `pg_stat_user_indexes`（自统计重置或实例启动以来的累计值），连只读账号即可（见 `scripts/setup-db-roles.sql`）。
+- `pg_stat_statements` 未启用时报告会明确标注，按 issue #186 启用后再在真实流量下复核。
+- 0 命中先对照代码查询路径，再结合足够长的观察窗口判断，不要单凭一次输出删索引。日志表 trgm 索引的复核结论见 issue #196。
+
+## 4. 日志保留策略
+
+- 每天 03:00 由 `LogRetentionService` 执行（Redis 锁，多副本只跑一个）。
+- 在线日志超过 `LOG_RETENTION_DAYS` → 搬入归档表 → 归档超过 `LOG_ARCHIVE_RETENTION_DAYS` 后清理。
+- 管理端「批量清理」接口复用同一路径；注意它目前同步执行（issue #146）。
+- 保留期最小值 7 天（接口参数校验）。
+
+## 5. 备份与恢复
+
+### 5.1 逻辑备份（pg_dump）
+
+```bash
+pnpm db:backup                                  # backups/<db>-<timestamp>.dump，默认保留 30 天
+CONFIRM_RESTORE=yes RESTORE_CONFIRM_DB=<db> pnpm db:restore <dump>
+```
+
+- 备份前自动做磁盘空间预检；备份目录 700。
+- 恢复会停写、校验 dump、恢复后重放权限与序列；务必先停 API。
+- 详细流程见 [migration-runbook.md](./migration-runbook.md) 第 7 节。
+
+### 5.2 PITR：WAL 归档、基线备份与时间点恢复
+
+生产 `docker-compose.prod.yml` 的 postgres 已开启 WAL 归档，这是把 RPO 从「上次手动 dump」缩短到分钟级的前提：
+
+- `wal_level=replica`、`archive_mode=on`、`archive_timeout=60`（低流量时半满的段也会按时归档）。
+- `archive_command` 写入 `/var/lib/postgresql/wal-archive`（宿主 `POSTGRES_WAL_ARCHIVE_DIR`，默认 `./backups/wal-archive`）；它拒绝覆盖同名段，并且 `cp` 后 `sync` 成功才返回 0。返回 0 但没落盘会让 PostgreSQL 回收 WAL，恢复链直接断开。
+- `docker/postgres-entrypoint.sh` 启动前把归档目录收紧为 700 并交给容器内 postgres；目录不可写时容器直接启动失败，避免归档静默停止。
+
+确认归档正常：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d postgres \
+    -c "SHOW archive_mode;" -c "SELECT * FROM pg_stat_archiver;"'
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec postgres \
+  sh -c 'ls /var/lib/postgresql/wal-archive | tail'
+```
+
+需要告警的信号：`archive_mode` 不是 `on`；`failed_count` 增长或 `last_failed_time > last_archived_time`；归档目录磁盘占用持续增长；`pg_wal` 膨胀（归档失败时 WAL 无法回收）。
+
+每日基线备份（建议 host cron，例如 02:00）：
+
+```bash
+pnpm db:basebackup    # backups/pitr/base/<stamp>，保留 PITR_BASE_RETENTION_DAYS（默认 14）天
+```
+
+WAL 清理（必须先确认 WAL 已同步到异地，否则删除后无法再恢复）：
+
+```bash
+DRY_RUN=1 pnpm db:wal:prune              # 预览：列出早于「最早保留基线」的段
+CONFIRM_WAL_PRUNE=yes pnpm db:wal:prune  # 真正删除
+```
+
+异地同步（示例，按实际存储工具调整；归档内容等同数据库本身，传输与存储都必须加密并限制访问）：
+
+```bash
+rclone sync backups/wal-archive remote:uniplate/wal-archive
+rclone sync backups/pitr/base remote:uniplate/base
+```
+
+异地保留期不得短于本地基线保留期，否则本地清理后异地也无法恢复更早的时间点。
+
+恢复到指定时间点（不触碰生产数据卷，临时实例只绑定 127.0.0.1）：
+
+```bash
+# 按时间
+pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08' \
+  --check-sql 'SELECT count(*) FROM sys_user'
+
+# 按 restore point 名 / LSN / 事务号，也可显式指定基线
+pnpm db:pitr:restore -- --name before-bad-migration \
+  --base backups/pitr/base/20261218-203000 --port 55432
+```
+
+- 目标必须晚于所选基线的恢复点；早于基线时只能恢复到基线的一致点，日志里的 `recovery stopping before commit ...` 是正常输出，不代表失败，用 `--check-sql` 核对数据。
+- 脚本会自动 promote，打印实际停点、连接方式与清理命令；默认保留临时实例供人工核对，确认后再 `docker rm -f` / `docker volume rm`。
+- 恢复配置写在临时卷的 `postgresql.auto.conf`，并用 `recovery.signal` 触发；生产卷完全不参与。
+
+确认数据后如何切回生产：
+
+1. **集群仍可用**（误删/误迁移）：从临时实例 `pg_dump` 目标库，按 5.1 的逻辑恢复流程回灌；不要把临时实例直接当生产用。
+2. **集群不可用**（磁盘损坏/无法启动）：用 compose override 把 `postgres_data` 指向恢复出的临时卷后再启动 postgres，验证通过前旧卷保持不动：
+   ```yaml
+   # /etc/uniplate/pitr-override.yml
+   volumes:
+     postgres_data:
+       name: uniplate-pitr-<stamp>-data
+   ```
+   ```bash
+   docker compose -f docker-compose.prod.yml -f /etc/uniplate/pitr-override.yml \
+     --env-file .env.prod up -d postgres
+   ```
+   验收完成前，每次启动都要带这个 override；确认无误后再把数据迁回标准卷并移除 override。
+
+## 6. 启动 / 停止 / 重启
+
+```bash
+# 本地
+docker compose up -d
+pnpm dev:api
+pnpm dev:web
+
+# 生产
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
+docker compose -f docker-compose.prod.yml --env-file .env.prod restart api
+```
+
+API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 Prisma/Redis 连接，并等待操作日志投递队列 drain（上限 20s，与 45s 关闭窗口对齐）。
+
+## 7. 常见故障排查
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `EADDRINUSE :8080/:8081` | 已有开发服务 | `lsof -nP -iTCP:8080 -sTCP:LISTEN` 后停掉旧进程 |
+| Vite 报 `Found another Vite dev process ... Pass --bypass-lock` | Vite 8 command lock | 停掉同项目已有 dev server，或加 `--bypass-lock` |
+| `pnpm lint` 报 `No tsconfigRootDir was set` | `.dsh-worktrees` 未被 ESLint 忽略（issue #158） | `eslint . --ignore-pattern '.dsh-worktrees/**'`，或按 issue 修配置 |
+| 启动失败提示 `JWT_SECRET` | 缺失/占位/生产过短 | 配置强随机密钥 |
+| 登录很慢 / 大量 401 | 数据库慢、refresh 并发 | 看 `/metrics` 与 API 日志 requestId；确认前端单飞刷新未被打破 |
+| Redis 不可用 | 容器未起/连接串错 | 菜单/权限缓存会降级 DB，但限流存储与 JWT 黑名单受影响，尽快恢复 |
+| 操作日志丢失 | 进程崩溃时内存队列未落盘（issue #150） | 查死信表 `sys_operation_log_dead_letter` 与 `OPERATION_LOG_STATS` 指标 |
+| `pg_stat_archiver.failed_count` 增长 / `pg_wal` 膨胀 | WAL 归档失败（目录不可写、磁盘满、宿主目录权限） | 看 postgres 日志里的 `archive_command` 报错；确认归档目录可写且空间充足；恢复后 WAL 会自动补归档 |
+| postgres 启动即退出，提示 WAL 归档目录不可写 | 宿主目录权限不对（容器内 postgres 为 uid 999） | 修正目录属主/权限；脚本会先 chown 再实测可写 |
+| PITR 恢复到的时间点不对 | 目标早于基线、WAL 缺失或被提前清理 | 看恢复日志的实际停点；确认目标晚于基线，且 `db:wal:prune` 没有删掉所需段 |
+| 归档接口超时 | 归档在请求链路内执行（issue #146） | 降低 `LOG_ARCHIVE_MAX_BATCHES` 或等待完成后重试 |
+| 迁移卡住 | 长事务/锁 | 查 `pg_stat_activity`；树操作有 `lock_timeout` |
+| E2E 启动失败 | 8080/8081 被占 | 先停开发服务；或 `E2E_API_PORT`/`E2E_WEB_PORT` |
+
+## 8. 安全基线
+
+- 生产必须 HTTPS 终结；Cookie `Secure` 依赖 `X-Forwarded-Proto`。
+- `ADMIN_IP_ALLOWLIST` 只在 `TRUST_PROXY` 正确时有效。
+- 数据库最小权限：migrator / app / audit 三账号（`scripts/setup-db-roles.sql`）。
+- 敏感字段默认打码，查看触发审计日志。
+- `/swagger` 与 `/metrics` 生产默认关闭/需 token。
+- Refresh token 在 httpOnly Cookie；access token 只在内存。
+
+## 9. 发布检查清单
+
+1. `pnpm install --frozen-lockfile`
+2. `pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build`
+3. `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage`
+4. 需要 DB 的门禁：`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E。
+5. 生产前：备份 → `migrate` → 检查 `/health` → 观察日志与指标。
