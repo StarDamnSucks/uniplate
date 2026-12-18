@@ -20,7 +20,12 @@
  * - 直接继承 PrismaClient，新增模型自动获得类型，无需逐一手写 declare
  */
 
-import { Injectable, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  OnModuleDestroy,
+} from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { softDeleteExtension } from "./extensions/soft-delete.extension";
 import { auditFieldsExtension } from "./extensions/audit-fields.extension";
@@ -70,6 +75,116 @@ export function buildDatabaseUrl(
   return dbUrl.toString();
 }
 
+/** 慢查询日志默认阈值（毫秒） */
+export const DEFAULT_SLOW_QUERY_MS = 200;
+
+/** 慢查询 SQL 在日志中的最大长度，避免超长 IN 列表把日志撑爆 */
+export const SLOW_QUERY_MAX_LENGTH = 1000;
+
+/** Prisma query 事件里本模块需要的最小子集（刻意不含 params） */
+export interface SlowQueryEvent {
+  /** SQL 模板（参数以 $1/$2 占位，不含实际值） */
+  query: string;
+  /** 引擎侧耗时（毫秒） */
+  duration: number;
+  /** 数据源名称，通常为 db */
+  target: string;
+}
+
+/**
+ * 解析慢查询阈值。
+ *
+ * 未设置时默认 {@link DEFAULT_SLOW_QUERY_MS}；非法值回退默认值；
+ * 0 表示关闭慢查询日志（同时不再注册 query 事件监听）。
+ *
+ * @param env - 环境变量来源（便于测试）
+ * @returns 阈值毫秒数
+ */
+export function resolveSlowQueryThreshold(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.DB_SLOW_QUERY_MS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_SLOW_QUERY_MS;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return DEFAULT_SLOW_QUERY_MS;
+  return value;
+}
+
+/**
+ * 创建慢查询事件处理器。
+ *
+ * 只输出 SQL 模板与耗时，绝不输出 `params`：参数值可能包含口令哈希、
+ * Token、个人信息等敏感数据（`$queryRaw` 的 SQL 里也可能有字面量，
+ * 因此业务侧不要在原生 SQL 中拼接秘密）。
+ *
+ * @param thresholdMs - 触发阈值（毫秒）
+ * @param onSlowQuery - 命中阈值的回调（收到格式化后的消息与事件）
+ * @returns Prisma query 事件监听函数
+ */
+export function createSlowQueryHandler(
+  thresholdMs: number,
+  onSlowQuery: (message: string, event: SlowQueryEvent) => void,
+): (event: SlowQueryEvent) => void {
+  return (event) => {
+    if (event.duration < thresholdMs) return;
+    const query =
+      event.query.length > SLOW_QUERY_MAX_LENGTH
+        ? `${event.query.slice(0, SLOW_QUERY_MAX_LENGTH)}…`
+        : event.query;
+    onSlowQuery(
+      `慢查询 ${event.duration}ms（阈值 ${thresholdMs}ms，${event.target}）: ${query}`,
+      event,
+    );
+  };
+}
+
+/** 连接池指标快照 */
+export interface PrismaPoolMetrics {
+  /** 已打开的连接数 */
+  open: number;
+  /** 使用中的连接数 */
+  used: number;
+  /** 空闲（可立即分配）的连接数 */
+  available: number;
+  /** 等待获取连接的查询数 */
+  waiting: number;
+}
+
+/** `$metrics.json()` 的最小结构（只关心 gauges） */
+export interface PrismaMetricsSnapshot {
+  gauges?: Array<{ key: string; value: number }>;
+}
+
+/**
+ * 从 `$metrics.json()` 提取连接池指标。
+ *
+ * 缺少任一字段时返回 null（预览特性未生效或引擎版本变化），
+ * 调用方应保留上一次采样值，而不是把缺失误写成 0。
+ *
+ * @param snapshot - Prisma 指标快照
+ * @returns 连接池快照，字段不全时为 null
+ */
+export function extractPoolMetrics(
+  snapshot: PrismaMetricsSnapshot,
+): PrismaPoolMetrics | null {
+  const gauges = new Map(
+    (snapshot.gauges ?? []).map((gauge) => [gauge.key, gauge.value]),
+  );
+  const open = gauges.get("prisma_pool_connections_open");
+  const used = gauges.get("prisma_pool_connections_busy");
+  const available = gauges.get("prisma_pool_connections_idle");
+  const waiting = gauges.get("prisma_client_queries_wait");
+  if (
+    open === undefined ||
+    used === undefined ||
+    available === undefined ||
+    waiting === undefined
+  ) {
+    return null;
+  }
+  return { open, used, available, waiting };
+}
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
@@ -78,18 +193,39 @@ export class PrismaService
   /** 扩展后的 Prisma 客户端（软删除 + 审计字段） */
   private readonly extendedClient: PrismaClient;
 
+  private readonly logger = new Logger(PrismaService.name);
+
   constructor() {
     // 任何环境都必须显式配置 DATABASE_URL，禁止回退到硬编码连接串
     if (!process.env.DATABASE_URL) {
       throw new Error("FATAL: DATABASE_URL 必须在环境中设置！");
     }
 
+    // 慢查询阈值在构造时固定：0 表示不注册 query 事件，避免无谓的事件序列化
+    const slowQueryMs = resolveSlowQueryThreshold();
+
     // 1. 创建基类客户端（配置连接池参数提升并发能力）
     super({
       datasources: {
         db: { url: buildDatabaseUrl(process.env.DATABASE_URL) },
       },
+      ...(slowQueryMs > 0
+        ? { log: [{ emit: "event" as const, level: "query" as const }] }
+        : {}),
     });
+
+    // 慢查询日志：$on 走基类客户端，日志经 pino 输出
+    if (slowQueryMs > 0) {
+      const handler = createSlowQueryHandler(slowQueryMs, (message) =>
+        this.logger.warn(message),
+      );
+      (
+        this.$on as (
+          event: "query",
+          listener: (event: SlowQueryEvent) => void,
+        ) => void
+      )("query", handler);
+    }
 
     // 2. 链式应用扩展：软删除 → 审计字段
     // Prisma 6 的 $extends 类型推断有限，as any as PrismaClient 确保运行时 Proxy 代理到正确的扩展客户端
@@ -116,6 +252,31 @@ export class PrismaService
       },
       getPrototypeOf: () => PrismaService.prototype,
     });
+  }
+
+  /**
+   * 读取一次连接池指标（供 /metrics 抓取时按需调用）。
+   *
+   * `$metrics` 需要 `metrics` 预览特性；不可用或读取失败时返回 null，
+   * 绝不让指标端点因为数据库异常而失败。
+   *
+   * @returns 连接池快照或 null
+   */
+  async getPoolMetrics(): Promise<PrismaPoolMetrics | null> {
+    const metrics = (
+      this as unknown as {
+        $metrics?: { json(): Promise<PrismaMetricsSnapshot> };
+      }
+    ).$metrics;
+    if (typeof metrics?.json !== "function") return null;
+    try {
+      return extractPoolMetrics(await metrics.json());
+    } catch (error) {
+      this.logger.warn(
+        `读取连接池指标失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
   }
 
   /** 应用启动时连接数据库 */

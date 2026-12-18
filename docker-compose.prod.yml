@@ -10,6 +10,11 @@ services:
     #   3. umask 077：WAL 含全部业务变更，归档文件不能对其它用户可读。
     # archive_timeout 让低流量时半满的段也会按时归档，限定 RPO。
     entrypoint: ["/usr/local/bin/postgres-entrypoint.sh"]
+    # 可观测性基线：
+    # - pg_stat_statements 需预加载才能在库中创建（迁移会尝试 CREATE EXTENSION，
+    #   迁移账号非超级用户时由 DBA 手动创建，见 docs/database/operations-runbook.md）
+    # - 慢查询写容器日志（json-file 有轮转）；log_parameter_max_length=0 避免
+    #   参数值（可能含 PII、口令哈希）落盘，只保留带 $1 占位符的 SQL 模板
     command:
       - postgres
       - -c
@@ -20,6 +25,16 @@ services:
       - archive_timeout=60
       - -c
       - "archive_command=umask 077 && test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f && sync /var/lib/postgresql/wal-archive/%f"
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - log_min_duration_statement=${POSTGRES_LOG_MIN_DURATION_MS:-200}
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - "log_line_prefix=%m [%p] %q%u@%d "
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uniplate}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env.prod 中设置 POSTGRES_PASSWORD}
@@ -231,6 +246,8 @@ services:
       # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS，
       # 并与上面的 stop_grace_period 对齐，避免关闭时被强杀
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+      # Prisma 慢查询日志阈值（毫秒，0 关闭）；SQL 模板落 pino，不含参数值
+      DB_SLOW_QUERY_MS: ${DB_SLOW_QUERY_MS:-200}
       # HTTP 请求处理超时（毫秒，0 表示关闭）
       REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
       # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
