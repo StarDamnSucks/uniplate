@@ -736,6 +736,34 @@ describe("SysUserService", () => {
         ids: ["2", "3"],
         fields: ["permissions", "status"],
       });
+      // 批量事务必须显式设置超时，避免满批量时落入 Prisma 默认 5s 的 P2028
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith(
+        expect.any(Function),
+        { timeout: 30_000, maxWait: 10_000 },
+      );
+    });
+
+    it("满批量 100 个用户应在带超时的事务内完成", async () => {
+      const ids = Array.from({ length: 100 }, (_, index) =>
+        String(index + 2),
+      );
+      mockPrisma.sysUser.findMany.mockResolvedValue(
+        ids.map((id) => ({ userId: BigInt(id), isAdmin: false })),
+      );
+      const mockTx = {
+        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      const result = await service.batchRemove({ ids }, adminUser);
+
+      expect(result).toEqual({ count: 100 });
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalledTimes(100);
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith(
+        expect.any(Function),
+        { timeout: 30_000, maxWait: 10_000 },
+      );
     });
 
     it("包含当前登录用户时应拒绝", async () => {
