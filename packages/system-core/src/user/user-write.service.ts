@@ -460,24 +460,36 @@ export class UserWriteService {
       currentUser,
     );
 
-    const result = await this.prisma.sysUser.updateMany({
-      // 与上面的授权检查共用同一谓词：并发删除或移出数据范围时不会越权更新
-      where,
-      data: {
-        status: dto.status,
-        ...(dto.status === 0
-          ? { refreshTokenHash: null, authVersion: { increment: 1 } }
-          : {}),
+    // 写入与命中校验放在同一事务内：并发删除或数据范围变化时，
+    // 若部分行已更新而命中数不足，抛出异常即可整体回滚，
+    // 不会出现「客户端收到失败、数据库却已部分生效」的状态。
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const updated = await tx.sysUser.updateMany({
+          // 与上面的授权检查共用同一谓词：并发删除或移出数据范围时不会越权更新
+          where,
+          data: {
+            status: dto.status,
+            ...(dto.status === 0
+              ? { refreshTokenHash: null, authVersion: { increment: 1 } }
+              : {}),
+          },
+        });
+        // 命中行数不足说明目标已变化，不能按「成功」返回，
+        // 否则前端会显示已更新但实际未生效。
+        if (updated.count !== uniqueIds.length) {
+          throw new NotFoundException({
+            code: ERROR_CODES.USER_NOT_FOUND,
+            message: "部分用户不存在或无权操作",
+          });
+        }
+        return updated;
       },
-    });
-    // 检查与写入之间存在并发窗口：命中行数不足说明目标已变化，
-    // 不能按「成功」返回，否则前端会显示已更新但实际未生效。
-    if (result.count !== uniqueIds.length) {
-      throw new NotFoundException({
-        code: ERROR_CODES.USER_NOT_FOUND,
-        message: "部分用户不存在或无权操作",
-      });
-    }
+      // 显式设置事务参数：批量更新可能被并发事务的行锁阻塞，
+      // 默认 timeout 5s 在锁等待场景下偏紧；与 statement_timeout（30s）/
+      // pool_timeout（10s）对齐，避免落入 Prisma 默认值抛出 P2028。
+      { timeout: 30_000, maxWait: 10_000 },
+    );
 
     await this.rbacCache.invalidateFor({
       entity: "user",
