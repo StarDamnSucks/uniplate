@@ -33,9 +33,11 @@ import { LogRetentionScheduler } from "./log-retention.scheduler";
 import type {
   DomainArchiveResult,
   DomainPurgeResult,
+  LogArchiveBatchProgress,
   LogArchivePurgeResult,
   LogArchiveScope,
   LogCleanupResult,
+  LogCleanupProgress,
   LogDomain,
 } from "./log-retention.types";
 
@@ -48,6 +50,7 @@ export type {
   LogArchivePurgeResult,
   LogArchiveScope,
   LogCleanupResult,
+  LogCleanupProgress,
   LogDomain,
 } from "./log-retention.types";
 
@@ -111,9 +114,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
     if (days <= 0) return;
 
-    await this.runWithRetry("定时归档过期日志失败", () =>
-      this.cleanup(days),
-    );
+    await this.runWithRetry("定时归档过期日志失败", () => this.cleanup(days));
 
     // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
     const archiveDays =
@@ -182,6 +183,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    * @param options.domains - 只处理指定域；默认两类都处理（定时任务）
    * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
    * @param options.scope - 数据范围；缺省表示不限制（定时任务/管理员）
+   * @param options.onProgress - 每批归档完成后的进度回调（供后台任务轮询）
    */
   async archiveBefore(
     cutoff: Date,
@@ -189,6 +191,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
       throwOnBusy?: boolean;
       domains?: LogDomain[];
       scope?: LogArchiveScope;
+      onProgress?: (progress: LogCleanupProgress) => void;
     },
   ): Promise<LogCleanupResult> {
     const domains = new Set<LogDomain>(
@@ -237,6 +240,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
             batchSize,
             maxBatches,
             options?.scope?.operation,
+            this.wrapProgress("operation", options?.onProgress),
           );
         } catch (error) {
           firstError = error;
@@ -254,6 +258,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
             batchSize,
             maxBatches,
             options?.scope?.loginUsernames,
+            this.wrapProgress("login", options?.onProgress),
           );
         } catch (error) {
           firstError ??= error;
@@ -288,6 +293,21 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** 把仓储的单批进度补上日志域后转发给调用方；回调异常不影响归档 */
+  private wrapProgress(
+    domain: LogDomain,
+    onProgress?: (progress: LogCleanupProgress) => void,
+  ): ((progress: LogArchiveBatchProgress) => void) | undefined {
+    if (!onProgress) return undefined;
+    return (progress) => {
+      try {
+        onProgress({ domain, ...progress });
+      } catch {
+        // 进度回调仅用于可观测性，失败不应中断归档
+      }
+    };
+  }
+
   /**
    * 清理超过保留期的归档日志
    *
@@ -301,9 +321,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
       throw new Error("retentionDays 必须为大于 0 的数字");
     }
 
-    const cutoff = new Date(
-      Date.now() - retentionDays * 24 * 60 * 60 * 1000,
-    );
+    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
     return this.purgeArchiveBefore(cutoff);
   }
 
@@ -414,4 +432,3 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     );
   }
 }
-

@@ -295,6 +295,14 @@ const CASES: MatrixCase[] = [
     wrongPermission: "monitor:logininfor:list",
   },
   {
+    name: "日志清理任务查询（操作日志清理权限）",
+    method: "get",
+    path: `/sys-logs/cleanup-tasks/${MISSING_ID}`,
+    permission: "monitor:operlog:remove",
+    wrongPermission: "monitor:operlog:list",
+    anyOfAlternatives: ["monitor:logininfor:remove"],
+  },
+  {
     name: "敏感信息查看审计",
     method: "post",
     path: "/sys-logs/sensitive-access",

@@ -12,12 +12,10 @@
  */
 import { Module } from "@nestjs/common";
 import { ScheduleModule } from "@nestjs/schedule";
-import {
-  OPERATION_LOG_WRITER,
-  ServerCoreModule,
-} from "@uniplate/server-core";
+import { OPERATION_LOG_WRITER, ServerCoreModule } from "@uniplate/server-core";
 
 import { LogRetentionService } from "./log-retention.service";
+import { LogCleanupTaskService } from "./log-cleanup-task.service";
 import { LoginLogWriter } from "./login-log-writer.service";
 import { PrismaOperationLogWriter } from "./operation-log-writer.service";
 import { SysLogService } from "./sys-log.service";
@@ -27,6 +25,7 @@ import { SysLogService } from "./sys-log.service";
   providers: [
     SysLogService,
     LogRetentionService,
+    LogCleanupTaskService,
     LoginLogWriter,
     PrismaOperationLogWriter,
     {

@@ -64,6 +64,10 @@ export type OperationLogListResponse = Schemas["OperationLogListResponseDto"];
 export type OperationLogResponse = Schemas["OperationLogResponseDto"];
 export type LoginLogListResponse = Schemas["LoginLogListResponseDto"];
 export type LoginLogResponse = Schemas["LoginLogResponseDto"];
+export type LogCleanupTaskAccepted = Schemas["LogCleanupTaskAcceptedDto"];
+export type LogCleanupTaskResponse = Schemas["LogCleanupTaskResponseDto"];
+export type LogCleanupTaskStatus = LogCleanupTaskResponse["status"];
+export type LogCleanupTaskDomain = LogCleanupTaskResponse["domain"];
 export type SensitiveAccessDto = Schemas["SensitiveAccessDto"];
 export type ListOperationLogQuery = NonNullable<
   operations["SysLogController_getOperationLogs"]["parameters"]["query"]

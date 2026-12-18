@@ -37,6 +37,7 @@ export { SysMenuService } from "./menu/sys-menu.service";
 export { SysDeptService } from "./dept/sys-dept.service";
 export { SysLogService } from "./log/sys-log.service";
 export { LogRetentionService } from "./log/log-retention.service";
+export { LogCleanupTaskService } from "./log/log-cleanup-task.service";
 export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
 
 // ── 响应辅助 ──
@@ -107,3 +108,7 @@ export {
 } from "./log/dto/log-response.dto";
 export { CleanLogQueryDto } from "./log/dto/clean-log-query.dto";
 export { SensitiveAccessDto } from "./log/dto/sensitive-access.dto";
+export {
+  LogCleanupTaskAcceptedDto,
+  LogCleanupTaskResponseDto,
+} from "./log/dto/log-cleanup-task.dto";

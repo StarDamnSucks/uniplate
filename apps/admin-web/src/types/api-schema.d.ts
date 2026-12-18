@@ -556,6 +556,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sys-logs/cleanup-tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询日志批量清理任务状态 */
+        get: operations["SysLogController_getCleanupTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sys-logs/logins/{id}": {
         parameters: {
             query?: never;
@@ -1580,6 +1597,13 @@ export interface components {
             /** @description 错误堆栈（已脱敏，无错误时为空串） */
             errorStack: string;
         };
+        LogCleanupTaskAcceptedDto: {
+            /**
+             * @description 后台清理任务 ID，可用于查询执行进度
+             * @example 3f1c2b1e-6a0e-4f5e-9d0c-2a7b8c9d0e1f
+             */
+            taskId: string;
+        };
         LoginLogResponseDto: {
             /**
              * @description 日志 ID
@@ -1643,6 +1667,60 @@ export interface components {
             pageSize: number;
             /** @description 登录日志列表 */
             rows: components["schemas"]["LoginLogResponseDto"][];
+        };
+        LogCleanupTaskResponseDto: {
+            /**
+             * @description 任务 ID
+             * @example 3f1c2b1e-6a0e-4f5e-9d0c-2a7b8c9d0e1f
+             */
+            taskId: string;
+            /**
+             * @description 日志域：operation 操作日志，login 登录日志
+             * @example operation
+             * @enum {string}
+             */
+            domain: "operation" | "login";
+            /**
+             * @description 任务状态：queued 排队中、running 执行中、completed 已完成、failed 失败
+             * @example running
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed";
+            /**
+             * @description 已归档并移出在线表的日志条数（执行中为当前累计值）
+             * @example 1200
+             */
+            deleted: number;
+            /**
+             * @description 是否达到单轮最大批次上限（可能仍有积压）
+             * @example false
+             */
+            truncated: boolean;
+            /**
+             * @description 是否存在主键相同但内容不同而未归档的记录
+             * @example false
+             */
+            conflicted: boolean;
+            /**
+             * @description 失败原因（仅 failed 时有值）
+             * @example null
+             */
+            error: string | null;
+            /**
+             * @description 任务创建时间（ISO 8601）
+             * @example 2026-12-18T10:00:00.000Z
+             */
+            createdAt: string;
+            /**
+             * @description 开始执行时间（ISO 8601）
+             * @example null
+             */
+            startedAt: string | null;
+            /**
+             * @description 结束时间（ISO 8601）
+             * @example null
+             */
+            finishedAt: string | null;
         };
         SensitiveAccessDto: {
             /**
@@ -4797,13 +4875,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: {
+            /** @description 批量清理任务已受理，后台异步执行 */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"] & {
-                        data?: components["schemas"]["CountResponseDto"];
+                        data?: components["schemas"]["LogCleanupTaskAcceptedDto"];
                     };
                 };
             };
@@ -4960,13 +5039,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: {
+            /** @description 批量清理任务已受理，后台异步执行 */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"] & {
-                        data?: components["schemas"]["CountResponseDto"];
+                        data?: components["schemas"]["LogCleanupTaskAcceptedDto"];
                     };
                 };
             };
@@ -4999,6 +5079,84 @@ export interface operations {
             };
             /** @description 资源冲突 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SysLogController_getCleanupTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 后台清理任务 ID */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"] & {
+                        data?: components["schemas"]["LogCleanupTaskResponseDto"];
+                    };
+                };
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 未认证或凭证已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 无权限访问 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

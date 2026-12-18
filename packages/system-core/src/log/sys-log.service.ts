@@ -14,6 +14,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
@@ -46,6 +47,11 @@ import {
   LOGIN_LOG_SORT_WHITELIST,
   OPERATION_LOG_SORT_WHITELIST,
 } from "./dto/log-filter";
+import type {
+  LogCleanupTaskAcceptedDto,
+  LogCleanupTaskResponseDto,
+} from "./dto/log-cleanup-task.dto";
+import { LogCleanupTaskService } from "./log-cleanup-task.service";
 import type {
   LoginLogResponseDto,
   OperationLogResponseDto,
@@ -127,7 +133,8 @@ const MIN_LOG_DELETE_AGE_DAYS = 7;
  * 单删却只要 7 天」的口径不一致；配置了更长的保留期时按配置执行。
  */
 function resolveMinDeleteAgeDays(): number {
-  const configured = getLogEnv().LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
+  const configured =
+    getLogEnv().LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
   return configured > MIN_LOG_DELETE_AGE_DAYS
     ? configured
     : MIN_LOG_DELETE_AGE_DAYS;
@@ -143,7 +150,10 @@ function assertOutsideRetention(time: Date | null | undefined, label: string) {
   const days = resolveMinDeleteAgeDays();
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   if (!time || time.getTime() > cutoff) {
-    throw new BadRequestException({ code: ERROR_CODES.LOG_BAD_REQUEST, message: `只能删除 ${days} 天前的${label}` });
+    throw new BadRequestException({
+      code: ERROR_CODES.LOG_BAD_REQUEST,
+      message: `只能删除 ${days} 天前的${label}`,
+    });
   }
 }
 
@@ -182,6 +192,7 @@ export class SysLogService {
     private readonly prisma: PrismaService,
     private readonly retention: LogRetentionService,
     private readonly cacheHelper: CacheHelper,
+    private readonly cleanupTasks: LogCleanupTaskService,
   ) {}
 
   /**
@@ -265,10 +276,7 @@ export class SysLogService {
    * @param currentUser - 当前登录用户（用于数据权限过滤）
    * @returns 分页的操作日志列表
    */
-  async getOperationLogs(
-    query: ListOperationLogDto,
-    currentUser: CurrentUser,
-  ) {
+  async getOperationLogs(query: ListOperationLogDto, currentUser: CurrentUser) {
     const where: Prisma.SysOperationLogWhereInput = {
       ...buildOperationLogFilters(query),
     };
@@ -373,7 +381,11 @@ export class SysLogService {
     // 可以永久删除历史证据而不留副本，与批量清理策略不一致。
     const outcome = await this.retention.archiveSingleLog("operation", id);
     if (outcome === "conflict") {
-      throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放" });
+      throw new ConflictException({
+        code: ERROR_CODES.LOG_CONFLICT,
+        message:
+          "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放",
+      });
     }
     // missing：定时归档/并发删除已抢先移除该行，删除目标已达成，按幂等成功返回
     return { success: true };
@@ -382,13 +394,16 @@ export class SysLogService {
   /**
    * 批量清理操作日志
    *
+   * 只做参数校验与数据范围解析，随后把实际归档/删除提交为后台任务并
+   * 立即返回任务 ID，避免请求超时后归档仍在后台继续执行（#146）。
+   *
    * @param beforeDate - 清理此日期之前的日志
-   * @returns 受影响的记录数
+   * @returns 任务受理响应（任务 ID）
    */
   async batchDeleteOperationLogs(
     beforeDate: string,
     currentUser: CurrentUser,
-  ) {
+  ): Promise<LogCleanupTaskAcceptedDto> {
     const date = validateDateParam(beforeDate, {
       fieldName: "beforeDate",
       minRetentionDays: 7,
@@ -396,31 +411,45 @@ export class SysLogService {
 
     const scope = await this.resolveOperationArchiveScope(currentUser);
     // 没有可见部门/用户时直接返回，避免空范围被误当成「不限制」
-    if (
-      scope &&
-      scope.userId === undefined &&
-      (scope.deptIds?.length ?? 0) === 0
-    ) {
-      return { count: 0 };
-    }
+    const emptyScope =
+      scope && scope.userId === undefined && (scope.deptIds?.length ?? 0) === 0;
 
-    // 与定时归档共用同一条路径：先搬入归档表，再删除在线行。
-    // 直接 deleteMany 会绕过 LOG_RETENTION_DAYS，使 7~180 天的审计日志
-    // 既不入归档也不进备份，永久不可恢复。
-    const result = await this.retention.archiveBefore(date, {
-      throwOnBusy: true,
-      domains: ["operation"],
-      scope: scope ? { operation: scope } : undefined,
+    return this.cleanupTasks.enqueue({
+      domain: "operation",
+      userId: currentUser.id,
+      execute: async (onProgress) => {
+        if (emptyScope) {
+          return {
+            deleted: 0,
+            inserted: 0,
+            truncated: false,
+            conflicted: false,
+          };
+        }
+        // 与定时归档共用同一条路径：先搬入归档表，再删除在线行。
+        // 直接 deleteMany 会绕过 LOG_RETENTION_DAYS，使 7~180 天的审计日志
+        // 既不入归档也不进备份，永久不可恢复。
+        const result = await this.retention.archiveBefore(date, {
+          throwOnBusy: true,
+          domains: ["operation"],
+          scope: scope ? { operation: scope } : undefined,
+          onProgress,
+        });
+        // 主键相同但内容不同的行不会被删除（内容未归档），必须留下可告警
+        // 的明确日志，避免「部分日志没删掉」被当成全部成功。
+        if (result.conflicted) {
+          this.logger.error(
+            `批量清理操作日志存在主键冲突未归档的记录（早于 ${date.toISOString()}），部分日志未被删除`,
+          );
+        }
+        return {
+          deleted: result.operationLogs,
+          inserted: 0,
+          truncated: result.truncated,
+          conflicted: result.conflicted,
+        };
+      },
     });
-    // 主键相同但内容不同的行不会被删除（内容未归档）。返回体保持
-    // `{ count }` 以不改动 OpenAPI 契约，但必须留下可告警的明确日志，
-    // 避免「部分日志没删掉」被当成全部成功。
-    if (result.conflicted) {
-      this.logger.error(
-        `批量清理操作日志存在主键冲突未归档的记录（早于 ${date.toISOString()}），部分日志未被删除`,
-      );
-    }
-    return { count: result.operationLogs };
   }
 
   /** 删除登录日志（先归档再物理删除；仅允许超过保留期的记录） */
@@ -438,7 +467,11 @@ export class SysLogService {
     assertOutsideRetention(log.loginTime, "登录日志");
     const outcome = await this.retention.archiveSingleLog("login", id);
     if (outcome === "conflict") {
-      throw new ConflictException({ code: ERROR_CODES.LOG_CONFLICT, message: "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放" });
+      throw new ConflictException({
+        code: ERROR_CODES.LOG_CONFLICT,
+        message:
+          "该日志与归档副本内容不一致，无法删除；请检查序列回拨或恢复重放",
+      });
     }
     return { success: true };
   }
@@ -446,32 +479,83 @@ export class SysLogService {
   /**
    * 批量清理登录日志
    *
+   * 与操作日志一致：后台任务执行，入队后立即返回任务 ID。
+   *
    * @param beforeDate - 清理此日期之前的日志
-   * @returns 受影响的记录数
+   * @returns 任务受理响应（任务 ID）
    */
-  async batchDeleteLoginLogs(beforeDate: string, currentUser: CurrentUser) {
+  async batchDeleteLoginLogs(
+    beforeDate: string,
+    currentUser: CurrentUser,
+  ): Promise<LogCleanupTaskAcceptedDto> {
     const date = validateDateParam(beforeDate, {
       fieldName: "beforeDate",
       minRetentionDays: 7,
     });
 
     const usernames = await this.resolveVisibleLoginUsernames(currentUser);
-    if (usernames !== undefined && usernames.length === 0) {
-      return { count: 0 };
-    }
+    const emptyScope = usernames !== undefined && usernames.length === 0;
 
-    // 同操作日志：先归档再删除，避免绕过保留策略
-    const result = await this.retention.archiveBefore(date, {
-      throwOnBusy: true,
-      domains: ["login"],
-      scope: usernames !== undefined ? { loginUsernames: usernames } : undefined,
+    return this.cleanupTasks.enqueue({
+      domain: "login",
+      userId: currentUser.id,
+      execute: async (onProgress) => {
+        if (emptyScope) {
+          return {
+            deleted: 0,
+            inserted: 0,
+            truncated: false,
+            conflicted: false,
+          };
+        }
+        // 同操作日志：先归档再删除，避免绕过保留策略
+        const result = await this.retention.archiveBefore(date, {
+          throwOnBusy: true,
+          domains: ["login"],
+          scope:
+            usernames !== undefined ? { loginUsernames: usernames } : undefined,
+          onProgress,
+        });
+        if (result.conflicted) {
+          this.logger.error(
+            `批量清理登录日志存在主键冲突未归档的记录（早于 ${date.toISOString()}），部分日志未被删除`,
+          );
+        }
+        return {
+          deleted: result.loginLogs,
+          inserted: 0,
+          truncated: result.truncated,
+          conflicted: result.conflicted,
+        };
+      },
     });
-    if (result.conflicted) {
-      this.logger.error(
-        `批量清理登录日志存在主键冲突未归档的记录（早于 ${date.toISOString()}），部分日志未被删除`,
-      );
+  }
+
+  /**
+   * 查询后台批量清理任务状态
+   *
+   * 仅发起人本人或管理员可见；任务不存在、已过期或无权查看统一按
+   * 不存在处理，避免泄露其他用户的任务 ID。
+   *
+   * @param taskId - 任务 ID
+   * @param currentUser - 当前登录用户
+   * @returns 任务状态与进度
+   */
+  async getCleanupTask(
+    taskId: string,
+    currentUser: CurrentUser,
+  ): Promise<LogCleanupTaskResponseDto> {
+    const task = await this.cleanupTasks.getTask(taskId, {
+      userId: currentUser.id,
+      isAdmin: currentUser.isAdmin,
+    });
+    if (!task) {
+      throw new NotFoundException({
+        code: ERROR_CODES.LOG_NOT_FOUND,
+        message: "日志清理任务不存在或已过期",
+      });
     }
-    return { count: result.loginLogs };
+    return task;
   }
 }
 

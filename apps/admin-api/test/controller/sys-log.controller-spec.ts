@@ -7,10 +7,13 @@
  * - DELETE /sys-logs/operations/:id  删除操作日志
  * - GET    /sys-logs/logins          获取登录日志列表
  * - DELETE /sys-logs/logins/:id      删除登录日志
+ * - DELETE /sys-logs/operations/batch 批量清理操作日志（异步任务）
+ * - DELETE /sys-logs/logins/batch     批量清理登录日志（异步任务）
+ * - GET    /sys-logs/cleanup-tasks/:taskId 查询日志批量清理任务状态
  * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
  */
 
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, NotFoundException } from "@nestjs/common";
 import request from "supertest";
 import { SysLogController } from "@/system/log/sys-log.controller";
 import {
@@ -31,6 +34,7 @@ const mockSysLogService = {
   getLoginLogs: vi.fn(),
   deleteLoginLog: vi.fn(),
   batchDeleteLoginLogs: vi.fn(),
+  getCleanupTask: vi.fn(),
 };
 
 /** 测试操作日志数据 */
@@ -292,28 +296,28 @@ describe("日志管理模块 (controller)", () => {
   });
 
   describe("DELETE /sys-logs/operations/batch", () => {
-    it("批量清理操作日志成功应返回删除数量", () => {
+    it("批量清理操作日志受理成功应返回 202 与任务 ID", () => {
       mockSysLogService.batchDeleteOperationLogs.mockResolvedValue({
-        count: 5,
+        taskId: "task-op-1",
       });
 
       return request(app.getHttpServer())
         .delete("/sys-logs/operations/batch?beforeDate=2026-01-01")
-        .expect(200)
+        .expect(202)
         .expect((res) => {
           expect(res.body.code).toBe(0);
-          expect(res.body.data.count).toBe(5);
+          expect(res.body.data).toEqual({ taskId: "task-op-1" });
         });
     });
 
     it("批量清理应把当前登录用户传给服务（用于数据权限）", () => {
       mockSysLogService.batchDeleteOperationLogs.mockResolvedValue({
-        count: 5,
+        taskId: "task-op-2",
       });
 
       return request(app.getHttpServer())
         .delete("/sys-logs/operations/batch?beforeDate=2026-01-01")
-        .expect(200)
+        .expect(202)
         .expect(() => {
           expect(
             mockSysLogService.batchDeleteOperationLogs,
@@ -323,15 +327,67 @@ describe("日志管理模块 (controller)", () => {
   });
 
   describe("DELETE /sys-logs/logins/batch", () => {
-    it("批量清理登录日志成功应返回删除数量", () => {
-      mockSysLogService.batchDeleteLoginLogs.mockResolvedValue({ count: 3 });
+    it("批量清理登录日志受理成功应返回 202 与任务 ID", () => {
+      mockSysLogService.batchDeleteLoginLogs.mockResolvedValue({
+        taskId: "task-login-1",
+      });
 
       return request(app.getHttpServer())
         .delete("/sys-logs/logins/batch?beforeDate=2026-01-01")
+        .expect(202)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data).toEqual({ taskId: "task-login-1" });
+        });
+    });
+  });
+
+  describe("GET /sys-logs/cleanup-tasks/:taskId", () => {
+    it("应返回任务状态与进度，并把当前用户传给服务（用于归属校验）", () => {
+      mockSysLogService.getCleanupTask.mockResolvedValue({
+        taskId: "task-op-1",
+        domain: "operation",
+        status: "running",
+        deleted: 20,
+        truncated: false,
+        conflicted: false,
+        error: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        startedAt: "2026-01-01T00:00:01.000Z",
+        finishedAt: null,
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-logs/cleanup-tasks/task-op-1")
         .expect(200)
         .expect((res) => {
           expect(res.body.code).toBe(0);
-          expect(res.body.data.count).toBe(3);
+          expect(res.body.data).toMatchObject({
+            taskId: "task-op-1",
+            status: "running",
+            deleted: 20,
+          });
+          expect(mockSysLogService.getCleanupTask).toHaveBeenCalledWith(
+            "task-op-1",
+            TEST_USER,
+          );
+        });
+    });
+
+    it("任务不存在或不属于当前用户时应返回 404", () => {
+      mockSysLogService.getCleanupTask.mockRejectedValue(
+        new NotFoundException({
+          code: 16001,
+          message: "日志清理任务不存在或已过期",
+        }),
+      );
+
+      return request(app.getHttpServer())
+        .get("/sys-logs/cleanup-tasks/missing")
+        .expect(404)
+        .expect((res) => {
+          expect(res.body.message).toBe("日志清理任务不存在或已过期");
+          expect(res.body.data).toBeNull();
         });
     });
   });

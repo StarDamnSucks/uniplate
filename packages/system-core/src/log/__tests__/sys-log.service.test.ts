@@ -45,6 +45,11 @@ const mockRetention = {
   archiveSingleLog: vi.fn(),
 };
 
+const mockCleanupTasks = {
+  enqueue: vi.fn(),
+  getTask: vi.fn(),
+};
+
 // 单测不关心缓存：直接执行 loader，保证每次都走真实的解析逻辑
 const mockCacheHelper = {
   getOrSetVersioned: vi.fn(
@@ -96,6 +101,12 @@ describe("SysLogService", () => {
       truncated: false,
     });
     mockRetention.archiveSingleLog.mockResolvedValue("deleted");
+    // 单测里的「后台执行」在 enqueue 内同步跑完 execute，便于断言归档参数
+    mockCleanupTasks.enqueue.mockImplementation(async (input: any) => {
+      await input.execute(() => {});
+      return { taskId: "task-1" };
+    });
+    mockCleanupTasks.getTask.mockResolvedValue(undefined);
     // 默认：普通用户角色数据范围为「本部门」
     mockDataScope(3);
     mockPrisma.sysUser.findMany.mockResolvedValue([]);
@@ -103,6 +114,7 @@ describe("SysLogService", () => {
       mockPrisma as any,
       mockRetention as any,
       mockCacheHelper as any,
+      mockCleanupTasks as any,
     );
   });
 
@@ -469,7 +481,14 @@ describe("SysLogService", () => {
         "2026-01-01T00:00:00+08:00",
         adminUser,
       );
-      expect(result.count).toBe(5);
+      expect(result).toEqual({ taskId: "task-1" });
+      expect(mockCleanupTasks.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          domain: "operation",
+          userId: adminUser.id,
+          execute: expect.any(Function),
+        }),
+      );
       expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
         expect.any(Date),
         expect.objectContaining({ domains: ["operation"] }),
@@ -499,6 +518,21 @@ describe("SysLogService", () => {
         service.batchDeleteOperationLogs(futureDate, adminUser),
       ).rejects.toThrow("不能是未来日期");
     });
+
+    it("接口应立即返回任务 ID，不等待归档完成", async () => {
+      // 归档挂起不返回，但入队受理不应等待 execute 完成
+      mockRetention.archiveBefore.mockReturnValueOnce(new Promise(() => {}));
+      mockCleanupTasks.enqueue.mockImplementationOnce((input: any) => {
+        void input.execute(() => {});
+        return Promise.resolve({ taskId: "task-1" });
+      });
+
+      const result = await service.batchDeleteOperationLogs(
+        "2026-01-01T00:00:00+08:00",
+        adminUser,
+      );
+      expect(result).toEqual({ taskId: "task-1" });
+    });
   });
 
   describe("batchDeleteLoginLogs", () => {
@@ -507,7 +541,13 @@ describe("SysLogService", () => {
         "2026-01-01T00:00:00+08:00",
         adminUser,
       );
-      expect(result.count).toBe(3);
+      expect(result).toEqual({ taskId: "task-1" });
+      expect(mockCleanupTasks.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          domain: "login",
+          userId: adminUser.id,
+        }),
+      );
       expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
         expect.any(Date),
         expect.objectContaining({ domains: ["login"] }),
@@ -668,7 +708,7 @@ describe("SysLogService", () => {
         scopedUser,
       );
 
-      expect(result.count).toBe(0);
+      expect(result).toEqual({ taskId: "task-1" });
       expect(mockRetention.archiveBefore).not.toHaveBeenCalled();
     });
 
@@ -687,6 +727,40 @@ describe("SysLogService", () => {
           scope: { loginUsernames: ["alice"] },
         }),
       );
+    });
+  });
+
+  describe("getCleanupTask", () => {
+    it("应返回任务状态，并带上查询人身份用于可见性校验", async () => {
+      const task = {
+        taskId: "task-1",
+        domain: "operation",
+        status: "running",
+        deleted: 2,
+        truncated: false,
+        conflicted: false,
+        error: null,
+        createdAt: "2026-12-18T10:00:00.000Z",
+        startedAt: "2026-12-18T10:00:00.001Z",
+        finishedAt: null,
+      };
+      mockCleanupTasks.getTask.mockResolvedValueOnce(task);
+
+      await expect(
+        service.getCleanupTask("task-1", scopedUser),
+      ).resolves.toEqual(task);
+      expect(mockCleanupTasks.getTask).toHaveBeenCalledWith("task-1", {
+        userId: "42",
+        isAdmin: false,
+      });
+    });
+
+    it("任务不存在、过期或无权查看时按日志不存在返回 404", async () => {
+      mockCleanupTasks.getTask.mockResolvedValueOnce(null);
+
+      await expect(
+        service.getCleanupTask("missing", adminUser),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

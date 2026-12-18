@@ -23,6 +23,7 @@ import {
   deleteLoginLog,
   batchDeleteOperationLogs,
   batchDeleteLoginLogs,
+  getLogCleanupTask,
 } from "../log";
 import {
   getRoles,
@@ -276,14 +277,15 @@ describe("log service", () => {
         return HttpResponse.json({
           code: 0,
           message: "ok",
-          data: { count: 0 },
+          data: { taskId: "task-op-1" },
         });
       }),
     );
 
-    await batchDeleteOperationLogs("2026-11-01");
+    const result = await batchDeleteOperationLogs("2026-11-01");
 
     expect(beforeDate).toBe(new Date("2026-11-01T00:00:00").toISOString());
+    expect(result).toEqual({ taskId: "task-op-1" });
   });
 
   it("登录日志批量清理应发送本地零点 ISO 时刻", async () => {
@@ -294,14 +296,37 @@ describe("log service", () => {
         return HttpResponse.json({
           code: 0,
           message: "ok",
-          data: { count: 0 },
+          data: { taskId: "task-login-1" },
         });
       }),
     );
 
-    await batchDeleteLoginLogs("2026-11-01");
+    const result = await batchDeleteLoginLogs("2026-11-01");
 
     expect(beforeDate).toBe(new Date("2026-11-01T00:00:00").toISOString());
+    expect(result).toEqual({ taskId: "task-login-1" });
+  });
+
+  it("getLogCleanupTask 应查询任务状态并透传返回", async () => {
+    const payload = {
+      taskId: "task-1",
+      domain: "operation",
+      status: "completed",
+      deleted: 12,
+      truncated: false,
+      conflicted: false,
+      error: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      startedAt: "2026-12-01T00:00:00.100Z",
+      finishedAt: "2026-12-01T00:00:01.000Z",
+    };
+    server.use(
+      http.get(`${BASE}/sys-logs/cleanup-tasks/task-1`, () => {
+        return HttpResponse.json({ code: 0, message: "ok", data: payload });
+      }),
+    );
+
+    await expect(getLogCleanupTask("task-1")).resolves.toEqual(payload);
   });
 });
 

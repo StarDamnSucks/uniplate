@@ -1,9 +1,10 @@
 import type {
-  CountResponse,
   ListLoginLogQuery,
   ListOperationLogQuery,
   LoginLogListResponse,
   LoginLogResponse,
+  LogCleanupTaskAccepted,
+  LogCleanupTaskResponse,
   OperationLogListResponse,
   OperationLogResponse,
   SensitiveAccessDto,
@@ -17,6 +18,9 @@ export type { OperationLog } from "@/types/models";
 
 /** 登录日志项 */
 export type { LoginLog } from "@/types/models";
+
+/** 日志批量清理任务（后台异步执行） */
+export type LogCleanupTask = LogCleanupTaskResponse;
 
 /** 操作日志查询参数（来自 OpenAPI 契约） */
 export type ListOperationLogParams = ListOperationLogQuery;
@@ -65,9 +69,18 @@ function toLocalMidnightIso(date: string): string {
 /** 批量清理操作日志 */
 export function batchDeleteOperationLogs(beforeDate: string) {
   return api
-    .delete<CountResponse>("/sys-logs/operations/batch", {
+    .delete<LogCleanupTaskAccepted>("/sys-logs/operations/batch", {
       params: { beforeDate: toLocalMidnightIso(beforeDate) },
     })
+    .then(unwrap);
+}
+
+/** 查询日志批量清理任务状态与进度 */
+export function getLogCleanupTask(taskId: string) {
+  return api
+    .get<LogCleanupTaskResponse>(
+      `/sys-logs/cleanup-tasks/${encodeURIComponent(taskId)}`,
+    )
     .then(unwrap);
 }
 
@@ -99,7 +112,7 @@ export function recordSensitiveAccess(dto: SensitiveAccessDto) {
 /** 批量清理登录日志 */
 export function batchDeleteLoginLogs(beforeDate: string) {
   return api
-    .delete<CountResponse>("/sys-logs/logins/batch", {
+    .delete<LogCleanupTaskAccepted>("/sys-logs/logins/batch", {
       params: { beforeDate: toLocalMidnightIso(beforeDate) },
     })
     .then(unwrap);

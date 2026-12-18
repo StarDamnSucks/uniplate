@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -12,7 +13,11 @@ import {
 import { renderWithProviders } from "@test/utils";
 
 import { OperationLogTable } from "../_components/operation-log-table";
-import { getOperationLogDetail } from "@/services/log";
+import {
+  batchDeleteOperationLogs,
+  getLogCleanupTask,
+  getOperationLogDetail,
+} from "@/services/log";
 import type { ListOperationLogParams, OperationLog } from "@/services/log";
 
 vi.mock("@/services/log", async (importOriginal) => {
@@ -20,6 +25,8 @@ vi.mock("@/services/log", async (importOriginal) => {
   return {
     ...actual,
     getOperationLogDetail: vi.fn(),
+    batchDeleteOperationLogs: vi.fn(),
+    getLogCleanupTask: vi.fn(),
   };
 });
 
@@ -60,6 +67,8 @@ describe("OperationLogTable Component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getOperationLogDetail).mockReset();
+    vi.mocked(batchDeleteOperationLogs).mockReset();
+    vi.mocked(getLogCleanupTask).mockReset();
     window.history.pushState({}, "", "/system/logs/operation");
   });
 
@@ -207,6 +216,69 @@ describe("OperationLogTable Component", () => {
       expect(await screen.findByText("retried-param")).toBeInTheDocument();
     } finally {
       errorSpy.mockRestore();
+    }
+  });
+
+  it("提交批量清理后应立即返回并跟踪后台任务，完成后刷新列表", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(batchDeleteOperationLogs).mockResolvedValue({
+        taskId: "task-op-1",
+      });
+      vi.mocked(getLogCleanupTask)
+        .mockResolvedValueOnce({
+          taskId: "task-op-1",
+          domain: "operation",
+          status: "queued",
+          deleted: 0,
+          truncated: false,
+          conflicted: false,
+          error: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          startedAt: null,
+          finishedAt: null,
+        })
+        .mockResolvedValueOnce({
+          taskId: "task-op-1",
+          domain: "operation",
+          status: "completed",
+          deleted: 8,
+          truncated: false,
+          conflicted: false,
+          error: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          startedAt: "2026-12-01T00:00:00.100Z",
+          finishedAt: "2026-12-01T00:00:01.000Z",
+        });
+
+      renderWithProviders(<OperationLogTable {...defaultProps} />);
+      fireEvent.click(screen.getByRole("button", { name: "批量清理" }));
+      fireEvent.click(screen.getByRole("button", { name: "清理" }));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(batchDeleteOperationLogs).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "日志清理排队中，请稍候…",
+      );
+      expect(screen.getByRole("button", { name: "批量清理" })).toBeDisabled();
+      expect(mockOnRefresh).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "日志清理完成：共清理 8 条",
+      );
+      expect(screen.getByRole("button", { name: "批量清理" })).toBeEnabled();
+      expect(mockOnRefresh).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "关闭清理状态提示" }));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
