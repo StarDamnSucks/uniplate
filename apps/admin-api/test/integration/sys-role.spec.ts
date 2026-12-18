@@ -37,6 +37,28 @@ describe("角色管理集成测试", () => {
   let prisma: PrismaService;
   const ts = () =>
     `itest_role_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  /**
+   * 等待指定数量的会话阻塞在角色行锁上
+   *
+   * 用 pg_stat_activity 而不是固定 sleep，避免并发用例在慢机器上偶发失败。
+   */
+  async function waitForRoleLockWaiters(expected: number) {
+    for (let i = 0; i < 100; i++) {
+      const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+        SELECT count(*)::int AS count
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND query LIKE '%sys_role%'
+      `;
+      if ((rows[0]?.count ?? 0) >= expected) return;
+      await sleep(50);
+    }
+    throw new Error("等待角色行锁阻塞超时");
+  }
 
   beforeAll(async () => {
     app = await createIntegrationApp({ modules: [ControllersModule] });
@@ -444,6 +466,82 @@ describe("角色管理集成测试", () => {
         },
       });
       expect(role.dataScope).toBe(5);
+    });
+  });
+
+  // ===================================================================
+  // 并发：删除角色 vs 分配授权
+  // ===================================================================
+
+  describe("并发删除与授权", () => {
+    it("删除事务未提交时，分配菜单/部门应等待并在删除后返回 404", async () => {
+      const role = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_race_${ts()}`,
+          roleSort: 1,
+          dataScope: 2,
+          status: 1,
+        },
+      });
+      const menu = await prisma.sysMenu.create({
+        data: {
+          menuName: `race_${ts()}`,
+          menuType: 0,
+          orderNum: 1,
+          parentId: 0n,
+          status: 1,
+        },
+      });
+
+      // 模拟角色删除事务：锁定角色行并软删，直到 release 前不提交
+      let releaseDelete!: () => void;
+      const deleteGate = new Promise<void>((resolve) => {
+        releaseDelete = resolve;
+      });
+      let markLocked!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        markLocked = resolve;
+      });
+      const deleting = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT role_id FROM sys_role
+          WHERE role_id = ${role.roleId}
+          FOR UPDATE
+        `;
+        await tx.sysRole.update({
+          where: { roleId: role.roleId },
+          data: { deletedAt: new Date() },
+        });
+        markLocked();
+        await deleteGate;
+      });
+      await locked;
+
+      // 两个授权请求都在删除事务提交前发出，应阻塞在角色行锁上
+      const menuRequest = request(app.getHttpServer())
+        .put(`/sys-roles/${role.roleId}/menus`)
+        .send({ menuIds: [String(menu.menuId)] })
+        .then((res) => res);
+      const deptRequest = request(app.getHttpServer())
+        .put(`/sys-roles/${role.roleId}/depts`)
+        .send({ deptIds: [] })
+        .then((res) => res);
+      await waitForRoleLockWaiters(2);
+
+      releaseDelete();
+      await deleting;
+      const [menuRes, deptRes] = await Promise.all([menuRequest, deptRequest]);
+
+      // 删除先提交 → 行锁查询查不到未删除角色 → 404，而不是外键/写入错误 500
+      expect(menuRes.status).toBe(404);
+      expect(deptRes.status).toBe(404);
+      expect(
+        await prisma.sysRoleMenu.count({ where: { roleId: role.roleId } }),
+      ).toBe(0);
+      expect(
+        await prisma.sysRoleDept.count({ where: { roleId: role.roleId } }),
+      ).toBe(0);
     });
   });
 });
