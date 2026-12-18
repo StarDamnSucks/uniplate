@@ -164,14 +164,6 @@
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_ip_address_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%ip_address%'"
   },
   {
-    "name": "index sys_operation_log_archive_operation_time_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log_archive'\n            AND indexname = 'sys_operation_log_archive_operation_time_idx'\n            AND indexdef LIKE '%(operation_time)%'"
-  },
-  {
-    "name": "index sys_login_info_archive_login_time_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info_archive'\n            AND indexname = 'sys_login_info_archive_login_time_idx'\n            AND indexdef LIKE '%(login_time)%'"
-  },
-  {
     "name": "foreign key sys_user_dept_id_fkey",
     "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_user_dept_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'n'\n            AND t.relname = 'sys_user'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_dept'\n            AND r.relnamespace = 'public'::regnamespace"
   },
