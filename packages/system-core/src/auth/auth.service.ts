@@ -20,7 +20,12 @@ import {
   Logger,
 } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
-import { type CurrentUser } from "@uniplate/server-core";
+import {
+  type CurrentUser,
+  type DtoConforms,
+  type Expect,
+  type SuccessResponseDto,
+} from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
 import { UserAuthzService } from "../user/user-authz.service";
@@ -34,7 +39,11 @@ import { constantTimeEqual } from "./constant-time-equal";
 import { PrivacyConsentService } from "./privacy-consent.service";
 import { LoginLogWriter } from "../log/login-log-writer.service";
 import { AccountDataExportDto } from "./dto/account-data-export.dto";
-import type { CurrentUserResponseDto } from "./dto/auth-response.dto";
+import type {
+  CurrentUserResponseDto,
+  LoginResponseDto,
+} from "./dto/auth-response.dto";
+import { UnlockAccountResponseDto } from "./dto/unlock-account.dto";
 import {
   ACCOUNT_LOCKOUT_TTL,
   BCRYPT_SALT_ROUNDS,
@@ -697,3 +706,41 @@ export class AuthService {
     return this.authUser.exportAccountData(BigInt(userId));
   }
 }
+
+/** 编译期断言：认证接口的实际返回类型必须与响应 DTO 一致 */
+type _LoginResultMatchesDto = Expect<
+  DtoConforms<
+    Omit<Awaited<ReturnType<AuthService["login"]>>, "refreshToken">,
+    LoginResponseDto
+  >
+>;
+type _RefreshResultMatchesDto = Expect<
+  DtoConforms<
+    Omit<Awaited<ReturnType<AuthService["refresh"]>>, "refreshToken">,
+    LoginResponseDto
+  >
+>;
+type _CurrentUserReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<AuthService["getCurrentUser"]>>,
+    CurrentUserResponseDto
+  >
+>;
+type _ExportAccountDataReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<AuthService["exportAccountData"]>>,
+    AccountDataExportDto
+  >
+>;
+type _DeleteAccountReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<AuthService["deleteAccount"]>>,
+    SuccessResponseDto
+  >
+>;
+type _UnlockAccountReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<AuthService["unlockAccount"]>>,
+    UnlockAccountResponseDto
+  >
+>;

@@ -24,8 +24,14 @@ import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
 import { SysRoleService } from "../role/sys-role.service";
 import { REDIS_KEYS, CACHE_TTL } from "@uniplate/server-core";
+import type { DtoConforms, Expect } from "@uniplate/server-core";
 import { CreateDeptDto } from "./dto/create-dept.dto";
 import { UpdateDeptDto } from "./dto/update-dept.dto";
+import type {
+  DeptOptionDto,
+  DeptRemoveResponseDto,
+  DeptResponseDto,
+} from "./dto/dept-response.dto";
 import {
   updateChildAncestors,
   calculateNewAncestors,
@@ -480,3 +486,32 @@ export class SysDeptService {
     };
   }
 }
+
+/** 编译期断言：部门树/选项树与增删改的实际返回类型必须与响应 DTO 一致 */
+type _DeptListReturnMatchesDto = Expect<
+  DtoConforms<Awaited<ReturnType<SysDeptService["list"]>>[number], DeptResponseDto>
+>;
+type _DeptOptionListReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysDeptService["listOptions"]>>[number],
+    DeptOptionDto
+  >
+>;
+type _DeptCreateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysDeptService["create"]>>,
+    Omit<DeptResponseDto, "children">
+  >
+>;
+type _DeptUpdateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysDeptService["update"]>>,
+    Omit<DeptResponseDto, "children">
+  >
+>;
+type _DeptRemoveReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysDeptService["remove"]>>,
+    Omit<DeptRemoveResponseDto, "children">
+  >
+>;

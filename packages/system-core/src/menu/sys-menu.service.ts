@@ -23,7 +23,11 @@ import {
   handlePrismaError,
   softRemove,
 } from "@uniplate/server-core";
-import type { CurrentUser } from "@uniplate/server-core";
+import type {
+  CurrentUser,
+  DtoConforms,
+  Expect,
+} from "@uniplate/server-core";
 import {
   filterActiveMenuTree,
   filterMenuTree,
@@ -36,6 +40,7 @@ import {
 import { findUserRoleIds } from "../rbac/queries/role-membership-query";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
+import type { MenuResponseDto } from "./dto/menu-response.dto";
 
 /**
  * 按 P2002 冲突目标区分菜单唯一键文案
@@ -503,3 +508,32 @@ export class SysMenuService {
     }
   }
 }
+
+/** 编译期断言：菜单树与增删改的实际返回类型必须与响应 DTO 一致 */
+type _MenuTreeReturnMatchesDto = Expect<
+  DtoConforms<Awaited<ReturnType<SysMenuService["tree"]>>[number], MenuResponseDto>
+>;
+type _MenuListAllReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysMenuService["listAll"]>>[number],
+    MenuResponseDto
+  >
+>;
+type _MenuCreateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysMenuService["create"]>>,
+    Omit<MenuResponseDto, "children">
+  >
+>;
+type _MenuUpdateReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysMenuService["update"]>>,
+    Omit<MenuResponseDto, "children">
+  >
+>;
+type _MenuRemoveReturnMatchesDto = Expect<
+  DtoConforms<
+    Awaited<ReturnType<SysMenuService["remove"]>>,
+    Omit<MenuResponseDto, "children">
+  >
+>;
