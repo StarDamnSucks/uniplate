@@ -25,6 +25,9 @@ backups/
 *.sql
 *.backup
 
+# 本地操作日志 spool（开发 / 直接运行产生的未确认记录）
+data/
+
 # 本地工具目录
 .agents/
 .superpowers/

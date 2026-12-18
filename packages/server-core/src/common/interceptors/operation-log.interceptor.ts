@@ -19,6 +19,7 @@ import {
   type OperationLogWriter,
 } from "../interfaces/operation-log-writer";
 import { OperationLogDispatcher } from "../utils/operation-log-dispatcher";
+import { createOperationLogSpoolFromEnv } from "../utils/operation-log-spool";
 
 /** 拦截器内部日志参数（含 bizLogOptions 包装对象） */
 interface InterceptorLogParams {
@@ -52,7 +53,9 @@ export class OperationLogInterceptor
     @Inject(Reflector) private reflector: Reflector,
     @Inject(OPERATION_LOG_WRITER) private writer: OperationLogWriter,
   ) {
-    this.dispatcher = new OperationLogDispatcher(writer);
+    this.dispatcher = new OperationLogDispatcher(writer, {
+      spool: createOperationLogSpoolFromEnv(),
+    });
   }
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
@@ -176,7 +179,7 @@ export class OperationLogInterceptor
             }
           : undefined,
       });
-      this.dispatcher.enqueue(data);
+      await this.dispatcher.enqueue(data);
     } catch (err) {
       this.logger.error("操作日志构建失败", (err as Error).message);
     }

@@ -130,20 +130,37 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
 - API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
+- 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 已将其指向持久命名卷 `operation_log_spool`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
 
 ### 监控与告警
 
-`METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入，写入失败会重试、重试耗尽后进入死信表；相关指标：
+`METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入：投递前先落本地 spool，写入失败会重试、重试耗尽后进入死信表，在线表或死信确认成功后才删除 spool 文件；相关指标：
 
 | 指标 | 含义 | 建议告警 |
 | --- | --- | --- |
 | `operation_log_write_success_total` | 成功写入在线表的累计条数 | — |
 | `operation_log_write_retry_total` | 写入失败的累计重试次数 | `rate(...[5m]) > 0` 持续 10 分钟时排查数据库 |
 | `operation_log_dead_letter_total` | 进入死信表的累计条数 | `increase(...[10m]) > 0` 即告警，需人工补录 |
-| `operation_log_lost_total` | 彻底丢失的累计条数（队列满或死信写入失败） | `increase(...[10m]) > 0` 立即告警 |
-| `operation_log_pending` | 当前未完成的写入任务数 | 持续高于 100 或接近队列上限 |
+| `operation_log_lost_total` | 彻底丢失的累计条数（未落盘时队列满丢弃，或落盘失败降级为内存后死信也写入失败） | `increase(...[10m]) > 0` 立即告警 |
+| `operation_log_pending` | 当前未完成的写入、落盘与重放任务数 | 持续高于 100 或接近队列上限 |
+| `operation_log_spooled_total` | 成功原子落盘的累计条数 | — |
+| `operation_log_spool_replayed_total` | 进程启动时从 spool 重放的累计条数 | `increase(...[10m]) > 0` 时确认重启后重放已恢复 |
+| `operation_log_spool_failure_total` | spool 落盘、读取或清理失败的累计次数 | `increase(...[10m]) > 0` 立即排查磁盘空间、权限与文件损坏 |
+| `operation_log_spool_pending` | 当前仍保留在 spool 等待确认的记录数 | 持续增长或长时间不下降时排查数据库与 spool 目录 |
 
 这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
+
+#### 操作日志持久性与丢失判定标准
+
+操作日志的投递语义是 **at-least-once（至少一次）**，不是 exactly-once，也不是绝对零丢失。具体判定标准如下：
+
+- **已确认不丢**：已成功落盘到 spool 的记录，即使在线表写入失败、死信表也写入失败或进程被 SIGKILL / 崩溃，记录仍保留在磁盘，下次启动按文件顺序重放。写库或死信成功但尚未删除 spool 文件时崩溃，重启后会再次投递，在线表或死信表可能各出现一条重复记录；这是 at-least-once 的正常代价，人工补录 / 统计时可按 `operationTime` 与业务字段去重。清理 spool 文件失败不会记入 `lost`，只计入 `spool_failure_total` 并在下次启动时重放。
+- **可能丢失（第 1、2 种计入 `operation_log_lost_total`）**：
+  1. 未启用 spool，或 spool 落盘失败已降级为内存投递后，进程内队列达到上限（默认 10,000）被丢弃；
+  2. 落盘失败降级为内存后，重试耗尽且死信也写入失败；
+  3. spool 读取失败或文件损坏（损坏文件被隔离为 `.corrupt`）、所在磁盘 / 持久卷损坏或丢失。读取失败和文件损坏本身不计入 `lost`，只计入 `operation_log_spool_failure_total` 并保留文件；若磁盘随后损坏导致无法恢复则实际丢失。
+- **不在投递语义覆盖范围（不产生日志）**：未认证的 `@Public` 请求、未标注 `@BizLog` 的接口、响应拦截回调执行前进程已崩溃、日志 payload 在内存中构建阶段崩溃，以及本地磁盘 / 持久卷本身损坏、丢失。spool 无法防止磁盘写满：落盘失败会计入 `operation_log_spool_failure_total`，随后降级为内存投递并可能最终计入 `lost`，因此仍需监控 spool 目录所在磁盘容量和 `operation_log_spool_pending`。
+- **配置**：`OPERATION_LOG_SPOOL_DIR` 指定 spool 目录，未配置时默认 `<cwd>/data/operation-log-spool`，`NODE_ENV=test` 未显式配置时关闭；显式设为 `off` / `false` / `disabled` 可关闭（仅建议本地调试，关闭后退化为纯内存队列）。每个实例必须使用独立的本地持久目录，不要跨实例共享同一目录，否则同一记录会被多个实例重复重放。单个 spool 文件采用临时文件写完、`fsync`、原子 `rename` 后才视为落盘；损坏文件会被改名为 `*.corrupt` 保留现场，排查后人工清理。
 
 ## 隐私与第三方请求
 
