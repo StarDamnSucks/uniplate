@@ -7,11 +7,13 @@ describe("logEnvSchema", () => {
       LOG_RETENTION_DAYS: "",
       LOG_ARCHIVE_RETENTION_DAYS: "",
       LOG_RETENTION_TIMEZONE: "",
+      OPERATION_LOG_SPOOL_DIR: "",
     });
 
     expect(env.LOG_RETENTION_DAYS).toBeUndefined();
     expect(env.LOG_ARCHIVE_RETENTION_DAYS).toBeUndefined();
     expect(env.LOG_RETENTION_TIMEZONE).toBeUndefined();
+    expect(env.OPERATION_LOG_SPOOL_DIR).toBeUndefined();
   });
 
   it("解析合法配置", () => {
@@ -22,6 +24,7 @@ describe("logEnvSchema", () => {
       LOG_ARCHIVE_MAX_BATCHES: "50",
       LOG_RETENTION_TIMEZONE: "UTC",
       LOG_ARCHIVE_REQUIRE_LOCK: "true",
+      OPERATION_LOG_SPOOL_DIR: "  /var/lib/uniplate/operation-log-spool  ",
     });
 
     expect(env).toMatchObject({
@@ -31,6 +34,7 @@ describe("logEnvSchema", () => {
       LOG_ARCHIVE_MAX_BATCHES: 50,
       LOG_RETENTION_TIMEZONE: "UTC",
       LOG_ARCHIVE_REQUIRE_LOCK: "true",
+      OPERATION_LOG_SPOOL_DIR: "/var/lib/uniplate/operation-log-spool",
     });
   });
 

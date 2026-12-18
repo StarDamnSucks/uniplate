@@ -117,7 +117,7 @@ export class MetricsService {
 
   private readonly operationLogLost = new Gauge({
     name: "operation_log_lost_total",
-    help: "彻底丢失的累计条数（队列满丢弃或死信写入失败）",
+    help: "彻底丢失的累计条数（未落盘时队列满丢弃，或落盘失败降级为内存后死信也写入失败）",
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(OPERATION_LOG_STATS.lost);
@@ -126,7 +126,7 @@ export class MetricsService {
 
   private readonly operationLogPending = new Gauge({
     name: "operation_log_pending",
-    help: "当前未完成的日志写入任务数",
+    help: "当前未完成的日志写入、落盘与重放任务数",
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(OPERATION_LOG_STATS.pending);
@@ -172,6 +172,42 @@ export class MetricsService {
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(LOGIN_LOG_STATS.pending);
+    },
+  });
+
+  private readonly operationLogSpooled = new Gauge({
+    name: "operation_log_spooled_total",
+    help: "操作日志写入本地持久化 spool 的累计条数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.spooled);
+    },
+  });
+
+  private readonly operationLogSpoolReplayed = new Gauge({
+    name: "operation_log_spool_replayed_total",
+    help: "进程启动时从本地 spool 重放的累计条数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.replayed);
+    },
+  });
+
+  private readonly operationLogSpoolFailure = new Gauge({
+    name: "operation_log_spool_failure_total",
+    help: "本地 spool 落盘、读取或清理失败的累计次数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.spoolFailures);
+    },
+  });
+
+  private readonly operationLogSpoolPending = new Gauge({
+    name: "operation_log_spool_pending",
+    help: "当前保留在本地 spool 等待投递确认的记录数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.spoolPending);
     },
   });
 

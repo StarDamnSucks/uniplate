@@ -1,10 +1,10 @@
 /**
  * @file 操作日志可靠投递
  *
- * 操作日志在响应之后异步写入。旧的 fire-and-forget 实现在写库失败时只留一行
- * error 日志，记录就此永久丢失；进程内也没有任何失败计数可供告警。
+ * 操作日志在响应之后异步写入。旧实现在写库失败时只留一行 error 日志，记录
+ * 就此永久丢失；进程内也没有任何失败计数可供告警。
  *
- * 具体的有界队列、指数退避重试与死信处理由通用
+ * 具体的有界队列、指数退避重试、死信与可选本地 spool 持久化由通用
  * {@link LogDispatcher} 提供；操作日志在此基础上固定统计对象与告警名称。
  */
 
@@ -16,10 +16,11 @@ import {
   LogDispatcher,
   type LogDeliveryStats,
   type LogDispatcherOptions,
+  type LogSpoolStats,
 } from "./log-dispatcher";
 
 /** 操作日志投递的进程内累计统计（进程重启后清零） */
-export type OperationLogStats = LogDeliveryStats;
+export interface OperationLogStats extends LogDeliveryStats, LogSpoolStats {}
 
 /**
  * 全局共享的投递统计
@@ -33,11 +34,15 @@ export const OPERATION_LOG_STATS: OperationLogStats = {
   deadLettered: 0,
   lost: 0,
   pending: 0,
+  spooled: 0,
+  replayed: 0,
+  spoolFailures: 0,
+  spoolPending: 0,
 };
 
 /** 操作日志投递器选项（测试用于替换等待与随机源） */
 export interface OperationLogDispatcherOptions
-  extends Omit<LogDispatcherOptions, "stats" | "label"> {
+  extends Omit<LogDispatcherOptions<OperationLogPayload>, "stats" | "label"> {
   /** 统计对象（测试可注入独立实例，避免污染全局） */
   stats?: OperationLogStats;
 }
@@ -46,7 +51,7 @@ export interface OperationLogDispatcherOptions
  * 操作日志投递器
  *
  * 调用方只负责 {@link enqueue}，不阻塞请求；关闭时用 {@link drain} 等待
- * 已入队的记录完成重试 / 死信落库。
+ * 已入队的记录完成重试 / 死信落库 / spool 重放。
  */
 export class OperationLogDispatcher extends LogDispatcher<OperationLogPayload> {
   /** 默认最大尝试次数（含首次） */

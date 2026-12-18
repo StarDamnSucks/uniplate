@@ -74,6 +74,10 @@ describe("MetricsService", () => {
       deadLettered: 2,
       lost: 1,
       pending: 4,
+      spooled: 9,
+      replayed: 5,
+      spoolFailures: 2,
+      spoolPending: 3,
     });
 
     try {
@@ -84,6 +88,10 @@ describe("MetricsService", () => {
       expect(output).toContain("operation_log_dead_letter_total 2");
       expect(output).toContain("operation_log_lost_total 1");
       expect(output).toContain("operation_log_pending 4");
+      expect(output).toContain("operation_log_spooled_total 9");
+      expect(output).toContain("operation_log_spool_replayed_total 5");
+      expect(output).toContain("operation_log_spool_failure_total 2");
+      expect(output).toContain("operation_log_spool_pending 3");
     } finally {
       Object.assign(OPERATION_LOG_STATS, previous);
     }
