@@ -24,3 +24,12 @@ Closes #
 ## 风险与回滚
 
 <!-- 是否碰迁移、缓存、权限、环境变量、单会话策略？出问题怎么退 -->
+
+### 迁移恢复（含迁移时填写，否则删除本节）
+
+<!-- 失败迁移的恢复流程：先看 P3018 的数据库错误与 _prisma_migrations 残留，修根因后 migrate resolve --rolled-back，再重新 deploy；有部分写入或破坏性操作时从备份 / PITR 恢复。 -->
+
+- preflight：<SQL 文件 + 结果摘要；不适用时写原因>
+- 备份：<dump 路径 + 时间 / PITR 时间点>
+- 恢复步骤：<恢复 SQL，或 `db:restore` / `db:pitr:restore` 命令>
+- 不可逆操作：<`DROP` / `DELETE` 的对象与预计影响行数；没有写「无」>
