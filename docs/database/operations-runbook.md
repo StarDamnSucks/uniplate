@@ -70,6 +70,53 @@ DATABASE_URL="postgresql://..." pnpm audit:indexes -- --table sys_operation_log 
 - `pg_stat_statements` 未启用时报告会明确标注，按 issue #186 启用后再在真实流量下复核。
 - 0 命中先对照代码查询路径，再结合足够长的观察窗口判断，不要单凭一次输出删索引。日志表 trgm 索引的复核结论见 issue #196。
 
+### PostgreSQL 参数基线（2 GB / 2 vCPU / SSD）
+
+生产 postgres 容器为 `mem_limit: 2g`、`cpus: 2`，基础参数通过 `docker-compose.prod.yml` 的 `command`（`-c`）设置，不依赖镜像内 `postgresql.conf` 的默认值：
+
+| 参数 | 值 | 依据 |
+| --- | --- | --- |
+| `shared_buffers` | 512MB | 内存的 25%（pgtune 同类取值） |
+| `effective_cache_size` | 1GB | 只影响 planner：2g cgroup 扣除共享内存与连接内存后的保守 page cache 估计 |
+| `work_mem` | 4MB | 20 个池连接 × 3 个排序/哈希节点 × 4MB ≈ 240MB 上限 |
+| `maintenance_work_mem` | 128MB | 手工 `VACUUM` / `CREATE INDEX` |
+| `autovacuum_work_mem` | 64MB | 3 个 autovacuum worker 最多 192MB |
+| `max_connections` | 100 | 见下方容量公式 |
+| `random_page_cost` | 1.1 | SSD：随机读成本接近顺序读 |
+| `effective_io_concurrency` | 200 | SSD 并发 IO（PG16 默认 1） |
+| `maintenance_io_concurrency` | 100 | 维护操作的并发 IO |
+
+最坏情况内存预算：512MB（shared_buffers）+ 16MB（wal_buffers）+ 200MB（100 个连接 × 约 2MB）+ 240MB（work_mem）+ 192MB（autovacuum）+ 约 100MB（其他共享内存/开销）≈ 1.26GB，剩余约 0.7GB 给 OS page cache，仍在 2g cgroup 内。
+
+**连接容量公式**：
+
+```text
+副本数 × DB_CONNECTION_LIMIT + 迁移/seed 临时连接 + 监控/人工 + superuser_reserved_connections(3) ≤ max_connections
+```
+
+当前 1 副本 × 20 = 20；4 副本为 80，加迁移/监控/保留仍在 100 内。扩到 5 副本就会撞上限：先调大 `max_connections`，再按「每个连接约 2MB」复核容器内存。
+
+验证参数已生效：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d postgres \
+    -c "SHOW shared_buffers;" -c "SHOW effective_cache_size;" \
+    -c "SHOW work_mem;" -c "SHOW maintenance_work_mem;" \
+    -c "SHOW autovacuum_work_mem;" -c "SHOW max_connections;" \
+    -c "SHOW random_page_cost;" -c "SHOW effective_io_concurrency;"'
+```
+
+调整前后做同容器 A/B 压测（两个容器都用 `--memory 2g --cpus 2`，保持同一 scale 与并发）：
+
+```bash
+docker exec <容器> pgbench -i -s 20 -U postgres
+docker exec <容器> pgbench -S -c 10 -j 2 -T 30 -U postgres   # 只读
+docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
+```
+
+注意：这些值按 2GB 预算推导，只调大 `mem_limit` 不会自动提高它们；反之，把 `mem_limit` 降到 1GB 会让 512MB 共享缓冲挤掉连接内存与 page cache。
+
 ## 4. 日志保留策略
 
 - 每天 03:00 由 `LogRetentionService` 执行（Redis 锁，多副本只跑一个）。
