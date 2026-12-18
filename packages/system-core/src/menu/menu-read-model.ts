@@ -51,6 +51,11 @@ export type MenuTreeNode = TreeNode<MenuWireRow>;
 /** 编译期断言：菜单树节点序列化后必须与 MenuResponseDto 完全一致 */
 type _MenuTreeMatchesDto = Expect<DtoConforms<MenuTreeNode, MenuResponseDto>>;
 
+/** 编译期断言：菜单行序列化后必须与 MenuResponseDto 去掉 children 的形状一致 */
+type _MenuRowMatchesDto = Expect<
+  DtoConforms<MenuWireRow, Omit<MenuResponseDto, "children">>
+>;
+
 /**
  * 将数据库行转换为线上形态
  *

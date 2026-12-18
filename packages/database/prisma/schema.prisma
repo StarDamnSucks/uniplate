@@ -128,9 +128,10 @@ model SysOperationLog {
   operationTime    DateTime @default(now()) @map("operation_time") @db.Timestamptz(3)
 
   @@index([operationTime(sort: Desc), operationId(sort: Desc)], map: "sys_operation_log_time_id_idx")
-  @@index([requestModule(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_request_module_trgm_idx")
+  // 模糊查询只保留 username：request_module 是固定小词表、operator_ip 无查询路径，
+  // 两者的 GIN 写放大大于收益，见 20261218140000_log_trgm_index_review 迁移与
+  // docs/reports/2026-12-18-gin-trgm-index-review.md
   @@index([username(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_username_trgm_idx")
-  @@index([operatorIp(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_operation_log_operator_ip_trgm_idx")
   @@index([status, operationTime(sort: Desc)], map: "sys_operation_log_status_time_idx")
   @@index([businessType, operationTime(sort: Desc)], map: "sys_operation_log_business_time_idx")
   @@map("sys_operation_log")
