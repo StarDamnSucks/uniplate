@@ -107,6 +107,7 @@ export async function cleanupTestFixtures(
     "sys_role_menu",
     "sys_role_dept",
     "sys_operation_log",
+    "sys_operation_log_dead_letter",
     "sys_login_info",
     "sys_operation_log_archive",
     "sys_login_info_archive",
@@ -259,6 +260,7 @@ export async function resetDatabase(
     "sys_role_role_id_seq",
     "sys_user_user_id_seq",
     "sys_operation_log_operation_id_seq",
+    "sys_operation_log_dead_letter_dead_letter_id_seq",
     "sys_login_info_info_id_seq",
   ];
 

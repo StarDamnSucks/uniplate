@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "path";
 import { defineConfig } from "vitest/config";
-import coverageThresholds from "../../coverage-thresholds.json";
+import coverageThresholds from "../../coverage-thresholds.json" with { type: "json" };
 
-const uiDir = path.resolve(__dirname, "src/components/ui");
+const uiDir = path.resolve(import.meta.dirname, "src/components/ui");
 /**
  * 覆盖率排除的 UI 基础组件（显式清单）
  *
@@ -67,8 +67,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
-      "@test": path.resolve(__dirname, "./test"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+      "@test": path.resolve(import.meta.dirname, "./test"),
     },
   },
 });

@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
+import { OPERATION_LOG_STATS } from "@uniplate/server-core";
 import { MetricsService } from "@/metrics/metrics.service";
 import {
   MetricsMiddleware,
@@ -34,6 +35,32 @@ describe("MetricsService", () => {
     expect(output).toContain("http_requests_total");
     expect(output).toContain("http_request_duration_seconds");
     expect(output).toContain('route="/sys-users"');
+    expect(output).toContain("operation_log_write_success_total");
+    expect(output).toContain("operation_log_lost_total");
+  });
+
+  it("操作日志指标应读取共享投递统计", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const previous = { ...OPERATION_LOG_STATS };
+    Object.assign(OPERATION_LOG_STATS, {
+      written: 7,
+      retries: 3,
+      deadLettered: 2,
+      lost: 1,
+      pending: 4,
+    });
+
+    try {
+      const output = await new MetricsService().metrics();
+
+      expect(output).toContain("operation_log_write_success_total 7");
+      expect(output).toContain("operation_log_write_retry_total 3");
+      expect(output).toContain("operation_log_dead_letter_total 2");
+      expect(output).toContain("operation_log_lost_total 1");
+      expect(output).toContain("operation_log_pending 4");
+    } finally {
+      Object.assign(OPERATION_LOG_STATS, previous);
+    }
   });
 
   it("未启用时不累计任何请求序列", async () => {

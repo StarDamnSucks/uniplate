@@ -98,6 +98,8 @@ pnpm dev:web   # http://localhost:8081
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
+
 ## 部署
 
 ```bash
@@ -116,6 +118,20 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
 - API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
 
+### 监控与告警
+
+`METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入，写入失败会重试、重试耗尽后进入死信表；相关指标：
+
+| 指标 | 含义 | 建议告警 |
+| --- | --- | --- |
+| `operation_log_write_success_total` | 成功写入在线表的累计条数 | — |
+| `operation_log_write_retry_total` | 写入失败的累计重试次数 | `rate(...[5m]) > 0` 持续 10 分钟时排查数据库 |
+| `operation_log_dead_letter_total` | 进入死信表的累计条数 | `increase(...[10m]) > 0` 即告警，需人工补录 |
+| `operation_log_lost_total` | 彻底丢失的累计条数（队列满或死信写入失败） | `increase(...[10m]) > 0` 立即告警 |
+| `operation_log_pending` | 当前未完成的写入任务数 | 持续高于 100 或接近队列上限 |
+
+这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
+
 ## 隐私与第三方请求
 
 - API 默认不向任何第三方发送数据；登录地点查询（`IP_GEO_API_URL`）默认关闭。
@@ -132,6 +148,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - 视觉回归基线是本地 macOS 截图，换机器 / 换系统会整片变红；先确认是环境差异再更新基线。
 - 前端覆盖率仍在逐步提高，门禁阈值见 `scripts/check-coverage.mjs`。
 - 默认管理员密码只用于本地开发，生产必须显式设置强密码。
+- 跨标签页刷新锁在无 Web Locks 的非安全上下文（如内网 HTTP）降级为 localStorage 租约。租约没有原子 CAS，极端交错下两个标签页可能同时刷新，单会话策略会让其中一方被登出（重新登录又会踢掉另一方）。fence + 随机稳定窗口已把窗口压到毫秒级，影响仅限互踢/重新登录，不会产生脏数据。
+- 创建类接口没有 `Idempotency-Key` 或去重表：前端 `useSubmitGuard` 只防单标签页双击，重复请求靠数据库部分唯一索引兜底（返回 409）。评估后暂不采纳幂等键：需要新增请求头契约、Redis 去重与响应重放、前端按键生成并在重试时复用、OpenAPI 与测试，成本明显高于当前 P3 收益；等出现长任务或外部副作用型创建接口（上传、支付、回调）时再实现。
 
 ## 贡献与许可
 

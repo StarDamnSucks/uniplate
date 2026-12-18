@@ -15,6 +15,27 @@ import {
   PrismaService,
 } from "@uniplate/server-core";
 
+/** 死信表中错误信息的最大长度，避免异常文本撑爆存储 */
+const MAX_DEAD_LETTER_ERROR_LENGTH = 4000;
+
+/**
+ * 把日志 payload 转成可存入 JSONB 的值
+ *
+ * userId / deptId 是 BigInt，JSON 不支持；统一转字符串（与接口响应中
+ * BigInt ID 的表现一致），其余字段（含 Date）按 JSON 默认规则序列化。
+ *
+ * @param data - 操作日志 payload
+ */
+function serializeOperationLogPayload(
+  data: OperationLogPayload,
+): Prisma.InputJsonObject {
+  return JSON.parse(
+    JSON.stringify(data, (_key, value) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ),
+  ) as Prisma.InputJsonObject;
+}
+
 @Injectable()
 export class PrismaOperationLogWriter implements OperationLogWriter {
   constructor(
@@ -25,6 +46,20 @@ export class PrismaOperationLogWriter implements OperationLogWriter {
   async write(data: OperationLogPayload): Promise<void> {
     await this.prisma.sysOperationLog.create({
       data: data as Prisma.SysOperationLogCreateInput,
+    });
+  }
+
+  async writeDeadLetter(
+    data: OperationLogPayload,
+    error: string,
+    attempts: number,
+  ): Promise<void> {
+    await this.prisma.sysOperationLogDeadLetter.create({
+      data: {
+        payload: serializeOperationLogPayload(data),
+        error: error.slice(0, MAX_DEAD_LETTER_ERROR_LENGTH),
+        attempts,
+      },
     });
   }
 

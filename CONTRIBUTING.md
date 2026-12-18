@@ -73,6 +73,8 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 E2E 首次运行前执行 `pnpm test:e2e:setup`；本地每次运行前会自动重置 / seed `uniplate_e2e` 测试库并 FLUSH Redis db1，不影响开发库。
 
+Playwright 浏览器缺失时执行 `pnpm test:e2e:install`：浏览器装在项目内 `playwright/.cache/ms-playwright`（已被忽略），E2E 脚本会自动使用；未安装时沿用默认全局缓存。
+
 ## PR 检查清单
 
 - [ ] 变更范围单一，PR 描述说明「为什么改」与验收方式

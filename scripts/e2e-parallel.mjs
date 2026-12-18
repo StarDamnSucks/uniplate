@@ -22,6 +22,7 @@ import {
   resolveE2eDatabaseUrl,
   resolveE2eRedisUrl,
 } from "../tests/shared/e2e-target.mjs";
+import { withBrowsersPath } from "./lib/playwright-browsers.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SPEC_DIR = join(ROOT, "tests/e2e");
@@ -354,7 +355,7 @@ async function runShard(files, index, total) {
       `--config=${CONFIG}`,
       ...files,
     ],
-    { env: process.env },
+    { env: withBrowsersPath(process.env) },
   );
   console.log(`[shard ${index}/${total}] 完成`);
 }

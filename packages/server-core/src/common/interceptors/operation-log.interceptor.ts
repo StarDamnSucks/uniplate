@@ -18,6 +18,7 @@ import {
   OPERATION_LOG_WRITER,
   type OperationLogWriter,
 } from "../interfaces/operation-log-writer";
+import { OperationLogDispatcher } from "../utils/operation-log-dispatcher";
 
 /** 拦截器内部日志参数（含 bizLogOptions 包装对象） */
 interface InterceptorLogParams {
@@ -41,13 +42,18 @@ export class OperationLogInterceptor
 {
   private readonly logger = new Logger(OperationLogInterceptor.name);
 
-  /** 未完成的日志写入，进程关闭时等待落地 */
-  private readonly pendingWrites = new Set<Promise<void>>();
+  /** 负责重试、死信与指标的操作日志投递器 */
+  private readonly dispatcher: OperationLogDispatcher;
+
+  /** 仍在构建 / 入队中的日志，进程关闭时先等它们进入投递队列 */
+  private readonly pendingBuilds = new Set<Promise<void>>();
 
   constructor(
     @Inject(Reflector) private reflector: Reflector,
     @Inject(OPERATION_LOG_WRITER) private writer: OperationLogWriter,
-  ) {}
+  ) {
+    this.dispatcher = new OperationLogDispatcher(writer);
+  }
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const bizLogOptions = this.reflector.getAllAndOverride<BizLogOptions>(
@@ -75,7 +81,7 @@ export class OperationLogInterceptor
     return next.handle().pipe(
       tap({
         next: (data) => {
-          this.trackLogWrite(
+          this.trackLogBuild(
             this.saveLog({
               method,
               url,
@@ -92,7 +98,7 @@ export class OperationLogInterceptor
           );
         },
         error: (error) => {
-          this.trackLogWrite(
+          this.trackLogBuild(
             this.saveLog({
               method,
               url,
@@ -113,27 +119,35 @@ export class OperationLogInterceptor
   }
 
   /**
-   * 跟踪日志写入 Promise，确保关闭时等待落库
+   * 跟踪日志构建 Promise，确保关闭时先完成入队
    */
-  private trackLogWrite(promise: Promise<void>): void {
+  private trackLogBuild(promise: Promise<void>): void {
     const tracked = promise.catch((err) =>
-      this.logger.error("操作日志写入失败", err),
+      this.logger.error("操作日志构建失败", err),
     );
-    this.pendingWrites.add(tracked);
-    void tracked.finally(() => this.pendingWrites.delete(tracked));
-  }
-
-  /** 应用关闭时等待所有未完成的日志写入 */
-  async onApplicationShutdown(): Promise<void> {
-    if (this.pendingWrites.size === 0) return;
-    await Promise.allSettled([...this.pendingWrites]);
+    this.pendingBuilds.add(tracked);
+    void tracked.finally(() => this.pendingBuilds.delete(tracked));
   }
 
   /**
-   * 保存操作日志到数据库（fire-and-forget）
+   * 应用关闭时等待所有日志落地
+   *
+   * 先等仍在构建中的记录入队，再排空投递队列（含重试与死信写入），
+   * 避免关闭时把还没写完的审计记录直接丢掉。
+   */
+  async onApplicationShutdown(): Promise<void> {
+    if (this.pendingBuilds.size > 0) {
+      await Promise.allSettled([...this.pendingBuilds]);
+    }
+    await this.dispatcher.drain();
+  }
+
+  /**
+   * 构建操作日志并投入可靠投递队列
    *
    * 日志数据构建委托给 operation-log-builder 纯函数，
-   * 部门名称通过 OperationLogWriter 查询后传入 builder。
+   * 部门名称通过 OperationLogWriter 查询后传入 builder；
+   * 实际写库、重试与死信处理由 OperationLogDispatcher 负责。
    */
   private async saveLog(params: InterceptorLogParams) {
     try {
@@ -162,9 +176,9 @@ export class OperationLogInterceptor
             }
           : undefined,
       });
-      await this.writer.write(data);
+      this.dispatcher.enqueue(data);
     } catch (err) {
-      this.logger.error("操作日志保存失败", (err as Error).message);
+      this.logger.error("操作日志构建失败", (err as Error).message);
     }
   }
 
