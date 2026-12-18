@@ -297,9 +297,28 @@ describe("日志管理集成测试", () => {
   // ===================================================================
 
   describe("批量清除", () => {
-    it("DELETE /sys-logs/operations/batch 按日期批量清除", async () => {
+    /** 轮询后台清理任务直到完成或失败 */
+    async function waitForCleanupTask(taskId: string) {
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const r = await request(app.getHttpServer()).get(
+          `/sys-logs/cleanup-tasks/${taskId}`,
+        );
+        expect(r.status).toBe(200);
+        const task = r.body.data;
+        if (task.status === "completed" || task.status === "failed") {
+          return task;
+        }
+        if (Date.now() > deadline) {
+          throw new Error(`等待日志清理任务 ${taskId} 超时：${task.status}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+
+    it("DELETE /sys-logs/operations/batch 受理 202 并在后台按日期批量清除", async () => {
       // 创建测试日志
-      await prisma.sysOperationLog.create({
+      const log = await prisma.sysOperationLog.create({
         data: {
           businessType: 1,
           requestMethod: 1,
@@ -321,7 +340,65 @@ describe("日志管理集成测试", () => {
             Date.now() - 30 * 24 * 60 * 60 * 1000,
           ).toISOString(),
         });
-      expect(r.status).toBe(200);
+      expect(r.status).toBe(202);
+      expect(r.body.data.taskId).toEqual(expect.any(String));
+
+      const task = await waitForCleanupTask(r.body.data.taskId);
+      expect(task).toMatchObject({
+        taskId: r.body.data.taskId,
+        domain: "operation",
+        status: "completed",
+        error: null,
+      });
+      expect(task.deleted).toBeGreaterThanOrEqual(1);
+
+      const deleted = await prisma.sysOperationLog.findUnique({
+        where: { operationId: log.operationId },
+      });
+      expect(deleted).toBeNull();
+    });
+
+    it("DELETE /sys-logs/logins/batch 受理 202 并在后台按日期批量清除", async () => {
+      const log = await prisma.sysLoginInfo.create({
+        data: {
+          username: `itest_lg_batch_login_${ts}`,
+          ipAddress: "127.0.0.1",
+          status: 1,
+          msg: "test batch",
+          loginTime: new Date("2020-01-01"),
+        },
+      });
+      const r = await request(app.getHttpServer())
+        .delete("/sys-logs/logins/batch")
+        .query({
+          beforeDate: new Date(
+            Date.now() - 30 * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+        });
+      expect(r.status).toBe(202);
+      expect(r.body.data.taskId).toEqual(expect.any(String));
+
+      const task = await waitForCleanupTask(r.body.data.taskId);
+      expect(task).toMatchObject({
+        taskId: r.body.data.taskId,
+        domain: "login",
+        status: "completed",
+        error: null,
+      });
+      expect(task.deleted).toBeGreaterThanOrEqual(1);
+
+      const deleted = await prisma.sysLoginInfo.findUnique({
+        where: { infoId: log.infoId },
+      });
+      expect(deleted).toBeNull();
+    });
+
+    it("查询不存在或已过期的清理任务应返回 404", async () => {
+      const r = await request(app.getHttpServer()).get(
+        "/sys-logs/cleanup-tasks/not-a-real-task",
+      );
+      expect(r.status).toBe(404);
+      expect(r.body.data).toBeNull();
     });
 
     it("截止时间在保留期内应返回 400", async () => {

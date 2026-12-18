@@ -62,3 +62,19 @@ export interface DomainPurgeResult {
   deleted: number;
   truncated: boolean;
 }
+
+/** 单批归档完成后的进度（数值为累计值，由仓储逐批回调） */
+export interface LogArchiveBatchProgress {
+  /** 已归档并移出在线表的条数（累计） */
+  deleted: number;
+  /** 已写入归档表的条数（累计） */
+  inserted: number;
+  /** 已完成的批次数（从 1 开始） */
+  batch: number;
+}
+
+/** 批量清理任务的总进度（带日志域） */
+export interface LogCleanupProgress extends LogArchiveBatchProgress {
+  /** 当前处理的日志域 */
+  domain: LogDomain;
+}

@@ -13,6 +13,7 @@ import { PrismaService } from "@uniplate/server-core";
 import type {
   DomainArchiveResult,
   DomainPurgeResult,
+  LogArchiveBatchProgress,
   LogArchiveScope,
   LogDomain,
 } from "./log-retention.types";
@@ -114,21 +115,23 @@ export class LogArchiveRepository {
    * @param batchSize - 单批条数
    * @param maxBatches - 单轮最大批次
    * @param scope - 数据范围（部门集合或仅本人）
+   * @param onBatch - 每批归档完成后的进度回调（累计值）
    */
   async archiveOperationLogs(
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
     scope?: LogArchiveScope["operation"],
+    onBatch?: (progress: LogArchiveBatchProgress) => void,
   ): Promise<DomainArchiveResult> {
     const scopeSql = buildOperationScopeSql(scope);
     return this.runArchiveBatches(
       "operation",
       batchSize,
       maxBatches,
-      (batch) =>
-        this.archiveOperationBatch(batch, cutoff, batchSize, scopeSql),
+      (batch) => this.archiveOperationBatch(batch, cutoff, batchSize, scopeSql),
       () => this.hasPendingOperationLogs(cutoff, scopeSql),
+      onBatch,
     );
   }
 
@@ -139,12 +142,14 @@ export class LogArchiveRepository {
    * @param batchSize - 单批条数
    * @param maxBatches - 单轮最大批次
    * @param usernames - 可见用户名集合
+   * @param onBatch - 每批归档完成后的进度回调（累计值）
    */
   async archiveLoginLogs(
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
     usernames?: string[],
+    onBatch?: (progress: LogArchiveBatchProgress) => void,
   ): Promise<DomainArchiveResult> {
     const scopeSql = buildLoginScopeSql(usernames);
     return this.runArchiveBatches(
@@ -153,6 +158,7 @@ export class LogArchiveRepository {
       maxBatches,
       (batch) => this.archiveLoginBatch(batch, cutoff, batchSize, scopeSql),
       () => this.hasPendingLoginLogs(cutoff, scopeSql),
+      onBatch,
     );
   }
 
@@ -353,6 +359,7 @@ export class LogArchiveRepository {
     maxBatches: number,
     runBatch: (batch: number) => Promise<ArchiveBatchRow>,
     hasPending: () => Promise<boolean>,
+    onBatch?: (progress: LogArchiveBatchProgress) => void,
   ): Promise<DomainArchiveResult> {
     const label = domainLabel(domain);
     let deletedTotal = 0;
@@ -369,6 +376,11 @@ export class LogArchiveRepository {
       }
       deletedTotal += deleted;
       insertedTotal += inserted;
+      onBatch?.({
+        deleted: deletedTotal,
+        inserted: insertedTotal,
+        batch: batch + 1,
+      });
       if (deleted < batchSize) {
         // 本批不足 batchSize 可能是「真的没有更多」或「其余行被并发事务锁住
         // 被 SKIP LOCKED 跳过」；探测一次剩余候选，避免误报已耗尽。

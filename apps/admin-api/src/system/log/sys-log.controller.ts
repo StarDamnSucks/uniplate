@@ -5,8 +5,11 @@
  * - GET    /sys-logs/operations      获取操作日志列表
  * - GET    /sys-logs/operations/:id  获取操作日志详情
  * - DELETE /sys-logs/operations/:id  删除操作日志
+ * - DELETE /sys-logs/operations/batch 提交操作日志批量清理后台任务（202）
  * - GET    /sys-logs/logins          获取登录日志列表
  * - DELETE /sys-logs/logins/:id      删除登录日志
+ * - DELETE /sys-logs/logins/batch    提交登录日志批量清理后台任务（202）
+ * - GET    /sys-logs/cleanup-tasks/:taskId 查询日志批量清理任务进度
  * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
  */
 
@@ -29,12 +32,15 @@ import {
   ApiOperation,
   ApiBearerAuth,
   ApiOkResponse,
+  ApiResponse,
 } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { SysLogService } from "@uniplate/system-core";
 import {
   CleanLogQueryDto,
   LoginLogListResponseDto,
+  LogCleanupTaskAcceptedDto,
+  LogCleanupTaskResponseDto,
   OperationLogListResponseDto,
   OperationLogResponseDto,
   SensitiveAccessDto,
@@ -46,10 +52,7 @@ import {
   RequirePermissions,
 } from "@uniplate/system-core";
 import { BizLog } from "@uniplate/server-core";
-import {
-  CountResponseDto,
-  SuccessResponseDto,
-} from "@uniplate/server-core";
+import { SuccessResponseDto } from "@uniplate/server-core";
 
 @ApiTags("日志管理")
 @ApiBearerAuth()
@@ -99,17 +102,23 @@ export class SysLogController {
   /**
    * 批量清理操作日志
    *
-   * 清理指定日期之前的操作日志（物理删除）
+   * 提交后台任务后立即返回 202 与任务 ID；归档与删除在后台分批完成，
+   * 通过 GET /sys-logs/cleanup-tasks/:taskId 查询进度。
    *
    * @param query - 清理参数
    * @param req - 请求对象，包含当前登录用户信息
    */
   @Delete("operations/batch")
+  @HttpCode(202)
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 批量清理限流：每分钟5次
   @BizLog({ businessType: 3, module: "日志管理" })
   @RequirePermissions("monitor:operlog:remove")
   @ApiOperation({ summary: "批量清理操作日志" })
-  @ApiOkResponse({ type: CountResponseDto })
+  @ApiResponse({
+    status: 202,
+    description: "批量清理任务已受理，后台异步执行",
+    type: LogCleanupTaskAcceptedDto,
+  })
   async batchDeleteOperationLogs(
     @Query() query: CleanLogQueryDto,
     @Req() req: AuthenticatedRequest,
@@ -163,25 +172,48 @@ export class SysLogController {
   /**
    * 批量清理登录日志
    *
-   * 清理指定日期之前的登录日志（物理删除）
+   * 提交后台任务后立即返回 202 与任务 ID；归档与删除在后台分批完成。
    *
    * @param query - 清理参数
    * @param req - 请求对象，包含当前登录用户信息
    */
   @Delete("logins/batch")
+  @HttpCode(202)
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 批量清理限流：每分钟5次
   @BizLog({ businessType: 3, module: "日志管理" })
   @RequirePermissions("monitor:logininfor:remove")
   @ApiOperation({ summary: "批量清理登录日志" })
-  @ApiOkResponse({ type: CountResponseDto })
+  @ApiResponse({
+    status: 202,
+    description: "批量清理任务已受理，后台异步执行",
+    type: LogCleanupTaskAcceptedDto,
+  })
   async batchDeleteLoginLogs(
     @Query() query: CleanLogQueryDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.sysLogService.batchDeleteLoginLogs(
-      query.beforeDate,
-      req.user!,
-    );
+    return this.sysLogService.batchDeleteLoginLogs(query.beforeDate, req.user!);
+  }
+
+  /**
+   * 查询日志批量清理任务状态
+   *
+   * 仅发起人本人或管理员可见；任务不存在、已过期或无权查看统一返回 404。
+   *
+   * @param taskId - 任务 ID
+   * @param req - 请求对象，包含当前登录用户信息
+   */
+  @Get("cleanup-tasks/:taskId")
+  @Throttle({ default: { limit: 120, ttl: 60000 } }) // 轮询查询限流：每分钟120次
+  @RequireAnyPermissions("monitor:operlog:remove", "monitor:logininfor:remove")
+  @ApiOperation({ summary: "查询日志批量清理任务状态" })
+  @ApiOkResponse({ type: LogCleanupTaskResponseDto })
+  @ApiParam({ name: "taskId", type: String, description: "后台清理任务 ID" })
+  async getCleanupTask(
+    @Param("taskId") taskId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.getCleanupTask(taskId, req.user!);
   }
 
   /**

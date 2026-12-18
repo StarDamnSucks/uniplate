@@ -23,8 +23,10 @@ import {
 } from "@/components/crud/crud-toolbar";
 import { useCrudSearch } from "@/hooks/use-crud-search";
 import { useDeleteHandler } from "@/hooks/use-delete-handler";
+import { useLogCleanupTask } from "@/hooks/use-log-cleanup-task";
 import { usePaginationChange } from "@/hooks/use-pagination-change";
 import { LogCleanupDialog } from "@/components/logs/log-cleanup-dialog";
+import { LogCleanupStatus } from "@/components/logs/log-cleanup-status";
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants";
 import {
   batchDeleteLoginLogs,
@@ -114,6 +116,13 @@ export function LoginLogTable({
     entityName: "登录日志",
   });
 
+  const {
+    task: cleanupTask,
+    active: cleanupActive,
+    trackTask,
+    clearTask,
+  } = useLogCleanupTask({ onRefresh });
+
   const handleBatchCleanup = async () => {
     if (!cleanupDate) return;
     if (cleanupDate > maxCleanupDate) {
@@ -122,10 +131,10 @@ export function LoginLogTable({
     }
     setSubmitting(true);
     try {
-      await batchDeleteLoginLogs(cleanupDate);
-      toast.success("登录日志清理成功");
+      const { taskId } = await batchDeleteLoginLogs(cleanupDate);
+      toast.info("登录日志清理任务已提交，正在后台执行");
       setCleanupOpen(false);
-      onRefresh();
+      trackTask(taskId);
     } catch (error) {
       logError("批量清理登录日志失败", error);
       toast.error(getErrorMessage(error, "批量清理登录日志失败"));
@@ -145,7 +154,7 @@ export function LoginLogTable({
             variant="destructive"
             size="sm"
             onClick={() => setCleanupOpen(true)}
-            disabled={loading}
+            disabled={loading || cleanupActive}
           >
             <Trash2 />
             批量清理
@@ -161,6 +170,12 @@ export function LoginLogTable({
         />
       }
     >
+      <LogCleanupStatus
+        task={cleanupTask}
+        active={cleanupActive}
+        onDismiss={clearTask}
+      />
+
       <DataTable
         table={table}
         total={total}
