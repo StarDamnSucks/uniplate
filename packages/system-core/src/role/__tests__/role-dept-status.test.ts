@@ -60,10 +60,12 @@ function createPrisma(options: {
         return deptRows.filter((row) => wanted.has(String(row.deptId)));
       }),
     },
-    // 授权前的部门行锁：本文件的用例只会请求已存在的部门
-    $queryRaw: vi.fn(async () =>
-      deptRows.map((row) => ({ dept_id: row.deptId })),
-    ),
+    // 事务内的行锁：角色行始终存在，部门行返回本文件构造的部门表
+    $queryRaw: vi.fn(async (sql: any) => {
+      const text = sql.strings.join(" ");
+      if (text.includes("FROM sys_role")) return [{ role_id: BigInt(1) }];
+      return deptRows.map((row) => ({ dept_id: row.deptId }));
+    }),
     $transaction: vi.fn(),
   } as any;
   prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
