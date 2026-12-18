@@ -5,12 +5,7 @@
  * 按 menuType 过滤节点。提供独立测试能力。
  */
 
-import { Prisma } from "@prisma/client";
-
-/** buildTree 返回的树节点类型（含 children 递归属性） */
-export type MenuTreeNode = Prisma.SysMenuGetPayload<{}> & {
-  children: MenuTreeNode[];
-};
+import type { MenuTreeNode } from "./menu-read-model";
 
 /**
  * 递归过滤菜单树
