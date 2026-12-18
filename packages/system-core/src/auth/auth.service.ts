@@ -110,7 +110,7 @@ export class AuthService {
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
       await bcrypt.compare(password, this.authSecurity.getDummyHash());
-      await this.loginLog.record({
+      this.loginLog.record({
         username,
         ip,
         status: 0,
@@ -130,7 +130,7 @@ export class AuthService {
         ACCOUNT_LOCKOUT_TTL,
         MAX_ACCOUNT_LOGIN_ATTEMPTS,
       );
-      await this.loginLog.record({
+      this.loginLog.record({
         username,
         ip,
         status: 0,
@@ -141,7 +141,7 @@ export class AuthService {
     }
 
     if (user.status !== 1) {
-      await this.loginLog.record({
+      this.loginLog.record({
         username,
         ip,
         status: 0,
@@ -176,7 +176,7 @@ export class AuthService {
     // 此时继续返回 accessToken 只会得到一个 15 分钟内可用、却永远无法续期的
     // 会话，与 refresh 路径保持一致：失败即 401。
     if (!stored.success) {
-      await this.loginLog.record({
+      this.loginLog.record({
         username,
         ip,
         status: 0,
@@ -200,7 +200,7 @@ export class AuthService {
       refreshJti,
     );
 
-    await this.loginLog.record({ username, ip, status: 1, userAgent });
+    this.loginLog.record({ username, ip, status: 1, userAgent });
     await this.authUser.updateLoginInfo(user.userId, ip);
     // 登录成功即视为同意当前隐私政策；同一版本幂等，版本升级后追加新记录。
     await this.privacyConsent.recordLoginConsent(user.userId, ip, userAgent);
@@ -573,7 +573,7 @@ export class AuthService {
     this.logger.error(
       `检测到 Refresh Token 复用，已吊销会话（用户 ${user.userId}）`,
     );
-    await this.loginLog.record({
+    this.loginLog.record({
       username: user.username,
       ip: params.ip,
       status: 0,

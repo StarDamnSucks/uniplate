@@ -38,6 +38,7 @@ export { SysDeptService } from "./dept/sys-dept.service";
 export { SysLogService } from "./log/sys-log.service";
 export { LogRetentionService } from "./log/log-retention.service";
 export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
+export { LOGIN_LOG_STATS } from "./log/login-log-writer.service";
 
 // ── 响应辅助 ──
 export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";
