@@ -7,11 +7,13 @@
 
 import { Module } from "@nestjs/common";
 import { RbacModule } from "../rbac/rbac.module";
+import { RoleAuthzService } from "./role-authz.service";
+import { RoleGrantService } from "./role-grant.service";
 import { SysRoleService } from "./sys-role.service";
 
 @Module({
   imports: [RbacModule],
-  providers: [SysRoleService],
+  providers: [SysRoleService, RoleAuthzService, RoleGrantService],
   exports: [SysRoleService],
 })
 export class SysRoleModule {}

@@ -8,7 +8,7 @@
  * 规则：关联表的 Prisma 写操作（create/update/delete/upsert/...）以及
  * 原生 SQL 的 INSERT/UPDATE/DELETE 只允许出现在属主服务：
  * - sysUserRole → user/user-role.service.ts
- * - sysRoleMenu / sysRoleDept → role/sys-role.service.ts
+ * - sysRoleMenu / sysRoleDept → role/role-grant.service.ts
  *
  * 测试目录不参与扫描；扫描面为空或属主文件缺失时 fail-closed。
  * 扫描范围仅限 `packages/system-core/src` 的运行时路径：database seed 与
@@ -26,8 +26,8 @@ import { isMainModule, repoRoot, stripComments, walk } from "./lib/repo.mjs";
 /** 关联表 → 唯一属主文件（仓库相对路径，POSIX 分隔符） */
 export const RELATION_OWNERS = {
   sysUserRole: "packages/system-core/src/user/user-role.service.ts",
-  sysRoleMenu: "packages/system-core/src/role/sys-role.service.ts",
-  sysRoleDept: "packages/system-core/src/role/sys-role.service.ts",
+  sysRoleMenu: "packages/system-core/src/role/role-grant.service.ts",
+  sysRoleDept: "packages/system-core/src/role/role-grant.service.ts",
 };
 
 /** 原生 SQL 表名 → Prisma 模型 */
