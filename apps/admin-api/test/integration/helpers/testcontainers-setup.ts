@@ -24,6 +24,7 @@ import {
 import path from "path";
 import fs from "fs";
 import os from "os";
+import { execPsqlWithRetry } from "./psql-retry";
 
 // ─── 常量 ───
 
@@ -97,7 +98,17 @@ export async function setup(): Promise<() => Promise<void>> {
       })
       .withExposedPorts(5432)
       .withWaitStrategy(
-        Wait.forLogMessage("database system is ready to accept connections", 1),
+        Wait.forAll([
+          // postgres 官方镜像初始化时会先启动一个只监听 unix socket 的临时实例，
+          // 并打印一次 "ready to accept connections"；初始化脚本结束后会重启为
+          // 正式实例。必须等到第二次日志（正式实例）才能接受 TCP 连接。
+          Wait.forLogMessage(
+            "database system is ready to accept connections",
+            2,
+          ),
+          // 同时确认容器内 5432 端口已监听，避免日志已出现但端口未就绪
+          Wait.forListeningPorts(),
+        ]),
       )
       .withStartupTimeout(60_000)
       .start();
@@ -236,7 +247,7 @@ async function runMigrations(_databaseUrl: string): Promise<void> {
   ]);
 
   // 在容器内执行 psql（使用 -h localhost 强制 TCP 连接，避免 Unix socket 竞争）
-  const first = await pgContainer.exec([
+  const psqlArgs = [
     "psql",
     "-h",
     "localhost",
@@ -249,37 +260,10 @@ async function runMigrations(_databaseUrl: string): Promise<void> {
     "--quiet",
     "-f",
     containerPath,
-  ]);
+  ];
 
-  if (first.exitCode !== 0) {
-    // 可能 PostgreSQL 尚未完全就绪，重试一次
-    console.warn(
-      `  ⚠️  首次迁移失败 (exit ${first.exitCode})，1秒后重试...
-${first.output}`,
-    );
-    await new Promise((r) => setTimeout(r, 1000));
-
-    const retry = await pgContainer.exec([
-      "psql",
-      "-h",
-      "localhost",
-      "-U",
-      PG_USER,
-      "-d",
-      PG_DB,
-      "-v",
-      "ON_ERROR_STOP=1",
-      "--quiet",
-      "-f",
-      containerPath,
-    ]);
-
-    if (retry.exitCode !== 0) {
-      console.error(`  ❌ 迁移失败 (exit ${retry.exitCode}):\n${retry.output}`);
-      throw new Error(`psql 迁移失败: ${retry.output}`);
-    }
-    console.log(`  ✅ 迁移完成 (${dirs.length} 个文件，重试后成功)`);
-  } else {
-    console.log(`  ✅ 迁移完成 (${dirs.length} 个文件)`);
-  }
+  // 仅连接类错误会重试；SQL/迁移错误立即抛出
+  const result = await execPsqlWithRetry(() => pgContainer.exec(psqlArgs));
+  const retryNote = result.attempts > 1 ? `，重试 ${result.attempts - 1} 次` : "";
+  console.log(`  ✅ 迁移完成 (${dirs.length} 个文件${retryNote})`);
 }
