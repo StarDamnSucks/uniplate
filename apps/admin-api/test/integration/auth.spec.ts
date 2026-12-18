@@ -10,7 +10,7 @@
  */
 
 import { INestApplication } from "@nestjs/common";
-import { describe, beforeAll, afterAll, it, expect } from "vitest";
+import { describe, beforeAll, afterAll, it, expect, vi } from "vitest";
 import request from "supertest";
 import * as bcrypt from "bcryptjs";
 import { PrismaService } from "@uniplate/server-core";
@@ -204,13 +204,17 @@ describe("认证模块集成测试", () => {
         .send({ username: u.username, password: TEST_PW });
       expect(res.status).toBe(200);
 
-      const log = await prisma.sysLoginInfo.findFirst({
-        where: { username: u.username },
-        orderBy: { infoId: "desc" },
+      const log = await vi.waitFor(async () => {
+        const row = await prisma.sysLoginInfo.findFirst({
+          where: { username: u.username },
+          orderBy: { infoId: "desc" },
+        });
+        if (!row) throw new Error("登录日志尚未写入");
+        return row;
       });
-      expect(log?.browser).toContain("Chrome");
-      expect(log?.operationSystem).toContain("Windows");
-      expect(log?.loginLocation).toBe("本机");
+      expect(log.browser).toContain("Chrome");
+      expect(log.operationSystem).toContain("Windows");
+      expect(log.loginLocation).toBe("本机");
     });
 
     it("账号锁定：连续失败 MAX_ATTEMPTS 次后锁定", async () => {

@@ -18,6 +18,7 @@ import {
   OPERATION_LOG_STATS,
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
+import { LOGIN_LOG_STATS } from "@uniplate/system-core";
 
 @Injectable()
 export class MetricsService {
@@ -129,6 +130,48 @@ export class MetricsService {
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(OPERATION_LOG_STATS.pending);
+    },
+  });
+
+  /**
+   * 登录日志投递指标
+   *
+   * 写入器在 system-core，指标在 admin-api；通过共享统计对象读取。
+   * 登录日志没有死信表，重试耗尽的记录计入 lost。
+   */
+  private readonly loginLogWritten = new Gauge({
+    name: "login_log_write_success_total",
+    help: "登录日志成功写入在线表的累计条数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(LOGIN_LOG_STATS.written);
+    },
+  });
+
+  private readonly loginLogRetries = new Gauge({
+    name: "login_log_write_retry_total",
+    help: "登录日志写入失败的累计重试次数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(LOGIN_LOG_STATS.retries);
+    },
+  });
+
+  private readonly loginLogLost = new Gauge({
+    name: "login_log_lost_total",
+    help: "彻底丢失的登录日志累计条数（队列满丢弃或重试耗尽）",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(LOGIN_LOG_STATS.lost);
+    },
+  });
+
+  private readonly loginLogPending = new Gauge({
+    name: "login_log_pending",
+    help: "当前未完成的登录日志写入任务数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(LOGIN_LOG_STATS.pending);
     },
   });
 
