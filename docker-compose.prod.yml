@@ -35,6 +35,34 @@ services:
       - log_parameter_max_length=0
       - -c
       - "log_line_prefix=%m [%p] %q%u@%d "
+      # ---- 基础调优（issue #189）：按 2GB 内存 / 2 vCPU / SSD 推导 ----
+      # 这些值与下面的 mem_limit: 2g 配套；改容器内存时必须同步复核
+      #（依据与验证方法见 docs/database/operations-runbook.md）。
+      # 最坏情况内存预算约 1.26GB，其余留给 OS page cache，仍在 2g cgroup 内。
+      - -c
+      - shared_buffers=512MB
+      # planner 的 OS 缓存估计：cgroup 2g 扣除共享内存与连接内存后的保守值
+      - -c
+      - effective_cache_size=1GB
+      # 每个排序/哈希节点可用内存：20 个池连接 × 3 节点 × 4MB ≈ 240MB
+      - -c
+      - work_mem=4MB
+      # 手工 VACUUM / CREATE INDEX；autovacuum 单独用 autovacuum_work_mem 限流
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - autovacuum_work_mem=64MB
+      # 容量公式与副本预算见 runbook 2.1 节：4 副本 × 20 + 运维 10 + 3 = 93，
+      # 已接近上限；超过 4 副本必须同时调大并复核内存。
+      - -c
+      - max_connections=100
+      # SSD：随机读成本接近顺序读，并发 IO 队列可以更深
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - maintenance_io_concurrency=100
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uniplate}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env.prod 中设置 POSTGRES_PASSWORD}
