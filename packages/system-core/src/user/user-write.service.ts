@@ -369,30 +369,36 @@ export class UserWriteService {
       currentUser,
     );
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
-      const now = new Date();
-      let count = 0;
-      for (const id of bigintIds) {
-        const updated = await tx.sysUser.updateMany({
-          // 复用前置读检查的谓词（含数据范围）：检查与写入之间目标被
-          // 移出范围或并发删除时命中 0 行，不能静默成功
-          where: { ...where, userId: id },
-          data: buildAnonymizedUserUpdate(id, now),
-        });
-        count += updated.count;
-      }
-      // 任一目标未命中说明数据范围或存在性已变化：整批回滚，
-      // 不能把部分成功当成功返回
-      if (count !== bigintIds.length) {
-        throw new NotFoundException({
-          code: ERROR_CODES.USER_NOT_FOUND,
-          message: "部分用户不存在或无权操作",
-        });
-      }
-      await this.userRoleService.removeByUserIds(tx, bigintIds);
-      return { count };
-    });
+    // 满批量最多执行 100 次 updateMany 加关联删除，Prisma 默认 5s 事务超时
+    // 在高负载下会抛 P2028；与 statement_timeout（30s）/ pool_timeout（10s）
+    // 对齐，超时仍由全局过滤器映射为明确的并发冲突错误。
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
+        const now = new Date();
+        let count = 0;
+        for (const id of bigintIds) {
+          const updated = await tx.sysUser.updateMany({
+            // 复用前置读检查的谓词（含数据范围）：检查与写入之间目标被
+            // 移出范围或并发删除时命中 0 行，不能静默成功
+            where: { ...where, userId: id },
+            data: buildAnonymizedUserUpdate(id, now),
+          });
+          count += updated.count;
+        }
+        // 任一目标未命中说明数据范围或存在性已变化：整批回滚，
+        // 不能把部分成功当成功返回
+        if (count !== bigintIds.length) {
+          throw new NotFoundException({
+            code: ERROR_CODES.USER_NOT_FOUND,
+            message: "部分用户不存在或无权操作",
+          });
+        }
+        await this.userRoleService.removeByUserIds(tx, bigintIds);
+        return { count };
+      },
+      { timeout: 30_000, maxWait: 10_000 },
+    );
 
     await this.rbacCache.invalidateFor({
       entity: "user",
