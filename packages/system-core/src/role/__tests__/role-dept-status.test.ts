@@ -10,6 +10,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { SysRoleService } from "../sys-role.service";
+import { RoleAuthzService } from "../role-authz.service";
+import { RoleGrantService } from "../role-grant.service";
 
 /** 超管操作者 */
 const adminUser = {
@@ -76,7 +78,9 @@ function createService(prisma: any) {
     clearUserPermissionCaches: vi.fn(),
     clearAllPermissionCache: vi.fn(),
   };
-  return new SysRoleService(prisma, cache as any, cache as any);
+  const roleAuthz = new RoleAuthzService(prisma, cache as any);
+  const roleGrant = new RoleGrantService(prisma, cache as any, roleAuthz);
+  return new SysRoleService(prisma, cache as any, roleGrant, roleAuthz);
 }
 
 describe("SysRoleService.assignDepts 停用部门校验", () => {

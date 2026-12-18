@@ -8,6 +8,8 @@
  */
 
 import type { CurrentUser } from "@uniplate/server-core";
+import { RoleAuthzService } from "../role-authz.service";
+import { RoleGrantService } from "../role-grant.service";
 import { SysRoleService } from "../sys-role.service";
 
 /** 超管操作者 */
@@ -78,10 +80,20 @@ describe("SysRoleService", () => {
   let service: SysRoleService;
 
   beforeEach(() => {
+    const roleAuthz = new RoleAuthzService(
+      mockPrisma as any,
+      mockCacheHelper as any,
+    );
+    const roleGrant = new RoleGrantService(
+      mockPrisma as any,
+      mockCacheHelper as any,
+      roleAuthz,
+    );
     service = new SysRoleService(
       mockPrisma as any,
       mockCacheHelper as any,
-      mockCacheHelper as any,
+      roleGrant,
+      roleAuthz,
     );
     vi.clearAllMocks();
     mockPrisma.$transaction.mockImplementation(async (fn: any) =>
