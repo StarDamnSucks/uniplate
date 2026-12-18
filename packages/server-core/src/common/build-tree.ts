@@ -22,6 +22,14 @@ export interface BuildTreeOptions {
 }
 
 /**
+ * 树节点类型
+ *
+ * children 在运行时是递归的同构节点，因此类型也递归描述，
+ * 调用方无需再把 `children: T[]` 断言成更深的树节点类型。
+ */
+export type TreeNode<T> = T & { children: TreeNode<T>[] };
+
+/**
  * 将扁平列表构建为树形结构
  *
  * @param items - 扁平数据列表
@@ -36,13 +44,13 @@ export function buildTree<T extends Record<string, unknown>>(
   idKey = "id",
   parentKey = "parentId",
   options?: BuildTreeOptions,
-): (T & { children: T[] })[] {
+): TreeNode<T>[] {
   const rootValue = options?.rootValue ?? 0;
   const strict = options?.strict ?? false;
 
   // 使用字符串作 Map key，统一兼容 BigInt/Number/String 类型
-  const map = new Map<string, T & { children: T[] }>();
-  const roots: (T & { children: T[] })[] = [];
+  const map = new Map<string, TreeNode<T>>();
+  const roots: TreeNode<T>[] = [];
 
   // 第一遍：建立 Map，初始化 children（key 统一转换为字符串）
   for (const item of items) {
@@ -83,12 +91,12 @@ export function buildTree<T extends Record<string, unknown>>(
   // 环状数据（A.parent=B、B.parent=A）既不是根也不是孤儿，会从结果中消失；
   // 这里检测不可达节点并告警，避免静默丢整棵子树。
   const visited = new Set<string>();
-  const walk = (nodes: (T & { children: T[] })[]): void => {
+  const walk = (nodes: TreeNode<T>[]): void => {
     for (const node of nodes) {
       const key = String(node[idKey]);
       if (visited.has(key)) continue;
       visited.add(key);
-      walk(node.children as (T & { children: T[] })[]);
+      walk(node.children);
     }
   };
   walk(roots);

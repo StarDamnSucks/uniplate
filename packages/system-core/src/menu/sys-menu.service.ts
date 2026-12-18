@@ -13,7 +13,6 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
-import { buildTree } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService, type MenuCacheField } from "../rbac/rbac-cache.service";
@@ -28,8 +27,12 @@ import type { CurrentUser } from "@uniplate/server-core";
 import {
   filterActiveMenuTree,
   filterMenuTree,
-  MenuTreeNode,
 } from "./menu-tree";
+import {
+  MENU_SELECT,
+  toMenuTree,
+  type MenuTreeNode,
+} from "./menu-read-model";
 import { findUserRoleIds } from "../rbac/queries/role-membership-query";
 import { CreateMenuDto } from "./dto/create-menu.dto";
 import { UpdateMenuDto } from "./dto/update-menu.dto";
@@ -88,9 +91,10 @@ export class SysMenuService {
       async () => {
         // 软删除扩展自动过滤已删除记录
         const menus = await this.prisma.sysMenu.findMany({
+          select: MENU_SELECT,
           orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
         });
-        return buildTree(menus, "menuId") as MenuTreeNode[];
+        return toMenuTree(menus);
       },
       CACHE_TTL.MENUS_TREE,
     );
@@ -132,10 +136,11 @@ export class SysMenuService {
       async () => {
         // 软删除扩展自动过滤已删除记录
         const menus = await this.prisma.sysMenu.findMany({
+          select: MENU_SELECT,
           orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
         });
 
-        return buildTree(menus, "menuId") as MenuTreeNode[];
+        return toMenuTree(menus);
       },
       CACHE_TTL.MENUS_TREE,
     );
@@ -175,7 +180,7 @@ export class SysMenuService {
     const filter = (nodes: MenuTreeNode[]): MenuTreeNode[] =>
       nodes.flatMap((node) => {
         const children = node.children ? filter(node.children) : [];
-        if (allowedIds.has(String(node.menuId)) || children.length > 0) {
+        if (allowedIds.has(node.menuId) || children.length > 0) {
           return [{ ...node, children }];
         }
         return [];

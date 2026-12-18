@@ -59,7 +59,7 @@ export class SysMenuController {
   @RequireAnyPermissions("system:menu:list", "system:role:list")
   @ApiOperation({ summary: "查询全部菜单（管理用，含按钮与停用项）" })
   @ApiOkResponse({ type: [MenuResponseDto] })
-  async listAll() {
+  async listAll(): Promise<MenuResponseDto[]> {
     return this.sysMenuService.listAll();
   }
 
@@ -75,7 +75,7 @@ export class SysMenuController {
   async tree(
     @Req() req: AuthenticatedRequest,
     @Query() query?: MenuTreeQueryDto,
-  ) {
+  ): Promise<MenuResponseDto[]> {
     return this.sysMenuService.tree(query, req.user!);
   }
 

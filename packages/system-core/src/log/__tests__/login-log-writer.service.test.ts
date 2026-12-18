@@ -5,7 +5,10 @@
  */
 import { Logger } from "@nestjs/common";
 
-import { LoginLogWriter } from "../login-log-writer.service";
+import {
+  LOGIN_LOG_STATS,
+  LoginLogWriter,
+} from "../login-log-writer.service";
 
 describe("LoginLogWriter", () => {
   const create = vi.fn();
@@ -18,23 +21,32 @@ describe("LoginLogWriter", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.assign(LOGIN_LOG_STATS, {
+      written: 0,
+      retries: 0,
+      deadLettered: 0,
+      lost: 0,
+      pending: 0,
+    });
     create.mockResolvedValue({ infoId: BigInt(10) });
     update.mockResolvedValue({});
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     delete process.env.IP_GEO_API_URL;
   });
 
   it("把事件映射为统一的登录日志字段", async () => {
-    await writer.record({
+    writer.record({
       username: "admin",
       ip: "127.0.0.1",
       status: 1,
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     });
+    await writer.onApplicationShutdown();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -51,7 +63,8 @@ describe("LoginLogWriter", () => {
   });
 
   it("缺省 status/msg/ip 时使用与表默认值一致的字段", async () => {
-    await writer.record({ username: "nobody" });
+    writer.record({ username: "nobody" });
+    await writer.onApplicationShutdown();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -66,23 +79,115 @@ describe("LoginLogWriter", () => {
 
   it("超长用户名完整保留，不在此处截断", async () => {
     const username = "u".repeat(64);
-    await writer.record({ username });
+    writer.record({ username });
+    await writer.onApplicationShutdown();
 
     expect(create.mock.calls[0][0].data.username).toHaveLength(64);
   });
 
-  it("写入失败只告警，不向认证流程抛出", async () => {
+  it("record 同步返回，不等待数据库写入完成", async () => {
+    let release!: (value: { infoId: bigint }) => void;
+    create.mockReturnValueOnce(
+      new Promise<{ infoId: bigint }>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    const result = writer.record({ username: "admin" });
+
+    expect(result).toBeUndefined();
+    expect(LOGIN_LOG_STATS.pending).toBe(1);
+    expect(create).toHaveBeenCalledTimes(1);
+
+    release({ infoId: BigInt(10) });
+    await writer.onApplicationShutdown();
+    expect(LOGIN_LOG_STATS).toMatchObject({ written: 1, pending: 0 });
+  });
+
+  it("应用关闭时等待未完成的登录日志写完", async () => {
+    let release!: (value: { infoId: bigint }) => void;
+    create.mockReturnValueOnce(
+      new Promise<{ infoId: bigint }>((resolve) => {
+        release = resolve;
+      }),
+    );
+    writer.record({ username: "admin" });
+
+    let drained = false;
+    const shutdown = writer.onApplicationShutdown().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+
+    release({ infoId: BigInt(10) });
+    await shutdown;
+    expect(drained).toBe(true);
+    expect(LOGIN_LOG_STATS).toMatchObject({ written: 1, pending: 0 });
+  });
+
+  it("写入失败后自动重试，恢复时记录不丢失", async () => {
+    vi.useFakeTimers();
     const warn = vi
       .spyOn(Logger.prototype, "warn")
       .mockImplementation(() => {});
-    create.mockRejectedValueOnce(new Error("db down"));
+    create
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockResolvedValueOnce({ infoId: BigInt(10) });
 
-    await expect(writer.record({ username: "admin" })).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("登录日志写入失败"),
-      "db down",
-    );
-    warn.mockRestore();
+    try {
+      writer.record({ username: "admin" });
+      await vi.advanceTimersByTimeAsync(300);
+      await writer.onApplicationShutdown();
+
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(LOGIN_LOG_STATS).toMatchObject({
+        written: 1,
+        retries: 1,
+        lost: 0,
+        pending: 0,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("重试耗尽后计入丢失并告警，不向认证流程抛出", async () => {
+    vi.useFakeTimers();
+    const warn = vi
+      .spyOn(Logger.prototype, "warn")
+      .mockImplementation(() => {});
+    const error = vi
+      .spyOn(Logger.prototype, "error")
+      .mockImplementation(() => {});
+    create.mockRejectedValue(new Error("db down"));
+
+    try {
+      expect(writer.record({ username: "admin" })).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(700);
+      await writer.onApplicationShutdown();
+
+      expect(create).toHaveBeenCalledTimes(3);
+      expect(LOGIN_LOG_STATS).toMatchObject({
+        written: 0,
+        retries: 2,
+        deadLettered: 0,
+        lost: 1,
+        pending: 0,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("登录日志写入失败"),
+        "db down",
+      );
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("登录日志写入失败，重试耗尽"),
+      );
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("db down"));
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("公网 IP 且配置 Geo API 时异步补全归属地", async () => {
@@ -103,7 +208,8 @@ describe("LoginLogWriter", () => {
       }),
     );
 
-    await writer.record({ username: "admin", ip: "8.8.8.8" });
+    writer.record({ username: "admin", ip: "8.8.8.8" });
+    await writer.onApplicationShutdown();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({ loginLocation: "" }),
@@ -121,7 +227,8 @@ describe("LoginLogWriter", () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
 
-    await writer.record({ username: "admin", ip: "192.168.1.2" });
+    writer.record({ username: "admin", ip: "192.168.1.2" });
+    await writer.onApplicationShutdown();
 
     expect(fetch).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();

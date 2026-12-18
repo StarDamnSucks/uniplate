@@ -14,6 +14,36 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { CurrentUser } from "@uniplate/server-core";
+import { MENU_SELECT, type MenuSelectRow } from "../menu-read-model";
+
+/**
+ * 构造一条 MENU_SELECT 查询结果
+ *
+ * 只覆盖用例关心的字段，其余用与数据库一致的默认值填充
+ * （主键为 bigint、时间为 Date）。
+ */
+function menuRow(overrides: Partial<MenuSelectRow> = {}): MenuSelectRow {
+  const time = new Date("2026-01-01T00:00:00.000Z");
+  return {
+    menuId: 1n,
+    menuName: "菜单",
+    menuType: 0,
+    orderNum: 0,
+    routerName: "",
+    parentId: 0n,
+    path: null,
+    permission: null,
+    metaInfo: "{}",
+    status: 1,
+    remark: null,
+    creatorId: null,
+    createTime: time,
+    updaterId: null,
+    updateTime: time,
+    deletedAt: null,
+    ...overrides,
+  };
+}
 
 /** 超管操作者 */
 const adminUser: CurrentUser = {
@@ -91,15 +121,7 @@ describe("SysMenuService", () => {
   describe("tree", () => {
     it("停用角色不应参与菜单授权", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        {
-          menuId: 1,
-          parentId: 0,
-          menuName: "System",
-          menuType: 0,
-          orderNum: 1,
-          status: 1,
-          deletedAt: null,
-        },
+        menuRow({ menuId: 1n, menuName: "System", orderNum: 1 }),
       ]);
       mockPrisma.sysRole.findMany.mockResolvedValue([]);
 
@@ -120,34 +142,10 @@ describe("SysMenuService", () => {
 
     it("应将扁平菜单列表构建为树形结构", async () => {
       const menus = [
-        {
-          menuId: 1,
-          parentId: 0,
-          menuName: "System",
-          deletedAt: null,
-          status: 1,
-        },
-        {
-          menuId: 2,
-          parentId: 1,
-          menuName: "Users",
-          deletedAt: null,
-          status: 1,
-        },
-        {
-          menuId: 3,
-          parentId: 1,
-          menuName: "Roles",
-          deletedAt: null,
-          status: 1,
-        },
-        {
-          menuId: 4,
-          parentId: 0,
-          menuName: "Monitor",
-          deletedAt: null,
-          status: 1,
-        },
+        menuRow({ menuId: 1n, menuName: "System" }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users" }),
+        menuRow({ menuId: 3n, parentId: 1n, menuName: "Roles" }),
+        menuRow({ menuId: 4n, menuName: "Monitor" }),
       ];
       mockPrisma.sysMenu.findMany.mockResolvedValue(menus);
 
@@ -167,8 +165,8 @@ describe("SysMenuService", () => {
 
     it("menuType=0 也应复用完整树缓存并只过滤返回结果", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
-        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users", menuType: 1 }),
       ]);
 
       const result = await service.tree({ menuType: 0 }, adminUser);
@@ -184,16 +182,17 @@ describe("SysMenuService", () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([]);
       await service.tree(undefined, adminUser);
       expect(mockPrisma.sysMenu.findMany).toHaveBeenCalledWith({
+        select: MENU_SELECT,
         orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
       });
     });
 
     it("非管理员只返回角色被授权的菜单及其祖先", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
-        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
-        { menuId: 3, parentId: 1, menuName: "Roles", menuType: 1 , status: 1 },
-        { menuId: 4, parentId: 0, menuName: "Monitor", menuType: 0 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users", menuType: 1 }),
+        menuRow({ menuId: 3n, parentId: 1n, menuName: "Roles", menuType: 1 }),
+        menuRow({ menuId: 4n, menuName: "Monitor", menuType: 0 }),
       ]);
       // 只授权子菜单 Users
       mockPrisma.sysRoleMenu.findMany.mockResolvedValue([{ menuId: 2n }]);
@@ -221,7 +220,7 @@ describe("SysMenuService", () => {
     it("非管理员没有任何角色时返回空树", async () => {
       mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
       ]);
 
       const result = await service.tree(undefined, {
@@ -241,8 +240,8 @@ describe("SysMenuService", () => {
 
     it("角色只授权父目录时保留父目录但清空子节点", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
-        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users", menuType: 1 }),
       ]);
       mockPrisma.sysRoleMenu.findMany.mockResolvedValue([{ menuId: 1n }]);
 
@@ -268,9 +267,9 @@ describe("SysMenuService", () => {
         { roleId: 6n },
       ]);
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
-        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
-        { menuId: 3, parentId: 1, menuName: "Roles", menuType: 1 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users", menuType: 1 }),
+        menuRow({ menuId: 3n, parentId: 1n, menuName: "Roles", menuType: 1 }),
       ]);
       mockPrisma.sysRoleMenu.findMany.mockResolvedValue([
         { menuId: 2n },
@@ -300,8 +299,8 @@ describe("SysMenuService", () => {
 
     it("管理员返回完整树", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        { menuId: 1, parentId: 0, menuName: "System", menuType: 0 , status: 1 },
-        { menuId: 2, parentId: 1, menuName: "Users", menuType: 1 , status: 1 },
+        menuRow({ menuId: 1n, menuName: "System", menuType: 0 }),
+        menuRow({ menuId: 2n, parentId: 1n, menuName: "Users", menuType: 1 }),
       ]);
 
       const result = await service.tree(undefined, {
@@ -324,24 +323,15 @@ describe("SysMenuService", () => {
   describe("listAll", () => {
     it("应返回包含停用菜单和按钮的完整树", async () => {
       mockPrisma.sysMenu.findMany.mockResolvedValue([
-        {
-          menuId: 1,
-          parentId: 0,
-          menuName: "System",
-          menuType: 0,
-          orderNum: 1,
-          status: 1,
-          deletedAt: null,
-        },
-        {
-          menuId: 2,
-          parentId: 1,
+        menuRow({ menuId: 1n, menuName: "System", orderNum: 1 }),
+        menuRow({
+          menuId: 2n,
+          parentId: 1n,
           menuName: "Delete",
           menuType: 2,
           orderNum: 2,
           status: 0,
-          deletedAt: null,
-        },
+        }),
       ]);
 
       const result = await service.listAll();
@@ -353,6 +343,7 @@ describe("SysMenuService", () => {
         600,
       );
       expect(mockPrisma.sysMenu.findMany).toHaveBeenCalledWith({
+        select: MENU_SELECT,
         orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
       });
       expect(result).toHaveLength(1);
