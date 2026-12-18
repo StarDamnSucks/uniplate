@@ -12,6 +12,11 @@
 
 // ── 装配入口 ──
 export { SystemModule } from "./system.module";
+export { AuthModule } from "./auth/auth.module";
+export { SysUserModule } from "./user/sys-user.module";
+export { SysRoleModule } from "./role/sys-role.module";
+export { SysMenuModule } from "./menu/sys-menu.module";
+export { SysDeptModule } from "./dept/sys-dept.module";
 export { SysLogModule } from "./log/sys-log.module";
 
 // ── 全局守卫与权限装饰器 ──
