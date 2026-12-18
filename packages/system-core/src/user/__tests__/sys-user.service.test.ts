@@ -848,12 +848,21 @@ describe("SysUserService", () => {
   });
 
   describe("batchUpdateStatus", () => {
+    /** 构造事务内的 tx mock，并让 $transaction 直接执行回调 */
+    function mockStatusTx(count: number) {
+      const tx = {
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+      return tx;
+    }
+
     it("批量停用应撤销 Refresh Token", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([
         { userId: BigInt(2) },
         { userId: BigInt(3) },
       ]);
-      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 2 });
+      const tx = mockStatusTx(2);
 
       const result = await service.batchUpdateStatus(
         { ids: ["2", "3"], status: 0 },
@@ -861,7 +870,8 @@ describe("SysUserService", () => {
       );
 
       expect(result).toEqual({ count: 2 });
-      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+      // 写入必须发生在事务内，命中行数不足时才能整体回滚
+      expect(tx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: { in: [BigInt(2), BigInt(3)] } },
         data: {
           status: 0,
@@ -869,6 +879,7 @@ describe("SysUserService", () => {
           authVersion: { increment: 1 },
         },
       });
+      expect(mockPrisma.sysUser.updateMany).not.toHaveBeenCalled();
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
         ids: ["2", "3"],
@@ -878,11 +889,11 @@ describe("SysUserService", () => {
 
     it("批量启用不应修改 Refresh Token", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([{ userId: BigInt(2) }]);
-      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+      const tx = mockStatusTx(1);
 
       await service.batchUpdateStatus({ ids: ["2"], status: 1 }, adminUser);
 
-      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+      expect(tx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: { in: [BigInt(2)] } },
         data: { status: 1 },
       });
@@ -895,13 +906,33 @@ describe("SysUserService", () => {
       ).rejects.toThrow("不能停用当前登录用户");
     });
 
-    it("并发删除导致命中行数不足时应报 404 而不是静默成功", async () => {
-      mockPrisma.sysUser.findMany.mockResolvedValue([{ userId: BigInt(2) }]);
-      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+    it("并发删除导致命中行数不足时应报 404 且不写缓存", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2) },
+        { userId: BigInt(3) },
+      ]);
+      // 第二个目标在检查后被并发删除/移出数据范围，只命中一行
+      const tx = mockStatusTx(1);
 
       await expect(
-        service.batchUpdateStatus({ ids: ["2"], status: 1 }, adminUser),
+        service.batchUpdateStatus({ ids: ["2", "3"], status: 1 }, adminUser),
       ).rejects.toThrow("部分用户不存在或无权操作");
+
+      // 异常必须抛在事务回调内，由事务整体回滚；缓存也不能被清理
+      expect(tx.sysUser.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
+    });
+
+    it("批量状态事务应显式设置 timeout", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([{ userId: BigInt(2) }]);
+      mockStatusTx(1);
+
+      await service.batchUpdateStatus({ ids: ["2"], status: 1 }, adminUser);
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({ timeout: expect.any(Number) }),
+      );
     });
   });
 
