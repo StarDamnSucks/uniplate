@@ -1,15 +1,13 @@
-import { Global, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
 import { RedisService } from "./redis.service";
 import { CacheHelper } from "../../common/helpers/cache-helper";
 
 /**
- * Redis 全局模块
+ * Redis 模块
  *
- * 注册为全局模块，使 RedisService 和 CacheHelper 可在任何模块中通过依赖注入使用，
- * 无需在各模块中重复导入。
- *
+ * 注册 RedisService 与 CacheHelper。本模块不使用 @Global()：需要缓存的模块必须
+ * 显式导入 ServerCoreModule（由它聚合并导出本模块），让依赖关系留在模块图上。
  */
-@Global()
 @Module({
   providers: [RedisService, CacheHelper],
   exports: [RedisService, CacheHelper],

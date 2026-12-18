@@ -42,6 +42,10 @@ import { createPinoHttpOptions } from "@/config/logger";
       }),
     }),
     ThrottlerModule.forRootAsync({
+      // 动态模块拥有独立的注入作用域，不继承 AppModule 的 imports；
+      // 必须在 forRootAsync 的 imports 中显式声明 ServerCoreModule，
+      // 否则 RedisService 不可见（去掉 RedisModule 的 @Global 后会 DI 失败）。
+      imports: [ServerCoreModule],
       inject: [RedisService],
       useFactory: (redis: RedisService) => ({
         throttlers: [

@@ -1,18 +1,16 @@
 /**
  * @file 领域模块独立装配测试
  *
- * 每个用例只导入「基础设施模块 + 单个领域模块」，断言该模块对外导出的
- * Service/Provider 都能解析。领域模块若漏声明 imports（依赖别的模块被
- * @Global 隐式提供），这里会直接 DI 失败，从而把依赖缺口钉在模块图上。
+ * 每个用例只导入单个领域模块，断言该模块对外导出的 Service/Provider 都能解析。
+ * 领域模块必须自己显式导入 ServerCoreModule（基础设施）与 RbacModule 等业务依赖；
+ * 若漏声明 imports，这里会直接 DI 失败，从而把依赖缺口钉在模块图上。
  */
 import { Test } from "@nestjs/testing";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   OPERATION_LOG_WRITER,
-  PrismaModule,
   PrismaService,
-  RedisModule,
   RedisService,
 } from "@uniplate/server-core";
 import { AuthModule } from "../auth/auth.module";
@@ -108,12 +106,11 @@ const cases: ModuleCase[] = [
 
 describe.each(cases)("$name 单独装配", ({ module, exported }) => {
   it(
-    "只导入基础设施模块即可解析全部导出",
+    "只导入单个领域模块即可解析全部导出",
     async () => {
       const moduleRef = await Test.createTestingModule({
-        // Prisma/Redis 是基础设施全局模块，对应生产里 ServerCoreModule 的角色；
-        // 业务模块必须自己声明对 RbacModule 等业务依赖。
-        imports: [PrismaModule, RedisModule, module as never],
+        // 领域模块自己声明 ServerCoreModule（Prisma/Redis）与业务模块依赖。
+        imports: [module as never],
       })
         .overrideProvider(PrismaService)
         .useValue(prismaMock)

@@ -1,14 +1,13 @@
 /**
- * @file Prisma 全局模块
+ * @file Prisma 模块
  *
- * 将 PrismaService 注册为全局可注入服务，
- * 所有功能模块无需单独导入即可使用
+ * 注册 PrismaService。本模块不使用 @Global()：需要数据库访问的模块必须显式导入
+ * ServerCoreModule（由它聚合并导出本模块），让「谁访问数据库」留在模块图上。
  */
 
-import { Global, Module } from "@nestjs/common";
+import { Module } from "@nestjs/common";
 import { PrismaService } from "./prisma.service";
 
-@Global()
 @Module({
   providers: [PrismaService],
   exports: [PrismaService],

@@ -5,8 +5,10 @@
  * 扫描 `packages/system-core/src/<domain>/*.module.ts` 下的领域模块，
  * 校验它们同时出现在 `system.module.ts` 的 imports 与 exports 数组中。
  * 只导入不导出会导致消费方无法注入该域 Service；预期路径缺失时直接失败。
- * 同时禁止领域模块使用 `@Global()`：业务依赖必须写在 imports 里，
- * 否则单独复用领域模块时 DI 失败，模块图也看不出真实依赖。
+ * 同时校验：
+ * - server-core / system-core 的模块都不得使用 `@Global()`；
+ * - 每个领域模块显式导入 `ServerCoreModule`（基础设施依赖留在模块图上）；
+ * - `ServerCoreModule` 聚合导入并导出 `PrismaModule` / `RedisModule`。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -108,10 +110,40 @@ export function findModuleIssues(found, imported, exported, localImportNames) {
   };
 }
 
+/**
+ * 找出未显式导入基础设施聚合模块的领域模块
+ *
+ * @param {Array<{ name: string, imports: Set<string> | null }>} modules - 领域模块及其 imports
+ * @returns {string[]}
+ */
+export function findMissingInfraImports(modules) {
+  return modules
+    .filter(({ imports }) => !imports?.has("ServerCoreModule"))
+    .map(({ name }) => name);
+}
+
+/**
+ * 找出 ServerCoreModule 聚合声明缺少的基础设施模块
+ *
+ * @param {Set<string> | null} imported - ServerCoreModule.imports
+ * @param {Set<string> | null} exported - ServerCoreModule.exports
+ * @returns {string[]}
+ */
+export function findInfrastructureAggregationIssues(imported, exported) {
+  return ["PrismaModule", "RedisModule"].filter(
+    (name) => !imported?.has(name) || !exported?.has(name),
+  );
+}
+
 function run() {
   const root = repoRoot();
   const src = path.join(root, "packages/system-core/src");
   const aggregator = path.join(src, "system.module.ts");
+  const serverCoreSrc = path.join(root, "packages/server-core/src");
+  const serverCoreAggregator = path.join(
+    serverCoreSrc,
+    "server-core.module.ts",
+  );
 
   if (!fs.existsSync(src) || !fs.statSync(src).isDirectory()) {
     console.error(`✖ 预期目录不存在：${path.relative(root, src)}`);
@@ -121,20 +153,43 @@ function run() {
     console.error(`✖ 预期文件不存在：${path.relative(root, aggregator)}`);
     return 1;
   }
+  if (!fs.existsSync(serverCoreSrc) || !fs.statSync(serverCoreSrc).isDirectory()) {
+    console.error(`✖ 预期目录不存在：${path.relative(root, serverCoreSrc)}`);
+    return 1;
+  }
+  if (!fs.existsSync(serverCoreAggregator)) {
+    console.error(
+      `✖ 预期文件不存在：${path.relative(root, serverCoreAggregator)}`,
+    );
+    return 1;
+  }
 
   const found = new Set();
   const globalModules = [];
+  const domainImports = [];
   for (const file of walk(src, {
     skip: new Set(["node_modules", "__tests__", "dist", "coverage"]),
   })) {
     if (!file.endsWith(".module.ts") || file === aggregator) continue;
     const source = fs.readFileSync(file, "utf8");
+    const imports = readArrayFromSource(source, "imports");
     for (const match of source.matchAll(
       /^[ \t]*export\s+class\s+(\w+Module)\b/gm,
     )) {
       found.add(match[1]);
+      domainImports.push({ name: match[1], imports });
     }
     if (hasGlobalDecorator(source)) {
+      globalModules.push(path.relative(root, file));
+    }
+  }
+
+  // 基础设施模块同样不得全局注册：Prisma/Redis 必须由业务模块显式导入。
+  for (const file of walk(serverCoreSrc, {
+    skip: new Set(["node_modules", "__tests__", "dist", "coverage"]),
+  })) {
+    if (!file.endsWith(".module.ts")) continue;
+    if (hasGlobalDecorator(fs.readFileSync(file, "utf8"))) {
       globalModules.push(path.relative(root, file));
     }
   }
@@ -165,15 +220,42 @@ function run() {
     exported,
     localImportNames,
   );
+  const missingInfraImports = findMissingInfraImports(domainImports);
+
+  const serverCoreAggregatorSrc = fs.readFileSync(serverCoreAggregator, "utf8");
+  const infraIssues = findInfrastructureAggregationIssues(
+    readArrayFromSource(serverCoreAggregatorSrc, "imports"),
+    readArrayFromSource(serverCoreAggregatorSrc, "exports"),
+  );
 
   if (globalModules.length) {
     console.error(
-      "领域模块不得使用 @Global()（请在 imports/exports 中显式声明依赖）：",
+      "server-core / 领域模块不得使用 @Global()（请在 imports/exports 中显式声明依赖）：",
       globalModules,
     );
   }
 
-  if (missingImports.length || missingExports.length || dangling.length) {
+  if (missingInfraImports.length) {
+    console.error(
+      "领域模块未显式导入 ServerCoreModule（基础设施依赖必须留在模块图上）：",
+      missingInfraImports,
+    );
+  }
+
+  if (infraIssues.length) {
+    console.error(
+      "ServerCoreModule 必须在 imports 与 exports 中聚合 PrismaModule / RedisModule：",
+      infraIssues,
+    );
+  }
+
+  if (
+    missingImports.length ||
+    missingExports.length ||
+    dangling.length ||
+    missingInfraImports.length ||
+    infraIssues.length
+  ) {
     if (missingImports.length)
       console.error("未在 imports 注册：", missingImports);
     if (missingExports.length)
@@ -182,7 +264,9 @@ function run() {
     return 1;
   }
   if (globalModules.length) return 1;
-  console.log(`✔ 系统领域模块注册一致（${found.size} 个，无 @Global）`);
+  console.log(
+    `✔ 系统领域模块注册一致（${found.size} 个，均显式导入 ServerCoreModule，无 @Global）`,
+  );
   return 0;
 }
 
