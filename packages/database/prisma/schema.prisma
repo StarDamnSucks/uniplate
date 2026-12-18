@@ -53,6 +53,8 @@ model SysLoginInfo {
   loginTime       DateTime @default(now()) @map("login_time") @db.Timestamptz(3) // 登录时间
 
   @@index([loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_time_id_idx")
+  // 数据权限按「可见用户名集合」过滤后仍按时间倒序分页，见 #188
+  @@index([username, loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_username_time_id_idx")
   @@index([username(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_login_info_username_trgm_idx")
   @@index([ipAddress(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_login_info_ip_address_trgm_idx")
   @@index([status, loginTime(sort: Desc)], map: "sys_login_info_status_time_idx")
@@ -122,6 +124,9 @@ model SysOperationLog {
   operationTime    DateTime @default(now()) @map("operation_time") @db.Timestamptz(3)
 
   @@index([operationTime(sort: Desc), operationId(sort: Desc)], map: "sys_operation_log_time_id_idx")
+  // 数据权限按 dept_id / user_id 过滤后仍按时间倒序分页，见 #188
+  @@index([deptId, operationTime(sort: Desc), operationId(sort: Desc)], map: "sys_operation_log_dept_time_id_idx")
+  @@index([userId, operationTime(sort: Desc), operationId(sort: Desc)], map: "sys_operation_log_user_time_id_idx")
   // 模糊查询只保留 username：request_module 是固定小词表、operator_ip 无查询路径，
   // 两者的 GIN 写放大大于收益，见 20261218140000_log_trgm_index_review 迁移与
   // docs/reports/2026-12-18-gin-trgm-index-review.md

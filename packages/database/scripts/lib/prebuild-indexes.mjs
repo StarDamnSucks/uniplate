@@ -25,6 +25,29 @@
  * @type {Record<string, PrebuildIndex[]>}
  */
 export const PREBUILD_INDEXES = {
+  "20261219090000_log_data_scope_indexes": [
+    {
+      table: "sys_operation_log",
+      index: "sys_operation_log_dept_time_id_idx",
+      createSql:
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "sys_operation_log_dept_time_id_idx" ' +
+        'ON "sys_operation_log" ("dept_id", "operation_time" DESC, "operation_id" DESC)',
+    },
+    {
+      table: "sys_operation_log",
+      index: "sys_operation_log_user_time_id_idx",
+      createSql:
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "sys_operation_log_user_time_id_idx" ' +
+        'ON "sys_operation_log" ("user_id", "operation_time" DESC, "operation_id" DESC)',
+    },
+    {
+      table: "sys_login_info",
+      index: "sys_login_info_username_time_id_idx",
+      createSql:
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "sys_login_info_username_time_id_idx" ' +
+        'ON "sys_login_info" ("username", "login_time" DESC, "info_id" DESC)',
+    },
+  ],
   "20261217003000_sys_user_dept_status_time_index": [
     {
       table: "sys_user",
