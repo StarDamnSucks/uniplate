@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
-FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 
-RUN corepack enable
 WORKDIR /app
 
 # 先只拷贝清单与锁文件：依赖层只在依赖变化时失效，
@@ -17,6 +16,8 @@ COPY packages/contracts/package.json ./packages/contracts/package.json
 # 根 postinstall 会执行 prisma generate，schema 必须先于 install 就位
 COPY packages/database/prisma/schema.prisma ./packages/database/prisma/schema.prisma
 
+# Node.js 25+ 不再内置 corepack：从 package.json 的 packageManager 安装同一版本 pnpm。
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm install --frozen-lockfile
 
 # 依赖装好后再拷源码，最大化复用上面的依赖层
@@ -38,7 +39,7 @@ USER app
 
 CMD ["packages/database/node_modules/.bin/ts-node", "packages/database/prisma/seed.ts"]
 
-FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS runner
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 
 RUN addgroup -S app && adduser -S app -G app
 

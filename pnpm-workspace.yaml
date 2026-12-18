@@ -21,8 +21,8 @@ overrides:
   multer: ^2.5.0
   deepmerge-ts: ^8.0.0
   "@nestjs/swagger>js-yaml": ^5.4.1
-  # 统一 @types/node，避免 pnpm 为可选 peer 解析出额外的 26.x 副本
-  "@types/node": 22.20.5
+  # 统一 @types/node，避免 pnpm 为可选 peer 解析出额外的副本
+  "@types/node": 26.6.12
   # 修复 effect@3.21.0 ReDoS（GHSA-7589-6fvf-x4pw）：Prisma config 与 hookform resolvers 的传递依赖
   effect: ^3.22.1
   # 以下为开发/构建/测试链的高危告警（不进生产镜像）

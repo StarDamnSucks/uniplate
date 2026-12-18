@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-- Node.js >= 22（见 `.nvmrc`）
+- Node.js >= 26（见 `.nvmrc`）
 - pnpm 11
 - Docker（PostgreSQL / Redis / 集成测试 / E2E）
 

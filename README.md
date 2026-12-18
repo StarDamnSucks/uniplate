@@ -55,7 +55,7 @@ tests/
 
 ## 快速开始
 
-环境要求：Node.js >= 22（见 `.nvmrc`）、pnpm 11、Docker。
+环境要求：Node.js >= 26（见 `.nvmrc`）、pnpm 11、Docker。
 
 ```bash
 pnpm install

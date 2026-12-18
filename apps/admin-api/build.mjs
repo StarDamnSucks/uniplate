@@ -30,7 +30,7 @@ await build({
   entryPoints: ["src/main.ts"],
   bundle: true,
   platform: "node",
-  target: "node22",
+  target: "node26",
   format: "cjs",
   outfile: "dist/main.js",
   // 生产镜像拷贝整个 dist：带 sourcemap 会把源码随镜像一起发布，
