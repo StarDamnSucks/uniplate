@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 
-RUN corepack enable
 WORKDIR /app
 
 # 先只拷贝清单与锁文件，让依赖层在源码变化时仍然命中缓存
@@ -12,7 +11,11 @@ COPY apps/admin-api/package.json ./apps/admin-api/package.json
 COPY packages/server-core/package.json ./packages/server-core/package.json
 COPY packages/system-core/package.json ./packages/system-core/package.json
 COPY packages/database/package.json ./packages/database/package.json
+# 根 postinstall 会执行 prisma generate，schema 必须先于 install 就位
+COPY packages/database/prisma/schema.prisma ./packages/database/prisma/schema.prisma
 
+# Node.js 25+ 不再内置 corepack：从 package.json 的 packageManager 安装同一版本 pnpm。
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm install --frozen-lockfile
 
 COPY . .
