@@ -1,0 +1,19 @@
+[Unit]
+Description=Uniplate PostgreSQL 每日备份
+Documentation=file:/opt/uniplate/docker/backup/README.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/uniplate
+EnvironmentFile=/etc/uniplate/backup.env
+ExecStart=/usr/bin/env bash /opt/uniplate/scripts/db-backup-cron.sh
+# 备份是低优先级批任务，避免与 API 抢 IO/CPU
+Nice=10
+IOSchedulingClass=idle
+# 大库 + 上传可能较慢；超时后 systemd 会杀死进程，心跳服务随后告警
+TimeoutStartSec=2h

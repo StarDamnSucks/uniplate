@@ -19,6 +19,26 @@ if [[ ! -f "$file" ]]; then
   exit 1
 fi
 
+# 加密备份（*.age）先解密到 600 临时文件；后续校验/恢复全部复用原流程。
+# 临时文件由 EXIT trap 清理，且最终 cleanup() 也会删除，避免中途替换 trap 后泄漏。
+source_file="$file"
+decrypted_tmp=""
+trap 'if [[ -n "${decrypted_tmp:-}" ]]; then rm -f "$decrypted_tmp"; fi' EXIT
+if [[ "$file" == *.age ]]; then
+  if [[ -z "${BACKUP_AGE_IDENTITY_FILE:-}" ]]; then
+    echo "恢复加密备份需要设置 BACKUP_AGE_IDENTITY_FILE（age 私钥文件）" >&2
+    exit 1
+  fi
+  if ! command -v age >/dev/null 2>&1; then
+    echo "缺少 age 命令，无法解密备份" >&2
+    exit 1
+  fi
+  decrypted_tmp="$(mktemp "${TMPDIR:-/tmp}/uniplate-restore.XXXXXX")"
+  age -d -i "$BACKUP_AGE_IDENTITY_FILE" -o "$decrypted_tmp" "$file"
+  chmod 600 "$decrypted_tmp"
+  file="$decrypted_tmp"
+fi
+
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-uniplate}"
 POSTGRES_DB="${POSTGRES_DB:-}"
 POSTGRES_USER="${POSTGRES_USER:-}"
@@ -61,7 +81,10 @@ validate_dump() {
 }
 
 echo "恢复目标: project=$COMPOSE_PROJECT_NAME db=$POSTGRES_DB user=$POSTGRES_USER"
-echo "恢复文件: $file"
+echo "恢复文件: $source_file"
+if [[ "$file" != "$source_file" ]]; then
+  echo "已解密到临时文件: $file"
+fi
 echo "警告：请确认 API 已停止，避免恢复期间继续写入。" >&2
 
 # 恢复期间 API 写入会落到旧库，切换后随旧库成为备份而无声丢失。
@@ -145,6 +168,9 @@ rollback_switch() {
 
 cleanup() {
   local status=$?
+  if [[ -n "${decrypted_tmp:-}" ]]; then
+    rm -f "$decrypted_tmp"
+  fi
   if [[ "$phase" == "switching" ]]; then
     if rollback_switch; then
       # 回滚后临时库仍可保留，便于人工排查；若临时库已被改名则不存在。
