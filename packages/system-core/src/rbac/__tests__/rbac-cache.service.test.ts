@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common";
-import { CACHE_VERSION_TTL } from "@uniplate/contracts";
+import { CACHE_VERSION_TTL } from "@uniplate/contracts/server";
 import { CACHE_TTL } from "@uniplate/server-core";
 
 import { RbacCacheService } from "../rbac-cache.service";

@@ -1,6 +1,6 @@
 import type { MenuResponse } from "@/types/api";
 import type { TransformedMenu } from "@/types/models";
-import { MENU_TYPE, STATUS } from "@uniplate/contracts";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 import { optString, reqString } from "./common";
 

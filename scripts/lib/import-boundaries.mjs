@@ -16,13 +16,23 @@ import { walk } from "./repo.mjs";
 export const RULES = [
   {
     from: "packages/server-core",
-    forbid: ["@uniplate/system-core", "@uniplate/database", "admin-api", "admin-web"],
+    forbid: [
+      "@uniplate/system-core",
+      "@uniplate/database",
+      "admin-api",
+      "admin-web",
+    ],
     code: "forbidden-direction",
     reason: "平台层不得依赖业务层/契约包/应用层",
   },
   {
     from: "packages/database",
-    forbid: ["@uniplate/server-core", "@uniplate/system-core", "admin-api", "admin-web"],
+    forbid: [
+      "@uniplate/server-core",
+      "@uniplate/system-core",
+      "admin-api",
+      "admin-web",
+    ],
     code: "forbidden-direction",
     reason: "契约包不得依赖运行时包/应用层",
   },
@@ -40,13 +50,22 @@ export const RULES = [
   },
   {
     from: "apps/admin-web",
+    forbid: ["@uniplate/contracts"],
+    allow: ["@uniplate/contracts/client"],
+    code: "frontend-contract-entry",
+    reason:
+      "前端只能 import @uniplate/contracts/client（禁止契约根入口与 server-only 子路径）",
+  },
+  {
+    from: "apps/admin-web",
     forbid: [
       "@uniplate/server-core",
       "@uniplate/system-core",
       "@uniplate/database",
     ],
     code: "frontend-backend-import",
-    reason: "前端不得 import 后端运行时包（共享契约请用 @uniplate/contracts）",
+    reason:
+      "前端不得 import 后端运行时包（共享契约请用 @uniplate/contracts/client）",
   },
 ];
 
@@ -63,9 +82,7 @@ function matches(pattern, specifier) {
 
 /** 包名本身或其子路径 */
 function isPackageSpecifier(packageName, specifier) {
-  return (
-    specifier === packageName || specifier.startsWith(`${packageName}/`)
-  );
+  return specifier === packageName || specifier.startsWith(`${packageName}/`);
 }
 
 /**
@@ -95,8 +112,7 @@ export function extractSpecifiers(source, fileName = "source.ts") {
   /** @param {ts.Node} node @param {string} specifier */
   const add = (node, specifier) => {
     const position = node.getStart(sourceFile);
-    const line =
-      sourceFile.getLineAndCharacterOfPosition(position).line + 1;
+    const line = sourceFile.getLineAndCharacterOfPosition(position).line + 1;
     found.push({ specifier, line, position });
   };
 
@@ -164,9 +180,12 @@ export function classifySpecifier({
   }
 
   const packageDir = packageRoot.split(path.sep).slice(-2).join("/");
-  const rule = RULES.find((item) => item.from === packageDir);
-  if (rule?.forbid.some((pattern) => matches(pattern, specifier))) {
-    return rule.code;
+  // 同一来源可以有多条规则；`allow` 精确放行例外入口，避免被包名前缀误伤
+  for (const rule of RULES.filter((item) => item.from === packageDir)) {
+    if (rule.allow?.includes(specifier)) continue;
+    if (rule.forbid.some((pattern) => matches(pattern, specifier))) {
+      return rule.code;
+    }
   }
 
   if (specifier.startsWith(".")) {

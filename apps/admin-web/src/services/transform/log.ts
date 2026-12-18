@@ -7,7 +7,7 @@ import type {
   TransformedLoginLog,
   TransformedOperationLog,
 } from "@/types/models";
-import { LOG_STATUS } from "@uniplate/contracts";
+import { LOG_STATUS } from "@uniplate/contracts/client";
 
 import { optString, reqString } from "./common";
 

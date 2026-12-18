@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DATA_SCOPE, MENU_TYPE, STATUS } from "@uniplate/contracts";
+import { DATA_SCOPE, MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 import { parseDataScope, parseMenuType, parseStatus } from "../enum-values";
 

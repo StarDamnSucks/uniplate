@@ -1,6 +1,6 @@
 import type { DeptOptionDto, DeptResponse } from "@/types/api";
 import type { TransformedDept, TransformedDeptOption } from "@/types/models";
-import { STATUS } from "@uniplate/contracts";
+import { STATUS } from "@uniplate/contracts/client";
 
 import { optString, reqString } from "./common";
 

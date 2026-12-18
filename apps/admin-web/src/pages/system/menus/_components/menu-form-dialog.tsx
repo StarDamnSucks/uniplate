@@ -32,7 +32,7 @@ import {
   createMenuFormSchema,
   type MenuFormValues,
 } from "./menu-form-payload";
-import { MENU_TYPE, STATUS } from "@uniplate/contracts";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 const DEFAULT_VALUES: MenuFormValues = {
   menuName: "",

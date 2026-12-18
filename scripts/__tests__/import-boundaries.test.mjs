@@ -142,16 +142,55 @@ test("拦截前端 import 后端包", () => {
   );
 });
 
-test("允许前端 import 共享契约包", () => {
+test("允许前端 import client-safe 契约入口", () => {
   assert.equal(
     classify(
       "/repo/apps/admin-web/src/a.ts",
-      "@uniplate/contracts",
+      "@uniplate/contracts/client",
       "/repo/apps/admin-web",
       "admin-web",
     ),
     null,
   );
+});
+
+test("拦截前端 import 契约根入口与 server-only 子路径", () => {
+  for (const specifier of [
+    "@uniplate/contracts",
+    "@uniplate/contracts/server",
+    "@uniplate/contracts/redis-keys",
+    "@uniplate/contracts/client/internal",
+  ]) {
+    assert.equal(
+      classify(
+        "/repo/apps/admin-web/src/a.ts",
+        specifier,
+        "/repo/apps/admin-web",
+        "admin-web",
+      ),
+      "frontend-contract-entry",
+      specifier,
+    );
+  }
+});
+
+test("后端包仍可 import 契约根入口与 server-only 入口", () => {
+  for (const specifier of [
+    "@uniplate/contracts",
+    "@uniplate/contracts/server",
+    "@uniplate/contracts/client",
+  ]) {
+    assert.equal(
+      classify(
+        "/repo/packages/server-core/src/a.ts",
+        specifier,
+        "/repo/packages/server-core",
+        "@uniplate/server-core",
+      ),
+      null,
+      specifier,
+    );
+  }
 });
 
 test("拦截 packages 反向依赖 apps", () => {
@@ -278,22 +317,19 @@ test("scanSource 返回行号与规则", () => {
 test("scanRepo 汇总正向违规", () => {
   const root = makeRepo({
     "apps/admin-web/package.json": '{"name":"admin-web"}',
-    "apps/admin-web/src/a.ts":
-      'import { x } from "@uniplate/server-core";',
-    "packages/server-core/package.json":
-      '{"name":"@uniplate/server-core"}',
+    "apps/admin-web/src/a.ts": 'import { x } from "@uniplate/server-core";',
+    "packages/server-core/package.json": '{"name":"@uniplate/server-core"}',
     "packages/server-core/src/a.ts":
       'import { y } from "@uniplate/system-core/prisma";',
-    "packages/system-core/package.json":
-      '{"name":"@uniplate/system-core"}',
+    "packages/system-core/package.json": '{"name":"@uniplate/system-core"}',
     "packages/system-core/src/a.ts": "export const x = 1;",
   });
   try {
     const violations = scanRepo(root);
-    assert.deepEqual(
-      violations.map((item) => item.rule).sort(),
-      ["forbidden-direction", "frontend-backend-import"],
-    );
+    assert.deepEqual(violations.map((item) => item.rule).sort(), [
+      "forbidden-direction",
+      "frontend-backend-import",
+    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -315,8 +351,7 @@ test("scanRepo 对缺少 package.json 的 app fail-closed", () => {
   const root = makeRepo({
     "apps/foo/src/a.ts":
       'import { x } from "../../../packages/system-core/src/x";',
-    "packages/system-core/package.json":
-      '{"name":"@uniplate/system-core"}',
+    "packages/system-core/package.json": '{"name":"@uniplate/system-core"}',
     "packages/system-core/src/x.ts": "export const x = 1;",
   });
   try {

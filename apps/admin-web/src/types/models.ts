@@ -22,7 +22,7 @@ import type {
   LogStatus,
   MenuType,
   Status,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/client";
 
 /** 用户 */
 export interface TransformedUser {

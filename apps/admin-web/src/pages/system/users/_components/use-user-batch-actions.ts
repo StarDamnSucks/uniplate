@@ -5,7 +5,7 @@
  */
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-import { STATUS, type Status } from "@uniplate/contracts";
+import { STATUS, type Status } from "@uniplate/contracts/client";
 
 import { getErrorMessage, logError } from "@/lib/api-error";
 import {

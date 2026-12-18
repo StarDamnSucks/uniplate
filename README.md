@@ -55,14 +55,14 @@ tests/
 
 ### 工作区包：源码级 exports（刻意选择）
 
-`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 是内部私有包，刻意采用源码级工作区：`main` / `types` / `exports` 均指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不产出包级 `dist`。`pnpm build` 只构建 `admin-api`（esbuild 单文件包）与 `admin-web`（Vite 静态资源）。
+`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 是内部私有包，刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）均指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不产出包级 `dist`。`pnpm build` 只构建 `admin-api`（esbuild 单文件包）与 `admin-web`（Vite 静态资源）。
 
 这是 #156 评估后的结论，不是遗漏：
 
 - **开发体验与 watch**：`pnpm dev:api`（Node `--watch` + `ts-node`）、前端 Vite、Vitest 与类型检查都直接消费源码，改包内代码无需先构建再重启/刷新；改用 `dist` exports 需要为三个包增加独立构建与 watch 编排，并处理测试、类型检查、ts-node 与 Vite 的解析差异。
 - **构建与发布**：这些包不发布 npm，制品只由两个 app 的 bundler 产出；`admin-api` 生产镜像运行 esbuild 单文件包，不加载工作区包。改为 `dist` 只增加构建步骤以及 `dist` 过期、切换分支残留的风险，不带来运行时隔离收益。
 - **多端消费**：`@uniplate/contracts` 同时被后端 Node、Vite 前端与数据库脚本消费，`server-core` / `system-core` 依赖 Nest 装饰器元数据与 CommonJS；改为制品 exports 需要维护 ESM/CJS 双构建、声明文件、sourcemap 与 package exports 条件矩阵，成本明显高于当前收益。
-- **边界保障**：跨包只走包根、禁止深路径导入与反向依赖由 `pnpm check:structure` 持续约束；其中 `check-workspace-exports` 会断言三个包的入口字段、导出子路径与 `build` 脚本，阻止部分字段无意间切到 `dist`。
+- **边界保障**：跨包只走包根、禁止深路径导入与反向依赖由 `pnpm check:structure` 持续约束；其中 `check-workspace-exports` 会断言三个包的入口字段、导出子路径与 `build` 脚本，阻止部分字段无意间切到 `dist`。唯一例外是 `@uniplate/contracts` 固定额外暴露源码级 `./client` 与 `./server` 子路径，用于隔离 server-only 契约；两者仍指向 `src`，其他包或任意额外子路径一律拒绝。
 
 未来若这些包需要独立发布或被非 bundler 消费方直接引用，再重新评估；届时应一次性迁移构建链、开发/测试解析与文档，而不是只改 `exports`。
 

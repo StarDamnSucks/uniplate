@@ -1,5 +1,5 @@
 import type { SysMenu } from "@/services/menu";
-import { MENU_TYPE } from "@uniplate/contracts";
+import { MENU_TYPE } from "@uniplate/contracts/client";
 
 /** 递归判断菜单是否存在被选中的后代（用于半选状态） */
 export function hasSelectedDescendant(

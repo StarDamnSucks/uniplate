@@ -10,7 +10,7 @@ import { screen } from "@testing-library/react";
 import {
   PRIVACY_POLICY_UPDATED_AT,
   PRIVACY_POLICY_VERSION,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/client";
 import { renderWithProviders } from "@test/utils";
 import PrivacyPolicyPage from "../page";
 

@@ -1,14 +1,14 @@
 /**
  * @file seed 缓存失效
  *
- * 与 server-core 共用 `@uniplate/contracts` 的 Redis key 契约，
+ * 与 server-core 共用 `@uniplate/contracts/server` 的 Redis key 契约，
  * 避免 seed 手抄字符串后与业务侧漂移。
  */
 import {
   REDIS_KEYS,
   REDIS_KEY_PATTERNS,
   isCacheLockKey,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/server";
 import Redis from "ioredis";
 
 /** seed 缓存失效计划（纯函数，便于断言 key 顺序与集合） */

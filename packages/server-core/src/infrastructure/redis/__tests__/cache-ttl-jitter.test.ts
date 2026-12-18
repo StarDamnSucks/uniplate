@@ -3,7 +3,7 @@ import {
   CACHE_TTL_JITTER_RATIO,
   withTtlJitter,
 } from "../redis.constants";
-import { CACHE_VERSION_TTL } from "@uniplate/contracts";
+import { CACHE_VERSION_TTL } from "@uniplate/contracts/server";
 
 describe("withTtlJitter", () => {
   it("随机源为 0.5 时保持原 TTL", () => {

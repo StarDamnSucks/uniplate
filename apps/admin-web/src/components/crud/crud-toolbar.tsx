@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 
 import type { SearchFieldConfig, StatusFilterOption } from "@/types/crud";
-import { LOG_STATUS, STATUS } from "@uniplate/contracts";
+import { LOG_STATUS, STATUS } from "@uniplate/contracts/client";
 
 export type { SearchFieldConfig, StatusFilterOption } from "@/types/crud";
 

@@ -14,7 +14,7 @@ import {
   type DataScope,
   type MenuType,
   type Status,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/client";
 
 /** 把字符串解析为允许的枚举值，非法值回退到默认项 */
 function parseEnumValue<T extends number>(

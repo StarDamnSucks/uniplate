@@ -22,7 +22,7 @@ import { useCrudDialog } from "@/hooks/use-crud-dialog";
 import { useDeleteHandler } from "@/hooks/use-delete-handler";
 import { deleteMenu, type SysMenu } from "@/services/menu";
 import { filterTree } from "@/lib/tree";
-import { MENU_TYPE } from "@uniplate/contracts";
+import { MENU_TYPE } from "@uniplate/contracts/client";
 
 import { MENU_TREE_ACCESSORS } from "./menu-form-utils";
 import { MenuFormDialog } from "./menu-form-dialog";

@@ -1,8 +1,9 @@
 /**
  * @file Redis key 契约
  *
- * 无依赖的共享契约包：`seed.ts` 与 `server-core` 都从这里取 key，
- * 避免 seed 手抄字符串导致失效遗漏。
+ * 仅经 `@uniplate/contracts/server` 导出，禁止进入前端依赖图。
+ * `seed.ts` 与 `server-core` 都从这里取 key，避免 seed 手抄字符串
+ * 导致失效遗漏。
  */
 export const REDIS_KEYS = {
   /** Token 黑名单: auth:blacklist:{tokenHash} */

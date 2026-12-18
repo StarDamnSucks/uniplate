@@ -7,7 +7,8 @@
  * `src/index.ts`，不独立发布，也不生成包级 dist。
  *
  * 为防止后续无意间把部分字段切到 dist，导致 dev、测试、构建与运行时解析不一致，
- * 这里断言三个包入口字段一致，且只暴露根入口与 package.json。
+ * 这里断言三个包入口字段一致，默认只暴露根入口与 package.json；
+ * `@uniplate/contracts` 额外暴露源码级 client/server 子路径（#155）。
  * 决策与代价记录在 CONTRIBUTING.md 与 README.md。
  */
 import fs from "node:fs";
@@ -21,6 +22,14 @@ export const SOURCE_WORKSPACE_PACKAGES = [
   { dir: "packages/server-core", name: "@uniplate/server-core" },
   { dir: "packages/system-core", name: "@uniplate/system-core" },
 ];
+
+/** 允许在源码级工作区内显式暴露的隔离入口（仍直接指向 src） */
+export const SOURCE_SUBPATH_EXPORTS = {
+  "@uniplate/contracts": {
+    "./client": "./src/client.ts",
+    "./server": "./src/server.ts",
+  },
+};
 
 const SOURCE_ENTRY = "./src/index.ts";
 const NO_BUILD_SCRIPT = "echo no-build";
@@ -72,15 +81,11 @@ export function findSourceExportIssues(pkg, expectedName) {
     issues.push(`exports 只允许 "." 与 "./package.json"（当前 ${describe(exportsField)}）`);
   } else {
     const exportsRecord = /** @type {Record<string, unknown>} */ (exportsField);
+    const allowedSubpaths = SOURCE_SUBPATH_EXPORTS[expectedName] ?? {};
+    const allowedKeys = [".", ...Object.keys(allowedSubpaths), "./package.json"].sort();
     const exportKeys = Object.keys(exportsRecord).sort();
-    if (
-      exportKeys.length !== 2 ||
-      exportKeys[0] !== "." ||
-      exportKeys[1] !== "./package.json"
-    ) {
-      issues.push(
-        `exports 只允许 "." 与 "./package.json"（当前 ${describe(exportKeys)}）`,
-      );
+    if (exportKeys.some((key) => !allowedKeys.includes(key))) {
+      issues.push(`exports 只允许 ${describe(allowedKeys)}（当前 ${describe(exportKeys)}）`);
     }
     if (exportsRecord["./package.json"] !== "./package.json") {
       issues.push('exports["./package.json"] 必须指向 "./package.json"');
@@ -110,6 +115,28 @@ export function findSourceExportIssues(pkg, expectedName) {
           issues.push(
             `exports["."].${condition} 必须指向 ${SOURCE_ENTRY}（当前 ${describe(rootRecord[condition])}）`,
           );
+        }
+      }
+    }
+
+    for (const [subpath, expectedSource] of Object.entries(allowedSubpaths)) {
+      const subpathExport = exportsRecord[subpath];
+      if (subpathExport === undefined) {
+        issues.push(`exports["${subpath}"] 缺失（必须指向 ${expectedSource}）`);
+        continue;
+      }
+      if (subpathExport === null || typeof subpathExport !== "object" || Array.isArray(subpathExport)) {
+        issues.push(`exports["${subpath}"] 必须是包含 types 与 default 的条件对象（当前 ${describe(subpathExport)}）`);
+        continue;
+      }
+      const subpathRecord = /** @type {Record<string, unknown>} */ (subpathExport);
+      const subpathConditionKeys = Object.keys(subpathRecord).sort();
+      if (subpathConditionKeys.length !== 2 || subpathConditionKeys[0] !== "default" || subpathConditionKeys[1] !== "types") {
+        issues.push(`exports["${subpath}"] 只允许 types 与 default 两个条件（当前 ${describe(subpathConditionKeys)}）`);
+      }
+      for (const condition of ["types", "default"]) {
+        if (subpathRecord[condition] !== expectedSource) {
+          issues.push(`exports["${subpath}"].${condition} 必须指向 ${expectedSource}（当前 ${describe(subpathRecord[condition])}）`);
         }
       }
     }

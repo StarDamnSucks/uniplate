@@ -1,7 +1,7 @@
 import type { SysMenu } from "@/services/menu";
 import { flattenTree, pruneTree, type FlatTreeNode } from "@/lib/tree";
 import { MENU_TREE_ACCESSORS } from "@/lib/tree-accessors";
-import { MENU_TYPE } from "@uniplate/contracts";
+import { MENU_TYPE } from "@uniplate/contracts/client";
 
 export type FlatMenuOption = FlatTreeNode<SysMenu>;
 

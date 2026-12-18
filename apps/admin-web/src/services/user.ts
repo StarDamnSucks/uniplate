@@ -10,7 +10,7 @@ import type {
 } from "@/types/api";
 import api, { transformPaginated, unwrap } from "./api";
 import { transformUser } from "./transform/index";
-import type { Status } from "@uniplate/contracts";
+import type { Status } from "@uniplate/contracts/client";
 
 /** 用户列表项 */
 export type { SysUser } from "@/types/models";

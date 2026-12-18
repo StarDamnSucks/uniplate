@@ -13,7 +13,7 @@ import { Link } from "react-router-dom";
 import {
   PRIVACY_POLICY_UPDATED_AT,
   PRIVACY_POLICY_VERSION,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/client";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { APP_CONFIG } from "@/config/app-config";
 
