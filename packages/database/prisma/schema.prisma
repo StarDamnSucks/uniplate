@@ -8,6 +8,8 @@
 
 generator client {
   provider = "prisma-client-js"
+  // $metrics 需要 metrics 预览特性：/metrics 用它读取连接池占用与等待数
+  previewFeatures = ["metrics"]
 }
 
 datasource db {

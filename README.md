@@ -150,6 +150,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 
 这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
 
+#### 数据库可观测性
+
+- **连接池指标**（`/metrics`）：`db_pool_connections_used`（使用中）、`db_pool_connections_available`（空闲可用）、`db_pool_connections_waiting`（等待获取连接的查询数）。`waiting` 持续大于 0 说明连接池已打满，应结合 `DB_CONNECTION_LIMIT` 与实例数排查。数据来自 Prisma `$metrics`，每次抓取时刷新；读取失败保留上一次采样。
+- **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出 `慢查询 <耗时>ms ...`，只记录带 `$1` 占位符的 SQL 模板，不记录参数值。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
+- **pg_stat_statements**：compose 的 postgres 已配置 `shared_preload_libraries`，执行迁移后可 `SELECT * FROM pg_stat_statements LIMIT 1;` 查询语句级统计；`pnpm audit:indexes` 也会使用它。迁移账号不是超级用户时（生产常见），需由 DBA 手动执行 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`。
+
 #### 操作日志持久性与丢失判定标准
 
 操作日志的投递语义是 **at-least-once（至少一次）**，不是 exactly-once，也不是绝对零丢失。具体判定标准如下：
