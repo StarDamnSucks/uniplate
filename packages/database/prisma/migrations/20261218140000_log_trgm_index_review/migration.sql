@@ -1,0 +1,22 @@
+-- #196：日志表 GIN trgm 索引复核（2026-12-18）
+--
+-- 结论与实测数据见 docs/reports/2026-12-18-gin-trgm-index-review.md；
+-- 重新采集证据用 pnpm audit:indexes（需要 DATABASE_URL，pg_stat_statements 可选）。
+--
+-- 删除：
+-- 1. sys_operation_log_operator_ip_trgm_idx
+--    生产代码没有按 operator_ip 过滤的查询路径（列表 DTO 也不接收该参数）。
+-- 2. sys_operation_log_request_module_trgm_idx
+--    request_module 来自 @BizLog 的固定模块名，是小词表；列表默认
+--    ORDER BY operation_time DESC LIMIT n，规划器始终走时间索引，分页 count
+--    在常见模块上 seq scan 更快，只有「零命中」才用得上 GIN。
+--
+-- 保留：username（按人搜索选择性高）、sys_login_info 的 username / ip_address
+-- 以及用户/角色表上有明确查询路径的 trgm 索引。
+--
+-- 生产大表建议先在维护窗口手工并发删除：
+--   DROP INDEX CONCURRENTLY IF EXISTS "sys_operation_log_request_module_trgm_idx";
+--   DROP INDEX CONCURRENTLY IF EXISTS "sys_operation_log_operator_ip_trgm_idx";
+-- 迁移内的 IF EXISTS 随后变成 no-op，避免 DROP INDEX 的排他锁排在长事务后面。
+DROP INDEX IF EXISTS "sys_operation_log_request_module_trgm_idx";
+DROP INDEX IF EXISTS "sys_operation_log_operator_ip_trgm_idx";

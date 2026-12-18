@@ -19,8 +19,8 @@ const checks = JSON.parse(
   ),
 );
 
-test("原生对象清单应包含 90 项", () => {
-  assert.equal(checks.length, 90);
+test("原生对象清单应包含 88 项", () => {
+  assert.equal(checks.length, 88);
 });
 
 test("外键清单应覆盖 sys_user.dept_id（删除部门时置空）", () => {
