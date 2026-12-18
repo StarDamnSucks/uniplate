@@ -1,0 +1,13 @@
+[Unit]
+Description=每日运行 Uniplate 数据库备份
+
+[Timer]
+# 与日志归档（03:00）错开，避免同时打满磁盘 IO
+OnCalendar=*-*-* 03:30:00
+# 主机在计划时间关机时，开机后补跑一次
+Persistent=true
+RandomizedDelaySec=15m
+Unit=uniplate-db-backup.service
+
+[Install]
+WantedBy=timers.target

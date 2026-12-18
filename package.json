@@ -56,7 +56,10 @@
     "test:e2e:critical": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/e2e/playwright.config.ts --grep @critical",
     "test:e2e:parallel": "node scripts/e2e-parallel.mjs",
     "db:backup": "bash scripts/db-backup.sh",
-    "db:restore": "bash scripts/db-restore.sh"
+    "db:backup:cron": "bash scripts/db-backup-cron.sh",
+    "db:backup:check": "bash scripts/db-backup-check.sh",
+    "db:restore": "bash scripts/db-restore.sh",
+    "db:restore:drill": "bash scripts/db-restore-drill.sh"
   },
   "engines": {
     "node": ">=26.0.0"
