@@ -15,7 +15,6 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
-import { buildTree } from "@uniplate/server-core";
 import { mapDefined } from "@uniplate/server-core";
 import { handlePrismaError } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
@@ -37,14 +36,16 @@ import {
   isDeptInDataScope,
   resolveVisibleDeptIds,
 } from "../rbac/data-scope-resolver";
+import {
+  DEPT_OPTION_SELECT,
+  DEPT_SELECT,
+  toDeptOptionTree,
+  toDeptTree,
+  type DeptOptionTreeNode,
+  type DeptResponseNode,
+  type DeptTreeNode,
+} from "./dept-read-model";
 import type { CurrentUser } from "@uniplate/server-core";
-
-/** 部门树节点（缓存反序列化后 BigInt 会变为字符串） */
-type DeptTreeNode = {
-  deptId: bigint | string | number;
-  children?: DeptTreeNode[];
-  [key: string]: unknown;
-};
 
 @Injectable()
 export class SysDeptService {
@@ -66,14 +67,14 @@ export class SysDeptService {
   private filterTreeByVisibleIds(
     tree: DeptTreeNode[],
     visibleIds: bigint[],
-  ): DeptTreeNode[] {
+  ): DeptResponseNode[] {
     const allowed = new Set(visibleIds.map((id) => String(id)));
-    const filter = (nodes: DeptTreeNode[]): DeptTreeNode[] =>
+    const filter = (nodes: DeptTreeNode[]): DeptResponseNode[] =>
       nodes.flatMap((node) => {
-        const children = node.children ? filter(node.children) : [];
-        const visible = allowed.has(String(node.deptId));
+        const children = filter(node.children);
+        const visible = allowed.has(node.deptId);
         if (!visible && children.length === 0) return [];
-        const copy: DeptTreeNode = { ...node, children };
+        const copy: DeptResponseNode = { ...node, children };
         if (!visible) {
           delete copy.leaderName;
           delete copy.phone;
@@ -109,11 +110,11 @@ export class SysDeptService {
    *
    * @param currentUser - 当前登录用户（用于可见范围过滤，必填）
    */
-  async listOptions(currentUser: CurrentUser) {
+  async listOptions(currentUser: CurrentUser): Promise<DeptOptionTreeNode[]> {
     const depts = await this.prisma.sysDept.findMany({
       // 停用部门不可再被选择，避免用户挂到不可用部门
       where: { status: 1 },
-      select: { deptId: true, deptName: true, parentId: true },
+      select: DEPT_OPTION_SELECT,
       orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
     });
 
@@ -140,14 +141,13 @@ export class SysDeptService {
           }
         }
 
-        return buildTree(
+        return toDeptOptionTree(
           depts.filter((dept) => included.has(String(dept.deptId))),
-          "deptId",
         );
       }
     }
 
-    return buildTree(depts, "deptId");
+    return toDeptOptionTree(depts);
   }
 
   /**
@@ -160,16 +160,17 @@ export class SysDeptService {
    * @param currentUser - 当前登录用户（用于可见范围过滤，必填）
    * @returns 嵌套的部门树数组
    */
-  async list(currentUser: CurrentUser) {
+  async list(currentUser: CurrentUser): Promise<DeptResponseNode[]> {
     const tree = await this.cache.getOrSetVersioned<DeptTreeNode[]>(
       REDIS_KEYS.CACHE_DEPTS_TREE,
       REDIS_KEYS.CACHE_DEPTS_VERSION,
       async () => {
         // 软删除中间件自动过滤已删除记录
         const depts = await this.prisma.sysDept.findMany({
+          select: DEPT_SELECT,
           orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
         });
-        return buildTree(depts, "deptId") as DeptTreeNode[];
+        return toDeptTree(depts);
       },
       CACHE_TTL.DEPTS_TREE,
     );
