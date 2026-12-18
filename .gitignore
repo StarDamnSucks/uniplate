@@ -26,11 +26,12 @@ backups/
 # 操作日志本地持久化 spool 默认目录（开发 / 直接运行产生的未确认记录）
 data/
 
-# 内部协作材料（不随公开仓库发布）
+# 内部协作材料（不随公开仓库发布）；docs/database 的运维 runbook 例外，随仓库发布
 AGENTS.md
 .agents/
 .superpowers/
-docs/
+docs/*
+!docs/database/
 .mnemon/
 .dsh-kanban.json
 skills-lock.json
