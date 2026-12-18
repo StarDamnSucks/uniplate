@@ -163,6 +163,11 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(1000).max(600000).optional(),
     ),
+    /** Prisma 慢查询日志阈值（毫秒，默认 200；0 关闭；见 PrismaService） */
+    DB_SLOW_QUERY_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).max(600000).optional(),
+    ),
     /** 数据库连接串 */
     DATABASE_URL: z
       .string()

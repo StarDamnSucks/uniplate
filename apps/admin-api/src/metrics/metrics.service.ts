@@ -5,7 +5,7 @@
  * 仅在 METRICS_ENABLED=true 时通过 /metrics 暴露。
  */
 
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import {
   collectDefaultMetrics,
   Counter,
@@ -16,6 +16,8 @@ import {
 import { getEnv } from "@/config/env";
 import {
   OPERATION_LOG_STATS,
+  PrismaService,
+  type PrismaPoolMetrics,
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
 import { LOGIN_LOG_STATS } from "@uniplate/system-core";
@@ -46,6 +48,32 @@ export class MetricsService {
     buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
     registers: [this.registry],
   });
+
+  /**
+   * Prisma 连接池指标
+   *
+   * 在 /metrics 抓取时按需调用 `$metrics` 刷新；读取失败时保留上一次
+   * 采样值，避免数据库短暂不可达被误报成「连接池归零」。
+   */
+  private poolMetrics: PrismaPoolMetrics | null = null;
+
+  private readonly poolConnectionsUsed = this.createPoolGauge(
+    "db_pool_connections_used",
+    "Prisma 连接池中正在使用的连接数",
+    () => this.poolMetrics?.used ?? 0,
+  );
+
+  private readonly poolConnectionsAvailable = this.createPoolGauge(
+    "db_pool_connections_available",
+    "Prisma 连接池中空闲可用的连接数",
+    () => this.poolMetrics?.available ?? 0,
+  );
+
+  private readonly poolConnectionsWaiting = this.createPoolGauge(
+    "db_pool_connections_waiting",
+    "等待获取连接的查询数（持续大于 0 表示连接池已打满）",
+    () => this.poolMetrics?.waiting ?? 0,
+  );
 
   /**
    * 限流降级状态
@@ -211,8 +239,44 @@ export class MetricsService {
     },
   });
 
-  constructor() {
+  constructor(@Optional() private readonly prisma?: PrismaService) {
     collectDefaultMetrics({ register: this.registry });
+  }
+
+  /**
+   * 注册读取数据库连接池快照的 Gauge。
+   *
+   * Gauge 的 collect 支持返回 Promise（prom-client 会 await），
+   * 因此采样统一放在 {@link metrics} 里做一次，三个 Gauge 只读缓存。
+   */
+  private createPoolGauge(
+    name: string,
+    help: string,
+    read: () => number,
+  ): Gauge {
+    return new Gauge({
+      name,
+      help,
+      registers: [this.registry],
+      collect(this: Gauge): void {
+        this.set(read());
+      },
+    });
+  }
+
+  /**
+   * 刷新连接池快照。
+   *
+   * 指标端点不能因为数据库不可用而失败：任何异常都被吞掉并保留旧值。
+   */
+  private async refreshPoolMetrics(): Promise<void> {
+    if (!this.prisma) return;
+    try {
+      const snapshot = await this.prisma.getPoolMetrics();
+      if (snapshot) this.poolMetrics = snapshot;
+    } catch {
+      // 保留上一次采样值
+    }
   }
 
   /** 指标端点是否启用 */
@@ -238,7 +302,8 @@ export class MetricsService {
   }
 
   /** 输出 Prometheus 文本格式 */
-  metrics(): Promise<string> {
+  async metrics(): Promise<string> {
+    await this.refreshPoolMetrics();
     return this.registry.metrics();
   }
 

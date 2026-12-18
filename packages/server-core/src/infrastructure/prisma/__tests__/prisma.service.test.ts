@@ -1,8 +1,16 @@
 /**
  * @file PrismaService 配置测试
  */
-import { afterEach, describe, expect, it } from "vitest";
-import { buildDatabaseUrl, PrismaService } from "../prisma.service";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  buildDatabaseUrl,
+  createSlowQueryHandler,
+  DEFAULT_SLOW_QUERY_MS,
+  extractPoolMetrics,
+  PrismaService,
+  resolveSlowQueryThreshold,
+  SLOW_QUERY_MAX_LENGTH,
+} from "../prisma.service";
 
 describe("PrismaService DATABASE_URL", () => {
   const original = process.env.DATABASE_URL;
@@ -111,5 +119,90 @@ describe("buildDatabaseUrl", () => {
     expect(url.searchParams.get("options")).toBe(
       "-c search_path=public -c statement_timeout=7000",
     );
+  });
+});
+
+describe("resolveSlowQueryThreshold", () => {
+  it("未设置或非法值回退默认阈值", () => {
+    expect(resolveSlowQueryThreshold({})).toBe(DEFAULT_SLOW_QUERY_MS);
+    expect(resolveSlowQueryThreshold({ DB_SLOW_QUERY_MS: "abc" })).toBe(
+      DEFAULT_SLOW_QUERY_MS,
+    );
+    expect(resolveSlowQueryThreshold({ DB_SLOW_QUERY_MS: "-1" })).toBe(
+      DEFAULT_SLOW_QUERY_MS,
+    );
+  });
+
+  it("合法值原样使用，0 表示关闭", () => {
+    expect(resolveSlowQueryThreshold({ DB_SLOW_QUERY_MS: "500" })).toBe(500);
+    expect(resolveSlowQueryThreshold({ DB_SLOW_QUERY_MS: "0" })).toBe(0);
+  });
+});
+
+describe("createSlowQueryHandler", () => {
+  it("低于阈值不记录，达到阈值记录 SQL 模板与耗时", () => {
+    const onSlowQuery = vi.fn();
+    const handler = createSlowQueryHandler(200, onSlowQuery);
+
+    handler({ query: "SELECT * FROM t WHERE id = $1", duration: 199, target: "db" });
+    expect(onSlowQuery).not.toHaveBeenCalled();
+
+    handler({ query: "SELECT * FROM t WHERE id = $1", duration: 200, target: "db" });
+    expect(onSlowQuery).toHaveBeenCalledTimes(1);
+    const [message] = onSlowQuery.mock.calls[0];
+    expect(message).toContain("200ms");
+    expect(message).toContain("SELECT * FROM t WHERE id = $1");
+  });
+
+  it("超长 SQL 截断，避免日志被巨大的 IN 列表撑爆", () => {
+    const onSlowQuery = vi.fn();
+    const handler = createSlowQueryHandler(1, onSlowQuery);
+    const query = `SELECT ${"x".repeat(SLOW_QUERY_MAX_LENGTH + 100)}`;
+
+    handler({ query, duration: 10, target: "db" });
+
+    const [message] = onSlowQuery.mock.calls[0];
+    expect(message.endsWith("…")).toBe(true);
+    expect(message.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
+  });
+
+  it("只记录 SQL 模板，不把参数值写进日志", () => {
+    const onSlowQuery = vi.fn();
+    const handler = createSlowQueryHandler(1, onSlowQuery);
+    // 真实 Prisma 事件还带 params；即便调用方误传也不能出现在日志里
+    handler({
+      query: "SELECT * FROM sys_user WHERE username = $1",
+      duration: 42,
+      target: "db",
+      params: '["admin-secret"]',
+    } as never);
+
+    const [message] = onSlowQuery.mock.calls[0];
+    expect(message).not.toContain("admin-secret");
+  });
+});
+
+describe("extractPoolMetrics", () => {
+  it("提取连接池使用、可用与等待数", () => {
+    expect(
+      extractPoolMetrics({
+        gauges: [
+          { key: "prisma_pool_connections_open", value: 6 },
+          { key: "prisma_pool_connections_busy", value: 4 },
+          { key: "prisma_pool_connections_idle", value: 2 },
+          { key: "prisma_client_queries_wait", value: 3 },
+          { key: "prisma_client_queries_active", value: 4 },
+        ],
+      }),
+    ).toEqual({ open: 6, used: 4, available: 2, waiting: 3 });
+  });
+
+  it("字段缺失时返回 null，由调用方保留上一次采样", () => {
+    expect(extractPoolMetrics({})).toBeNull();
+    expect(
+      extractPoolMetrics({
+        gauges: [{ key: "prisma_pool_connections_open", value: 1 }],
+      }),
+    ).toBeNull();
   });
 });
