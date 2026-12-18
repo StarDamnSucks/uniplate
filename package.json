@@ -36,6 +36,7 @@
     "test:security": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/security/playwright.config.ts",
     "check:structure": "node scripts/check-import-boundaries.mjs && node scripts/check-controller-registration.mjs && node scripts/check-system-modules.mjs && node scripts/check-relation-ownership.mjs && node scripts/check-singleton-deps.mjs && node scripts/check-workspace-exports.mjs",
     "check:db-catalog": "node packages/database/scripts/check-db-catalog.mjs",
+    "audit:indexes": "node packages/database/scripts/audit-index-usage.mjs",
     "check:docker": "bash scripts/docker-smoke.sh",
     "check:schema-drift": "node scripts/check-schema-drift.mjs",
     "check:migrations": "node scripts/check-migration-safety.mjs",
@@ -59,7 +60,10 @@
     "db:backup:cron": "bash scripts/db-backup-cron.sh",
     "db:backup:check": "bash scripts/db-backup-check.sh",
     "db:restore": "bash scripts/db-restore.sh",
-    "db:restore:drill": "bash scripts/db-restore-drill.sh"
+    "db:restore:drill": "bash scripts/db-restore-drill.sh",
+    "db:basebackup": "bash scripts/db-basebackup.sh",
+    "db:wal:prune": "bash scripts/db-wal-prune.sh",
+    "db:pitr:restore": "bash scripts/db-pitr-restore.sh"
   },
   "engines": {
     "node": ">=26.0.0"

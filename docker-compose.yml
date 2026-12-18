@@ -3,6 +3,22 @@ services:
     image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
     container_name: uniplate-postgres
     restart: unless-stopped
+    # 可观测性基线：
+    # - pg_stat_statements 需预加载才能在库中创建（迁移会尝试 CREATE EXTENSION）
+    # - 慢查询写容器日志；log_parameter_max_length=0 避免参数值（可能含 PII、
+    #   口令哈希）落盘，只保留带 $1 占位符的 SQL 模板
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - log_min_duration_statement=${POSTGRES_LOG_MIN_DURATION_MS:-200}
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - "log_line_prefix=%m [%p] %q%u@%d "
     ports:
       - "127.0.0.1:5432:5432"
     environment:

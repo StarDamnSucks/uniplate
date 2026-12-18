@@ -152,16 +152,8 @@
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_role'\n            AND indexname = 'sys_role_role_key_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%role_key_search%'"
   },
   {
-    "name": "index sys_operation_log_request_module_trgm_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_request_module_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%request_module%'"
-  },
-  {
     "name": "index sys_operation_log_username_trgm_idx",
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_username_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%username%'"
-  },
-  {
-    "name": "index sys_operation_log_operator_ip_trgm_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log'\n            AND indexname = 'sys_operation_log_operator_ip_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%operator_ip%'"
   },
   {
     "name": "index sys_login_info_username_trgm_idx",
@@ -170,14 +162,6 @@
   {
     "name": "index sys_login_info_ip_address_trgm_idx",
     "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_ip_address_trgm_idx'\n            AND indexdef LIKE '%USING gin%'\n            AND indexdef LIKE '%ip_address%'"
-  },
-  {
-    "name": "index sys_operation_log_archive_operation_time_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_operation_log_archive'\n            AND indexname = 'sys_operation_log_archive_operation_time_idx'\n            AND indexdef LIKE '%(operation_time)%'"
-  },
-  {
-    "name": "index sys_login_info_archive_login_time_idx",
-    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info_archive'\n            AND indexname = 'sys_login_info_archive_login_time_idx'\n            AND indexdef LIKE '%(login_time)%'"
   },
   {
     "name": "foreign key sys_user_dept_id_fkey",

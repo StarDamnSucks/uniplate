@@ -227,6 +227,48 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...base, PORT: "abc" })).toThrow(/PORT/);
   });
 
+  it("未设置连接池变量时保持未定义（由 PrismaService 回退默认值）", () => {
+    const env = validateEnv(base);
+
+    expect(env.DB_CONNECTION_LIMIT).toBeUndefined();
+    expect(env.DB_POOL_TIMEOUT).toBeUndefined();
+  });
+
+  it("解析连接池大小与等待超时", () => {
+    const env = validateEnv({
+      ...base,
+      DB_CONNECTION_LIMIT: "50",
+      DB_POOL_TIMEOUT: "5",
+    });
+
+    expect(env.DB_CONNECTION_LIMIT).toBe(50);
+    expect(env.DB_POOL_TIMEOUT).toBe(5);
+  });
+
+  it("空字符串连接池变量按未设置处理", () => {
+    const env = validateEnv({
+      ...base,
+      DB_CONNECTION_LIMIT: "",
+      DB_POOL_TIMEOUT: "",
+    });
+
+    expect(env.DB_CONNECTION_LIMIT).toBeUndefined();
+    expect(env.DB_POOL_TIMEOUT).toBeUndefined();
+  });
+
+  it("拒绝非法的连接池大小与等待超时", () => {
+    for (const value of ["0", "-1", "abc", "1.5", "1001"]) {
+      expect(() =>
+        validateEnv({ ...base, DB_CONNECTION_LIMIT: value }),
+      ).toThrow(/DB_CONNECTION_LIMIT/);
+    }
+    for (const value of ["0", "-1", "abc", "1.5", "601"]) {
+      expect(() => validateEnv({ ...base, DB_POOL_TIMEOUT: value })).toThrow(
+        /DB_POOL_TIMEOUT/,
+      );
+    }
+  });
+
   it("TRUST_PROXY=false 应映射为 0，避免 Express 启动崩溃", () => {
     expect(validateEnv({ ...base, TRUST_PROXY: "false" }).TRUST_PROXY).toBe(
       "0",

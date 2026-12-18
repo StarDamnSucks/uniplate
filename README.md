@@ -130,6 +130,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
 - API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
+- postgres 默认开启 WAL 归档（`archive_mode=on`、`wal_level=replica`、`archive_timeout=60`），归档目录由 `POSTGRES_WAL_ARCHIVE_DIR` 指定（默认 `./backups/wal-archive`，内容等同数据库本身，权限 700）。这是时间点恢复（PITR）的前提；目录需要定期同步到异地存储。验证：`docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "SHOW archive_mode;" -c "SELECT * FROM pg_stat_archiver;"'`。
+- PITR 工具：`pnpm db:basebackup` 生成基线备份（保留 14 天），`DRY_RUN=1 pnpm db:wal:prune` 预览旧 WAL 清理（确认已异地保存后加 `CONFIRM_WAL_PRUNE=yes`），`pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08'` 在临时实例里恢复到指定时间点供核对（不触碰生产数据卷）。逻辑备份/恢复仍是 `pnpm db:backup` / `pnpm db:restore`。
 - 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 已将其指向持久命名卷 `operation_log_spool`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
 
 ### 监控与告警
@@ -149,6 +151,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 | `operation_log_spool_pending` | 当前仍保留在 spool 等待确认的记录数 | 持续增长或长时间不下降时排查数据库与 spool 目录 |
 
 这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
+
+#### 数据库可观测性
+
+- **连接池指标**（`/metrics`）：`db_pool_connections_used`（使用中）、`db_pool_connections_available`（空闲可用）、`db_pool_connections_waiting`（等待获取连接的查询数）。`waiting` 持续大于 0 说明连接池已打满，应结合 `DB_CONNECTION_LIMIT` 与实例数排查。数据来自 Prisma `$metrics`，每次抓取时刷新；读取失败保留上一次采样。
+- **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出 `慢查询 <耗时>ms ...`，只记录带 `$1` 占位符的 SQL 模板，不记录参数值。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
+- **pg_stat_statements**：compose 的 postgres 已配置 `shared_preload_libraries`，执行迁移后可 `SELECT * FROM pg_stat_statements LIMIT 1;` 查询语句级统计；`pnpm audit:indexes` 也会使用它。迁移账号不是超级用户时（生产常见），需由 DBA 手动执行 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`。
 
 #### 操作日志持久性与丢失判定标准
 

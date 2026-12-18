@@ -10,6 +10,7 @@ import {
   Injectable,
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { ERROR_CODES } from "@uniplate/contracts";
@@ -289,6 +290,35 @@ export class RoleGrantService {
   }
 
   /**
+   * 在事务内锁定未删除的角色行
+   *
+   * 加锁顺序必须与角色删除事务一致（角色行 → 关联表）：删除侧持有
+   * `FOR UPDATE` 时本查询会等待，待其提交后因 `deleted_at IS NULL`
+   * 查不到行而抛出 404；反之本事务先拿到 `FOR SHARE`，删除侧会等待
+   * 授权写入完成，避免给已删除角色留下关联。
+   *
+   * @param tx - Prisma 事务客户端
+   * @param roleId - 角色ID
+   */
+  private async lockRoleRow(
+    tx: Prisma.TransactionClient,
+    roleId: bigint,
+  ): Promise<void> {
+    const locked = await tx.$queryRaw<Array<{ role_id: bigint }>>(
+      Prisma.sql`
+        SELECT role_id
+        FROM sys_role
+        WHERE role_id = ${roleId}
+          AND deleted_at IS NULL
+        FOR SHARE
+      `,
+    );
+    if (locked.length === 0) {
+      throw new NotFoundException({ code: ERROR_CODES.ROLE_NOT_FOUND, message: "角色不存在" });
+    }
+  }
+
+  /**
    * 分配角色自定义数据权限部门（全量替换）
    *
    * 仅在 dataScope=2（自定义）时生效；变更后清除该角色用户的权限/数据权限缓存。
@@ -320,6 +350,11 @@ export class RoleGrantService {
     await this.authz.assertDeptIdsInDataScope(deptIds, currentUser);
 
     await this.prisma.$transaction(async (tx) => {
+      // 与角色删除事务保持相同的加锁顺序「角色行 → 关联表」：
+      // 删除侧先 FOR UPDATE 锁角色行再清理授权，这里先取 FOR SHARE，
+      // 删除先提交时本事务等待后查不到未删除角色，直接返回 404，
+      // 而不是把关联表写入的外键冲突暴露成 500。
+      await this.lockRoleRow(tx, roleId);
       await this.replaceRoleDepts(tx, roleId, deptIds);
     });
 
@@ -359,6 +394,9 @@ export class RoleGrantService {
     const uniqueMenuIds = [...new Set(menuIds.map((id) => String(BigInt(id))))];
 
     await this.prisma.$transaction(async (tx) => {
+      // 先锁角色行（与角色删除事务同序），再做菜单行锁与关联表写入
+      await this.lockRoleRow(tx, roleId);
+
       // 在同一事务内锁定菜单行，防止校验通过后被并发软删产生脏授权
       if (uniqueMenuIds.length > 0) {
         const rows = await tx.$queryRaw<

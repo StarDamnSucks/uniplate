@@ -158,10 +158,30 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(0).max(600000).default(30000),
     ),
+    /**
+     * Prisma 连接池大小（默认 20；见 PrismaService）
+     *
+     * 该值会直接拼进数据库连接串，非法值（0、负数、非数字）不会在
+     * 启动时失败，而是让连接池异常，因此在启动阶段校验。
+     */
+    DB_CONNECTION_LIMIT: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(1000).optional(),
+    ),
+    /** Prisma 获取连接的等待超时（秒，默认 10；见 PrismaService） */
+    DB_POOL_TIMEOUT: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(600).optional(),
+    ),
     /** PostgreSQL statement_timeout（毫秒，默认 30000；见 PrismaService） */
     DB_STATEMENT_TIMEOUT_MS: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(1000).max(600000).optional(),
+    ),
+    /** Prisma 慢查询日志阈值（毫秒，默认 200；0 关闭；见 PrismaService） */
+    DB_SLOW_QUERY_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).max(600000).optional(),
     ),
     /** 数据库连接串 */
     DATABASE_URL: z

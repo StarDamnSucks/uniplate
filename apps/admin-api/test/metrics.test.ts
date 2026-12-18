@@ -97,6 +97,39 @@ describe("MetricsService", () => {
     }
   });
 
+  it("连接池指标应在抓取时刷新 Prisma 快照", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const getPoolMetrics = vi.fn().mockResolvedValue({
+      open: 6,
+      used: 4,
+      available: 2,
+      waiting: 3,
+    });
+    const service = new MetricsService({ getPoolMetrics } as never);
+
+    const output = await service.metrics();
+
+    expect(getPoolMetrics).toHaveBeenCalledTimes(1);
+    expect(output).toContain("db_pool_connections_used 4");
+    expect(output).toContain("db_pool_connections_available 2");
+    expect(output).toContain("db_pool_connections_waiting 3");
+  });
+
+  it("连接池读取失败时保留上次采样，且不影响指标端点", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const getPoolMetrics = vi
+      .fn()
+      .mockResolvedValueOnce({ open: 6, used: 4, available: 2, waiting: 3 })
+      .mockRejectedValueOnce(new Error("db down"));
+    const service = new MetricsService({ getPoolMetrics } as never);
+
+    await service.metrics();
+    const output = await service.metrics();
+
+    expect(output).toContain("db_pool_connections_used 4");
+    expect(output).toContain("http_requests_total");
+  });
+
   it("未启用时不累计任何请求序列", async () => {
     vi.stubEnv("METRICS_ENABLED", "");
     const service = new MetricsService();

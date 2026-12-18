@@ -76,6 +76,27 @@ const mockCacheHelper = {
   getOrSetVersioned: vi.fn(),
 };
 
+/**
+ * 按 SQL 文本区分事务内的行锁查询
+ *
+ * assignMenus / assignDepts 会先锁角色行、再锁菜单/部门行；
+ * 单一 mockResolvedValue 无法区分两次查询，会让断言错位。
+ */
+function mockLockQuery(rows: {
+  role?: unknown[];
+  menu?: unknown[];
+  dept?: unknown[];
+}) {
+  return vi.fn(async (sql: any) => {
+    const text = sql.strings.join(" ");
+    if (text.includes("FROM sys_role"))
+      return rows.role ?? [{ role_id: BigInt(1) }];
+    if (text.includes("FROM sys_menu")) return rows.menu ?? [];
+    if (text.includes("FROM sys_dept")) return rows.dept ?? [];
+    return [];
+  });
+}
+
 describe("SysRoleService", () => {
   let service: SysRoleService;
 
@@ -286,7 +307,7 @@ describe("SysRoleService", () => {
       ]);
       mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
       const tx = {
-        $queryRaw: vi.fn().mockResolvedValue([{ dept_id: BigInt(2) }]),
+        $queryRaw: mockLockQuery({ dept: [{ dept_id: BigInt(2) }] }),
         sysRoleDept: {
           deleteMany: vi.fn(),
           createMany: vi.fn(),
@@ -313,7 +334,7 @@ describe("SysRoleService", () => {
       });
     });
 
-    it("assignDepts 应先锁定部门行再写关联表（与部门删除统一加锁顺序）", async () => {
+    it("assignDepts 应先锁定角色行与部门行再写关联表（统一加锁顺序）", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue({
         roleId: BigInt(1),
         dataScope: 2,
@@ -321,8 +342,12 @@ describe("SysRoleService", () => {
       mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
       const order: string[] = [];
       const tx = {
-        $queryRaw: vi.fn(async () => {
-          order.push("lock");
+        $queryRaw: vi.fn(async (sql: any) => {
+          if (sql.strings.join(" ").includes("FROM sys_role")) {
+            order.push("role-lock");
+            return [{ role_id: BigInt(1) }];
+          }
+          order.push("dept-lock");
           return [{ dept_id: BigInt(2) }];
         }),
         sysRoleDept: {
@@ -341,7 +366,7 @@ describe("SysRoleService", () => {
 
       await service.assignDepts(BigInt(1), ["2"], adminUser);
 
-      expect(order).toEqual(["lock", "write"]);
+      expect(order).toEqual(["role-lock", "dept-lock", "write"]);
     });
 
     it("部门不存在时应拒绝分配", async () => {
@@ -350,11 +375,31 @@ describe("SysRoleService", () => {
         dataScope: 2,
       });
       mockPrisma.sysDept.findMany.mockResolvedValue([]);
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockImplementation(
+        mockLockQuery({ role: [{ role_id: BigInt(1) }], dept: [] }),
+      );
 
       await expect(
         service.assignDepts(BigInt(1), ["999"], adminUser),
       ).rejects.toThrow("部分部门不存在或已停用");
+    });
+
+    it("角色已被并发删除时 assignDepts 应返回 404 而不是 500", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(1),
+        dataScope: 2,
+      });
+      const tx = {
+        // 删除事务先提交：角色行锁查询在等待后查不到未删除角色
+        $queryRaw: mockLockQuery({ role: [] }),
+        sysRoleDept: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+      await expect(
+        service.assignDepts(BigInt(1), [], adminUser),
+      ).rejects.toThrow(/角色.*不存在/);
+      expect(tx.sysRoleDept.deleteMany).not.toHaveBeenCalled();
     });
 
     it("非自定义数据权限角色不允许分配非空部门", async () => {
@@ -374,6 +419,7 @@ describe("SysRoleService", () => {
         dataScope: 3,
       });
       const tx = {
+        $queryRaw: mockLockQuery({}),
         sysRoleDept: { deleteMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
@@ -927,16 +973,27 @@ describe("SysRoleService", () => {
   });
 
   describe("assignMenus", () => {
-    it("应全量替换角色菜单，并在事务内 FOR SHARE 锁定菜单", async () => {
+    it("应全量替换角色菜单，并在事务内依次锁定角色与菜单", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
-      mockPrisma.$queryRaw.mockResolvedValue([
-        { menu_id: BigInt(10) },
-        { menu_id: BigInt(20) },
-      ]);
+      const order: string[] = [];
+      const queryRaw = mockLockQuery({
+        menu: [{ menu_id: BigInt(10) }, { menu_id: BigInt(20) }],
+      });
+      const txQueryRaw = vi.fn(async (sql: any) => {
+        order.push(
+          sql.strings.join(" ").includes("FROM sys_role")
+            ? "role-lock"
+            : "menu-lock",
+        );
+        return queryRaw(sql);
+      });
       const mockTx = {
-        $queryRaw: mockPrisma.$queryRaw,
+        $queryRaw: txQueryRaw,
         sysRoleMenu: {
-          deleteMany: vi.fn().mockResolvedValue({}),
+          deleteMany: vi.fn(async () => {
+            order.push("write");
+            return {};
+          }),
           createMany: vi.fn().mockResolvedValue({}),
         },
       };
@@ -958,7 +1015,8 @@ describe("SysRoleService", () => {
           { roleId: BigInt(1), menuId: BigInt(20) },
         ],
       });
-      const sql = mockPrisma.$queryRaw.mock.calls[0][0] as {
+      expect(order).toEqual(["role-lock", "menu-lock", "write"]);
+      const sql = txQueryRaw.mock.calls[1][0] as {
         strings: string[];
       };
       expect(sql.strings.join(" ")).toContain("FOR SHARE");
@@ -973,6 +1031,7 @@ describe("SysRoleService", () => {
     it("空 menuIds 时应只删除旧关联", async () => {
       mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
       const mockTx = {
+        $queryRaw: mockLockQuery({}),
         sysRoleMenu: {
           deleteMany: vi.fn().mockResolvedValue({}),
           createMany: vi.fn(),
@@ -983,6 +1042,23 @@ describe("SysRoleService", () => {
 
       await service.assignMenus(BigInt(1), [], adminUser);
       expect(mockTx.sysRoleMenu.deleteMany).toHaveBeenCalled();
+      expect(mockTx.sysRoleMenu.createMany).not.toHaveBeenCalled();
+    });
+
+    it("角色已被并发删除时 assignMenus 应返回 404 而不是 500", async () => {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({ roleId: BigInt(1) });
+      const mockTx = {
+        // 删除事务先提交：角色行锁查询在等待后查不到未删除角色
+        $queryRaw: mockLockQuery({ role: [] }),
+        sysRoleMenu: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.assignMenus(BigInt(1), ["10"], adminUser),
+      ).rejects.toThrow(/角色.*不存在/);
+      expect(mockTx.sysRoleMenu.deleteMany).not.toHaveBeenCalled();
       expect(mockTx.sysRoleMenu.createMany).not.toHaveBeenCalled();
     });
 
@@ -1061,6 +1137,7 @@ describe("SysRoleService", () => {
       mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
       mockPrisma.$queryRaw.mockImplementation(async (sql: any) => {
         const text = Array.isArray(sql) ? sql.join(" ") : sql.strings.join(" ");
+        if (text.includes("FROM sys_role")) return [{ role_id: BigInt(4) }];
         if (text.includes("FOR SHARE")) {
           return [{ menu_id: BigInt(10), permission: "system:user:add" }];
         }
@@ -1077,9 +1154,10 @@ describe("SysRoleService", () => {
 
       // 回归 #51：FOR SHARE 查询必须选出 permission，否则子集校验拿到的恒为
       // undefined，`missing` 永远为空，校验形同虚设。
-      const shareSql = (
-        mockPrisma.$queryRaw.mock.calls[0][0] as { strings: string[] }
-      ).strings.join(" ");
+      const shareCall = mockPrisma.$queryRaw.mock.calls.find(([sql]: any[]) =>
+        sql.strings.join(" ").includes("FROM sys_menu"),
+      )!;
+      const shareSql = (shareCall[0] as { strings: string[] }).strings.join(" ");
       expect(shareSql).toMatch(/SELECT\s+menu_id\s*,\s*permission/);
     });
   });

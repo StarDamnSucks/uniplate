@@ -319,6 +319,89 @@ describe("用户管理集成测试", () => {
       return ids;
     }
 
+    /**
+     * 等待指定数量的会话阻塞在 sys_user 行锁上
+     *
+     * 用 pg_stat_activity 而不是固定 sleep，避免并发用例在慢机器上偶发失败。
+     */
+    async function waitForUserLockWaiters(expected: number) {
+      for (let i = 0; i < 100; i++) {
+        const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT count(*)::int AS count
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query LIKE '%sys_user%'
+        `;
+        if ((rows[0]?.count ?? 0) >= expected) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("等待用户行锁阻塞超时");
+    }
+
+    it("并发删除其中一名用户时应整体回滚并返回 404", async () => {
+      const [keptId, deletedId] = await createUsers(2);
+      // 显式置为启用，便于断言失败回滚后状态未被修改
+      await prisma.sysUser.updateMany({
+        where: { userId: { in: [BigInt(keptId), BigInt(deletedId)] } },
+        data: { status: 1 },
+      });
+      const before = await prisma.sysUser.findUnique({
+        where: { userId: BigInt(keptId) },
+        select: { authVersion: true },
+      });
+
+      // 模拟并发删除事务：锁定 kept 用户行并软删另一用户，
+      // 直到 release 前不提交，保证批量请求的前置检查能看到两个用户
+      let releaseDelete!: () => void;
+      const deleteGate = new Promise<void>((resolve) => {
+        releaseDelete = resolve;
+      });
+      let markLocked!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        markLocked = resolve;
+      });
+      const deleting = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`
+            SELECT user_id FROM sys_user
+            WHERE user_id = ${BigInt(keptId)}
+            FOR UPDATE
+          `;
+          await tx.sysUser.update({
+            where: { userId: BigInt(deletedId) },
+            data: { deletedAt: new Date() },
+          });
+          markLocked();
+          await deleteGate;
+        },
+        { timeout: 30_000 },
+      );
+      await locked;
+
+      const statusRequest = request(app.getHttpServer())
+        .patch("/sys-users/batch/status")
+        .send({ ids: [keptId, deletedId], status: 0 })
+        // supertest 的 Test 是惰性的：转成 Promise 才会真正发出请求
+        .then((res) => res);
+      // 等到请求进入写入阶段并被行锁阻塞，再让删除事务提交
+      await waitForUserLockWaiters(1);
+
+      releaseDelete();
+      await deleting;
+      const res = await statusRequest;
+
+      // 删除先提交 → 批量写入只命中一行 → 整个事务回滚，kept 用户状态不变
+      expect(res.status).toBe(404);
+      const kept = await prisma.sysUser.findUnique({
+        where: { userId: BigInt(keptId) },
+        select: { status: true, authVersion: true },
+      });
+      expect(kept?.status).toBe(1);
+      // 停用会递增 authVersion，回滚后也必须保持原值
+      expect(kept?.authVersion).toBe(before?.authVersion);
+    });
+
     it("批量停用/启用应更新状态并撤销 Refresh Token", async () => {
       const ids = await createUsers(2);
 
