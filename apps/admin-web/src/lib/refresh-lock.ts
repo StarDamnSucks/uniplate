@@ -40,6 +40,14 @@ const LEASE_POLL_INTERVAL_MS = 100;
  * 退化为 localStorage 租约，避免两个标签页同时轮换 Refresh Token
  * 导致其中一方被登出。
  *
+ * 已知限制（#16）：localStorage 没有原子 CAS，租约获取是
+ * 「读 → 写 → 稳定窗口 → 再读」。若竞争者的写入恰好落在先写者二次校验
+ * 之后，两个标签页仍可能同时进入临界区：服务端单会话策略只允许一个刷新
+ * 成功，另一个清会话跳登录，重新登录后又会把成功者踢下线。影响仅限
+ * 无 Web Locks 的非安全上下文，表现为互踢/重登，不会写脏数据。fence +
+ * 随机稳定窗口已把窗口压到毫秒级；彻底消除需要 BroadcastChannel 选主或
+ * IndexedDB 事务 CAS，成本高于该 P3 风险，故记录为已知限制。
+ *
  * 超时只约束“排队等锁”阶段；拿到锁后不再中止任务。
  */
 export async function withRefreshLock<T>(
@@ -184,7 +192,7 @@ function settleDelay(): number {
  *
  * 残余风险：localStorage 没有原子 CAS，若竞争者的写入恰好晚于二次校验，
  * 仍可能双双进入。fence + 随机稳定窗口已把该窗口压到毫秒级，且服务端
- * 单会话策略只会让其中一个刷新成功。
+ * 单会话策略只会让其中一个刷新成功，另一个被登出（见文件头「已知限制」）。
  */
 async function withLeaseLock<T>(
   task: () => Promise<T>,

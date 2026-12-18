@@ -24,9 +24,9 @@ import {
   IsNotCommonPasswordConstraint,
   IsOptionalNotNull,
   MaxByteLength,
+  ToInt,
   Trim,
 } from "@uniplate/server-core";
-import { Type } from "class-transformer";
 import { STATUS_VALUES } from "@uniplate/contracts";
 
 /** 创建用户请求数据传输对象 */
@@ -84,7 +84,7 @@ export class CreateUserDto {
     enum: [...STATUS_VALUES],
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(正常)" })
   status?: number;

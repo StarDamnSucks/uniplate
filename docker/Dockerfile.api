@@ -71,7 +71,9 @@ USER app
 
 EXPOSE 8080
 
+# 探针只反映进程存活：DB/Redis 抖动交给 /health/ready 或编排器的 readiness，
+# 不应让 HEALTHCHECK 失败进而重启容器。
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:8080/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "apps/admin-api/dist/main.js"]

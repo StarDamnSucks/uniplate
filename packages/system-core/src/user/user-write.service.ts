@@ -375,16 +375,20 @@ export class UserWriteService {
       let count = 0;
       for (const id of bigintIds) {
         const updated = await tx.sysUser.updateMany({
-          where: { userId: id },
+          // 复用前置读检查的谓词（含数据范围）：检查与写入之间目标被
+          // 移出范围或并发删除时命中 0 行，不能静默成功
+          where: { ...where, userId: id },
           data: buildAnonymizedUserUpdate(id, now),
         });
-        if (updated.count === 0) {
-          throw new NotFoundException({
-            code: ERROR_CODES.USER_NOT_FOUND,
-            message: "部分用户不存在",
-          });
-        }
         count += updated.count;
+      }
+      // 任一目标未命中说明数据范围或存在性已变化：整批回滚，
+      // 不能把部分成功当成功返回
+      if (count !== bigintIds.length) {
+        throw new NotFoundException({
+          code: ERROR_CODES.USER_NOT_FOUND,
+          message: "部分用户不存在或无权操作",
+        });
       }
       await this.userRoleService.removeByUserIds(tx, bigintIds);
       return { count };

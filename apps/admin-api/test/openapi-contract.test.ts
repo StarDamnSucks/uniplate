@@ -179,12 +179,19 @@ describe("OpenAPI 响应契约", () => {
     }
   });
 
-  it("健康检查包含包装后的响应 schema 与 503 错误响应", () => {
+  it("健康检查包含存活/就绪响应 schema 与 503 错误响应", () => {
+    expectResponseRef("/health/live", "get", "HealthLiveResponseDto");
+    expectResponseRef("/health/ready", "get", "HealthResponseDto");
+    // /health 是 /health/ready 的兼容别名
     expectResponseRef("/health", "get", "HealthResponseDto");
-    expect(
-      document.paths["/health"]?.get?.responses?.["503"]?.content?.[
-        "application/json"
-      ]?.schema,
-    ).toEqual({ $ref: "#/components/schemas/ApiErrorResponse" });
+
+    for (const path of ["/health", "/health/ready"]) {
+      expect(
+        document.paths[path]?.get?.responses?.["503"]?.content?.[
+          "application/json"
+        ]?.schema,
+        `${path} 缺少 503 错误响应`,
+      ).toEqual({ $ref: "#/components/schemas/ApiErrorResponse" });
+    }
   });
 });

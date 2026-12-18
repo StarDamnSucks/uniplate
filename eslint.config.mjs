@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/test-results/**",
       "**/.turbo/**",
       "**/.worktrees/**",
+      "**/.dsh-worktrees/**",
       "apps/admin-web/src/components/ui/**",
       "!apps/admin-web/src/components/ui/dialog.tsx",
       "!apps/admin-web/src/components/ui/select.tsx",
@@ -22,6 +23,9 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     languageOptions: {
+      parserOptions: {
+        tsconfigRootDir: import.meta.dirname,
+      },
       globals: {
         ...globals.node,
         ...globals.browser,

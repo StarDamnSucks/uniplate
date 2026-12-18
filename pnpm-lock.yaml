@@ -313,6 +313,9 @@ importers:
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
+      dotenv:
+        specifier: ^16.6.1
+        version: 16.6.1
       ioredis:
         specifier: ^5.11.1
         version: 5.11.1

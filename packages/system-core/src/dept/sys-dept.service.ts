@@ -325,95 +325,77 @@ export class SysDeptService {
       status: "status",
     }) as Prisma.SysDeptUpdateInput;
 
-    // parentId 变更（需要重算 ancestors）或停用（需要复查计数）时，
-    // 锁、检查、自身更新与子部门更新必须原子完成，避免半更新状态。
-    if (data.parentId !== undefined || disabling) {
-      const parentIdStr = data.parentId;
-      const newParentId =
-        parentIdStr !== undefined ? BigInt(parentIdStr) : undefined;
-      if (newParentId !== undefined) {
-        updateData.parentId = newParentId;
-      }
-
-      const updated = await this.prisma
-        .$transaction(async (tx) => {
-          await lockDeptTree(tx);
-
-          // 行锁与树 advisory lock 一起使用：并发创建子部门/分配用户
-          // 会在触发器/外键检查处等待，计数不会在更新前过期。
-          await tx.$queryRaw`
-            SELECT dept_id FROM sys_dept WHERE dept_id = ${id} FOR UPDATE
-          `;
-
-          if (disabling) {
-            const childCount = await tx.sysDept.count({
-              where: { parentId: id },
-            });
-            if (childCount > 0) {
-              throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${childCount} 个子部门，不能停用该部门` });
-            }
-            const userCount = await tx.sysUser.count({
-              where: { deptId: id },
-            });
-            if (userCount > 0) {
-              throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${userCount} 个用户绑定此部门，不能停用该部门` });
-            }
-          }
-
-          let ancestors: string | undefined;
-          if (newParentId !== undefined && parentIdStr !== undefined) {
-            // 计算新的 ancestors（含循环引用检测）
-            ancestors = await calculateNewAncestors(
-              tx,
-              id,
-              newParentId,
-              parentIdStr,
-            );
-            updateData.ancestors = ancestors;
-          }
-
-          const result = await tx.sysDept.update({
-            where: { deptId: id },
-            data: updateData,
-          });
-          if (ancestors !== undefined) {
-            await updateChildAncestors(tx, id, ancestors);
-          }
-          return result;
-        })
-        .catch((e: unknown) =>
-          handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" }),
-        );
-
-      // H1: 先写库，成功后再清除缓存，避免 TOCTOU 竞态
-      await this.rbacCache.invalidateFor({
-        entity: "dept",
-        id,
-        fields: ["structure"],
-      });
-
-      return updated;
+    const parentIdStr = data.parentId;
+    const newParentId =
+      parentIdStr !== undefined ? BigInt(parentIdStr) : undefined;
+    if (newParentId !== undefined) {
+      updateData.parentId = newParentId;
     }
 
-    const result = await this.prisma.sysDept
-      .update({
-        where: { deptId: id },
-        data: updateData,
+    // 结构变更（移动部门）或停用会影响其他人的数据范围，需要全局失效权限缓存；
+    // 纯字段变更（改名/排序/负责人/联系方式/启用）只失效部门名称缓存，
+    // 否则改一次电话就会让全站用户的权限缓存同时失效，形成惊群。
+    const structureChanged = newParentId !== undefined || disabling;
+
+    // 统一走一条事务路径：锁、检查、自身更新与子部门更新必须原子完成。
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        await lockDeptTree(tx);
+
+        // 行锁与树 advisory lock 一起使用：并发创建子部门/分配用户
+        // 会在触发器/外键检查处等待，计数不会在更新前过期。
+        await tx.$queryRaw`
+          SELECT dept_id FROM sys_dept WHERE dept_id = ${id} FOR UPDATE
+        `;
+
+        if (disabling) {
+          const childCount = await tx.sysDept.count({
+            where: { parentId: id },
+          });
+          if (childCount > 0) {
+            throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${childCount} 个子部门，不能停用该部门` });
+          }
+          const userCount = await tx.sysUser.count({
+            where: { deptId: id },
+          });
+          if (userCount > 0) {
+            throw new ConflictException({ code: ERROR_CODES.DEPT_CONFLICT, message: `有 ${userCount} 个用户绑定此部门，不能停用该部门` });
+          }
+        }
+
+        let ancestors: string | undefined;
+        if (newParentId !== undefined && parentIdStr !== undefined) {
+          // 计算新的 ancestors（含循环引用检测）
+          ancestors = await calculateNewAncestors(
+            tx,
+            id,
+            newParentId,
+            parentIdStr,
+          );
+          updateData.ancestors = ancestors;
+        }
+
+        const result = await tx.sysDept.update({
+          where: { deptId: id },
+          data: updateData,
+        });
+        if (ancestors !== undefined) {
+          await updateChildAncestors(tx, id, ancestors);
+        }
+        return result;
       })
       .catch((e: unknown) =>
         handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" }),
       );
+
     // H1: 先写库，成功后再清除缓存，避免 TOCTOU 竞态
     await this.rbacCache.invalidateFor({
       entity: "dept",
       id,
-      fields: ["name"],
+      fields: structureChanged ? ["structure"] : ["name"],
     });
-    // 纯字段变更（改名/排序/负责人/联系方式/启用）不改变任何人的数据范围，
-    // 不再递增全局权限/数据范围版本：否则改一次电话就会让全站用户的权限缓存
-    // 同时失效，用户量大时形成一次小范围惊群。结构变更与停用走上面的分支。
 
-    return result;
+    return updated;
   }
 
   /** 删除部门（逻辑删除） */

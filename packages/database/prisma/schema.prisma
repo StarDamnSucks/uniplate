@@ -162,6 +162,22 @@ model SysOperationLogArchive {
   @@map("sys_operation_log_archive")
 }
 
+/// 操作日志死信：在线表重试耗尽后的兜底存储，供人工补录与追责。
+/// 日志类数据，不参与软删除；只增不改，按运维策略清理。
+model SysOperationLogDeadLetter {
+  deadLetterId BigInt   @id @default(autoincrement()) @map("dead_letter_id")
+  /// 原始日志 payload（BigInt 已转字符串，Date 为 ISO 字符串）
+  payload      Json     @map("payload")
+  /// 最后一次写入在线表的错误信息
+  error        String   @default("") @db.Text
+  /// 已尝试写入在线表的次数
+  attempts     Int      @default(0)
+  createTime   DateTime @default(now()) @map("create_time") @db.Timestamptz(3)
+
+  @@index([createTime(sort: Desc)], map: "sys_operation_log_dead_letter_time_idx")
+  @@map("sys_operation_log_dead_letter")
+}
+
 model SysRole {
   roleId        BigInt        @id @default(autoincrement()) @map("role_id")
   roleName      String        @map("role_name") @db.VarChar(32) // 角色名称

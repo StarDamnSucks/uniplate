@@ -16,8 +16,7 @@ import {
   Min,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBigIntId, IsOptionalNotNull, Trim } from "@uniplate/server-core";
-import { Type } from "class-transformer";
+import { IsBigIntId, IsOptionalNotNull, ToInt, Trim } from "@uniplate/server-core";
 import { STATUS, STATUS_VALUES } from "@uniplate/contracts";
 
 /** 创建部门请求数据传输对象 */
@@ -44,7 +43,7 @@ export class CreateDeptDto {
     maximum: 2_147_483_647,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @Min(0, { message: "排序号不能为负数" })
   @Max(2_147_483_647, { message: "排序号超出允许范围" })
@@ -83,7 +82,7 @@ export class CreateDeptDto {
     default: STATUS.ENABLED,
   })
   @IsOptionalNotNull()
-  @Type(() => Number)
+  @ToInt()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: "状态必须为 0(停用) 或 1(启用)" })
   status?: number;
