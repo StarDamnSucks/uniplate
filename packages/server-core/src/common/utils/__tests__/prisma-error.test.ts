@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   BadRequestException,
   ConflictException,
+  InternalServerErrorException,
   NotFoundException,
 } from "@nestjs/common";
 import {
@@ -110,6 +111,42 @@ describe("handlePrismaError", () => {
   it("P2004 约束失败应返回 400", () => {
     expect(() => handlePrismaError(prismaError("P2004"))).toThrow(
       "数据完整性约束校验失败",
+    );
+  });
+
+  it("P2011 非空约束失败应返回 400", () => {
+    expect(() => handlePrismaError(prismaError("P2011"))).toThrow(
+      BadRequestException,
+    );
+    expect(() => handlePrismaError(prismaError("P2011"))).toThrow(
+      "必填字段不能为空",
+    );
+  });
+
+  it("P2014 关系约束失败应返回 409", () => {
+    expect(() => handlePrismaError(prismaError("P2014"))).toThrow(
+      ConflictException,
+    );
+    expect(() => handlePrismaError(prismaError("P2014"))).toThrow(
+      "关联数据仍被引用，无法完成操作",
+    );
+  });
+
+  it("P2022 列不存在属于服务端结构问题，应返回 500 且不泄露细节", () => {
+    expect(() => handlePrismaError(prismaError("P2022"))).toThrow(
+      InternalServerErrorException,
+    );
+    expect(() => handlePrismaError(prismaError("P2022"))).toThrow(
+      "服务器内部错误",
+    );
+  });
+
+  it("P2023 无效 ID/数据不一致应返回 400", () => {
+    expect(() => handlePrismaError(prismaError("P2023"))).toThrow(
+      BadRequestException,
+    );
+    expect(() => handlePrismaError(prismaError("P2023"))).toThrow(
+      "参数格式无效",
     );
   });
 

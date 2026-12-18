@@ -164,7 +164,7 @@ test.describe("用户管理易用性", () => {
       const dialog = page.getByRole("dialog", { name: "编辑用户" });
       await expect(dialog).toBeVisible();
 
-      await page.getByLabel("邮箱").fill("");
+      await dialog.getByRole("textbox", { name: "邮箱" }).fill("");
       await page.locator("#create-dept").click();
       await page.getByRole("option", { name: "无部门" }).click();
       await expect(page.locator("#create-dept")).toContainText("无部门");

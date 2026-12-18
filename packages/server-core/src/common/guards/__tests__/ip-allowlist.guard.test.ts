@@ -48,10 +48,23 @@ describe("IpAllowlistGuard", () => {
     expect(guard.canActivate(createContext("10.0.0.1", "/health"))).toBe(true);
   });
 
+  it("拆分后的 liveness/readiness 端点也应放行", () => {
+    vi.stubEnv("ADMIN_IP_ALLOWLIST", "203.0.113.10");
+    expect(guard.canActivate(createContext("10.0.0.1", "/health/live"))).toBe(
+      true,
+    );
+    expect(guard.canActivate(createContext("10.0.0.1", "/health/ready"))).toBe(
+      true,
+    );
+  });
+
   it("健康检查的尾斜杠与大小写变体也应放行", () => {
     vi.stubEnv("ADMIN_IP_ALLOWLIST", "203.0.113.10");
     expect(guard.canActivate(createContext("10.0.0.1", "/health/"))).toBe(true);
     expect(guard.canActivate(createContext("10.0.0.1", "/Health"))).toBe(true);
+    expect(guard.canActivate(createContext("10.0.0.1", "/Health/Ready/"))).toBe(
+      true,
+    );
   });
 
   it("Prometheus 指标端点也受白名单约束", () => {

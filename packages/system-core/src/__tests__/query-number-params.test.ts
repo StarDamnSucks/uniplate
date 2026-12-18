@@ -82,4 +82,14 @@ describe.each(cases)("$name", ({ cls, field }) => {
     });
     expect(errorCount).toBeGreaterThan(0);
   });
+
+  it.each([
+    ["布尔 true", true],
+    ["空数组", []],
+    ["十六进制串", "0x10"],
+    ["小数串", "1.5"],
+  ])("%s 应校验失败，而不是被 Number() 静默转换", async (_label, raw) => {
+    const { errorCount } = await transformAndValidate(cls, { [field]: raw });
+    expect(errorCount).toBeGreaterThan(0);
+  });
 });

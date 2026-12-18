@@ -10,6 +10,7 @@ import { SystemModule } from "@uniplate/system-core";
 import { MetricsModule } from "@/metrics/metrics.module";
 import { AuthController } from "@/auth/auth.controller";
 import { HealthController } from "@/health.controller";
+import { HealthService } from "@/health.service";
 import { MetricsController } from "@/metrics/metrics.controller";
 import { SysUserController } from "@/system/user/sys-user.controller";
 import { SysRoleController } from "@/system/role/sys-role.controller";
@@ -24,6 +25,8 @@ import { SysLogController } from "@/system/log/sys-log.controller";
   // MetricsModule 只为 MetricsController 注入 MetricsService；AppModule 需要
   // MetricsMiddleware 时直接导入 MetricsModule，不要绕经本模块转导出。
   imports: [SystemModule, MetricsModule],
+  // 健康检查服务只被 HealthController 使用，无需导出
+  providers: [HealthService],
   controllers: [
     AuthController,
     HealthController,

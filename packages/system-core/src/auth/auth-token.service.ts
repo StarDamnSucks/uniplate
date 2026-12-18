@@ -225,6 +225,24 @@ export class AuthTokenService {
   }
 
   /**
+   * 撤销用户全部会话
+   *
+   * 用于未携带 Refresh Token 的登出（Cookie 丢失/非浏览器客户端）：
+   * 清空哈希并递增 authVersion，使已签发的 Access Token 与 Refresh Token
+   * 同时失效。条件更新保证幂等，用户不存在时返回 false。
+   *
+   * @param userId - 用户 ID
+   * @returns true 表示确实撤销了会话
+   */
+  async revokeAllSessions(userId: bigint): Promise<boolean> {
+    const result = await this.prisma.sysUser.updateMany({
+      where: { userId },
+      data: { refreshTokenHash: null, authVersion: { increment: 1 } },
+    });
+    return result.count > 0;
+  }
+
+  /**
    * 验证 Access Token 并返回 userId（用于登出兜底）
    *
    * 只接受显式签发的 access 令牌；过期/伪造一律抛 UnauthorizedException。

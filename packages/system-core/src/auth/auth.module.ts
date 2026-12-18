@@ -6,7 +6,7 @@
  * - AuthService（编排层）
  * - AuthTokenService（令牌管理）
  * - AuthSecurityService（安全校验）
- * - AuthUserService（用户查询）
+ * - AuthUserService（用户查询与凭据维护）
  * - AuthHttpService（HTTP 工具）
  *
  * JWT 配置：
@@ -39,7 +39,7 @@ import {
 @Module({
   imports: [
     PassportModule, // Passport 身份验证框架
-    SysUserModule, // 注销账号时需要删除用户角色关联
+    SysUserModule, // AuthUserService 注销账号时需要删除用户角色关联
     RbacModule, // 权限缓存失效
     SysLogModule, // AuthService 记录登录日志（LoginLogWriter）
     // 使用异步工厂，避免 esbuild 在 dotenv 加载前就读取 JWT 密钥

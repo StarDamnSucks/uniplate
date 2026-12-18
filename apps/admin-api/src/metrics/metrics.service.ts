@@ -14,7 +14,10 @@ import {
   Registry,
 } from "prom-client";
 import { getEnv } from "@/config/env";
-import { THROTTLER_FALLBACK_STATS } from "@uniplate/server-core";
+import {
+  OPERATION_LOG_STATS,
+  THROTTLER_FALLBACK_STATS,
+} from "@uniplate/server-core";
 
 @Injectable()
 export class MetricsService {
@@ -75,6 +78,57 @@ export class MetricsService {
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(THROTTLER_FALLBACK_STATS.entries);
+    },
+  });
+
+  /**
+   * 操作日志投递指标
+   *
+   * 拦截器在 server-core，指标在 admin-api；通过共享统计对象读取。
+   * 这些值进程重启后清零，告警规则应使用 rate()/increase() 而不是绝对值。
+   */
+  private readonly operationLogWritten = new Gauge({
+    name: "operation_log_write_success_total",
+    help: "操作日志成功写入在线表的累计条数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.written);
+    },
+  });
+
+  private readonly operationLogRetries = new Gauge({
+    name: "operation_log_write_retry_total",
+    help: "操作日志写入失败的累计重试次数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.retries);
+    },
+  });
+
+  private readonly operationLogDeadLettered = new Gauge({
+    name: "operation_log_dead_letter_total",
+    help: "重试耗尽后进入死信表的累计条数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.deadLettered);
+    },
+  });
+
+  private readonly operationLogLost = new Gauge({
+    name: "operation_log_lost_total",
+    help: "彻底丢失的累计条数（队列满丢弃或死信写入失败）",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.lost);
+    },
+  });
+
+  private readonly operationLogPending = new Gauge({
+    name: "operation_log_pending",
+    help: "当前未完成的日志写入任务数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(OPERATION_LOG_STATS.pending);
     },
   });
 
