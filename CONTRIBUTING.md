@@ -24,6 +24,12 @@
 2. 从 `main` 建分支，前缀与变更类型对应：`feat/`、`fix/`、`chore/`、`docs/`、`test/`。
 3. 修改代码并补充测试，跑通下文的检查后再提交 PR。
 
+## 工作区包 exports 约定
+
+`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：`main` / `types` / `exports` 指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，并限制只暴露根入口与 `package.json`。
+
+这是 #156 评估后的刻意选择，代价与依据见 [README.md 的工作区包说明](README.md)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
+
 ## 提交规范
 
 使用 Conventional Commits，描述用中文，例如：
