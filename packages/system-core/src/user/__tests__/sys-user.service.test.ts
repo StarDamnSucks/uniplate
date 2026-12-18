@@ -959,7 +959,7 @@ describe("SysUserService", () => {
 
       expect(mockPrisma.$transaction).toHaveBeenCalledWith(
         expect.any(Function),
-        expect.objectContaining({ timeout: expect.any(Number) }),
+        { timeout: 30_000, maxWait: 10_000 },
       );
     });
   });

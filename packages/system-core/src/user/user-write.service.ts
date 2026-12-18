@@ -486,8 +486,9 @@ export class UserWriteService {
         return updated;
       },
       // 显式设置事务参数：批量更新可能被并发事务的行锁阻塞，
-      // 默认 timeout 5s 在锁等待场景下偏紧；maxWait 覆盖连接池排队。
-      { maxWait: 5_000, timeout: 15_000 },
+      // 默认 timeout 5s 在锁等待场景下偏紧；与 statement_timeout（30s）/
+      // pool_timeout（10s）对齐，避免落入 Prisma 默认值抛出 P2028。
+      { timeout: 30_000, maxWait: 10_000 },
     );
 
     await this.rbacCache.invalidateFor({
