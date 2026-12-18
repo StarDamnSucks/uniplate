@@ -11,6 +11,12 @@
 import { SysDeptService } from "../sys-dept.service";
 import type { CurrentUser } from "@uniplate/server-core";
 import { buildDataScopeFilter } from "../../rbac/data-scope";
+import {
+  DEPT_OPTION_SELECT,
+  DEPT_SELECT,
+  type DeptOptionSelectRow,
+  type DeptSelectRow,
+} from "../dept-read-model";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 
 const mockPrisma = {
@@ -68,6 +74,40 @@ const deptManager: CurrentUser = {
   roleIds: ["2"],
 };
 
+/** 构造一条 DEPT_SELECT 查询结果 */
+function deptRow(overrides: Partial<DeptSelectRow> = {}): DeptSelectRow {
+  const time = new Date("2026-01-01T00:00:00.000Z");
+  return {
+    deptId: 1n,
+    parentId: 0n,
+    ancestors: "0",
+    deptName: "总部",
+    orderNum: 0,
+    leaderName: null,
+    phone: null,
+    email: null,
+    status: 1,
+    creatorId: null,
+    createTime: time,
+    updaterId: null,
+    updateTime: time,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+/** 构造一条 DEPT_OPTION_SELECT 查询结果 */
+function deptOptionRow(
+  overrides: Partial<DeptOptionSelectRow> = {},
+): DeptOptionSelectRow {
+  return {
+    deptId: 1n,
+    deptName: "总部",
+    parentId: 0n,
+    ...overrides,
+  };
+}
+
 describe("SysDeptService", () => {
   let service: SysDeptService;
 
@@ -85,9 +125,9 @@ describe("SysDeptService", () => {
   describe("list", () => {
     it("应将扁平部门列表构建为树形结构", async () => {
       const depts = [
-        { deptId: 1, parentId: 0, deptName: "Company" },
-        { deptId: 2, parentId: 1, deptName: "IT" },
-        { deptId: 3, parentId: 1, deptName: "HR" },
+        deptRow({ deptId: 1n, deptName: "Company" }),
+        deptRow({ deptId: 2n, parentId: 1n, deptName: "IT" }),
+        deptRow({ deptId: 3n, parentId: 1n, deptName: "HR" }),
       ];
       mockPrisma.sysDept.findMany.mockResolvedValue(depts);
 
@@ -111,9 +151,9 @@ describe("SysDeptService", () => {
 
     it("listOptions 非超管应仅返回数据范围内部门及其祖先", async () => {
       mockPrisma.sysDept.findMany.mockResolvedValue([
-        { deptId: 1, deptName: "总部", parentId: 0 },
-        { deptId: 2, deptName: "研发", parentId: 1 },
-        { deptId: 3, deptName: "市场", parentId: 1 },
+        deptOptionRow({ deptId: 1n, deptName: "总部" }),
+        deptOptionRow({ deptId: 2n, deptName: "研发", parentId: 1n }),
+        deptOptionRow({ deptId: 3n, deptName: "市场", parentId: 1n }),
       ]);
       mockCache.getOrSetVersioned.mockImplementation(
         (key: string, _versionKey: string, factory: () => Promise<any>) =>
@@ -142,8 +182,8 @@ describe("SysDeptService", () => {
 
     it("listOptions 应返回轻量部门树", async () => {
       mockPrisma.sysDept.findMany.mockResolvedValue([
-        { deptId: 1, deptName: "总部", parentId: 0 },
-        { deptId: 2, deptName: "研发", parentId: 1 },
+        deptOptionRow({ deptId: 1n, deptName: "总部" }),
+        deptOptionRow({ deptId: 2n, deptName: "研发", parentId: 1n }),
       ]);
 
       const result = await service.listOptions(adminUser);
@@ -152,7 +192,7 @@ describe("SysDeptService", () => {
       expect(result[0].children).toHaveLength(1);
       expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
         where: { status: 1 },
-        select: { deptId: true, deptName: true, parentId: true },
+        select: DEPT_OPTION_SELECT,
         orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
       });
     });
@@ -161,6 +201,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findMany.mockResolvedValue([]);
       await service.list(adminUser);
       expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
+        select: DEPT_SELECT,
         orderBy: [{ orderNum: "asc" }, { deptId: "asc" }],
       });
     });
@@ -534,9 +575,9 @@ describe("SysDeptService", () => {
 
     it("list 非超管应仅返回可见部门及其祖先", async () => {
       mockPrisma.sysDept.findMany.mockResolvedValue([
-        { deptId: 1, parentId: 0, deptName: "总部" },
-        { deptId: 2, parentId: 1, deptName: "研发" },
-        { deptId: 3, parentId: 1, deptName: "市场" },
+        deptRow({ deptId: 1n, deptName: "总部" }),
+        deptRow({ deptId: 2n, parentId: 1n, deptName: "研发" }),
+        deptRow({ deptId: 3n, parentId: 1n, deptName: "市场" }),
       ]);
 
       const result = await service.list(deptManager);
