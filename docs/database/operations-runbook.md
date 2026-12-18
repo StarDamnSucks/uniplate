@@ -263,6 +263,25 @@ pnpm db:pitr:restore -- --name before-bad-migration \
    ```
    验收完成前，每次启动都要带这个 override；确认无误后再把数据迁回标准卷并移除 override。
 
+### 5.3 恢复演练（每季度）
+
+备份跑成功不等于能恢复。每季度用最近一次备份做一次演练，把结果记录在对应 issue（或维护日志）里：
+
+```bash
+pnpm db:backup                                    # 1. 先产出一份新鲜备份
+DRILL_VERIFY_SQL="SELECT (SELECT count(*) FROM _prisma_migrations) AS migrations, \
+  (SELECT count(*) FROM sys_user) AS users" \
+  pnpm db:restore:drill backups/<db>-<ts>.dump     # 2. 恢复到一次性演练库并校验
+```
+
+- 演练库名为 `uniplate_drill_<时间戳>_<pid>`，校验完自动删除；`DRILL_KEEP=1` 可保留它排查。
+- 加密备份（`*.age`）需要 `BACKUP_AGE_IDENTITY_FILE` 指向 age 私钥，并已安装 `age`。
+- 只看 `pg_restore -f /dev/null` 能读完 dump 不算演练：至少要核对表数、`_prisma_migrations` 迁移数、关键业务表行数。
+- 需要验证应用连通性时，保留演练库，把 API 的 `DATABASE_URL` 指向它启动，确认 `/health`、登录与 `/auth/me` 正常，然后删除演练库。
+- 演练记录模板：日期、dump 文件名与大小、耗时、表/迁移/关键表行数、应用登录结果、发现的问题。
+
+**已记录的一次演练（2026-12-19，本地开发库）**：`uniplate-20261219-004956.dump` 恢复后 public 表 16 张、`_prisma_migrations` 54 条、`sys_user` 1 行、`sys_role` 2 行、`sys_menu` 24 行、`sys_dept` 8 行；API 指向演练库后 admin 登录与 `/auth/me` 均正常。演练中还发现：开发库 catalog 残留 PostgreSQL 18 的 `pg_attver` 列选项时，dump 无法恢复到 PG16（`unrecognized parameter "pg_attver"`）——跨大版本来源的库要先清理再做备份。
+
 ## 6. 启动 / 停止 / 重启
 
 ```bash
