@@ -9,7 +9,7 @@ import {
   CACHE_VERSION_TTL,
   REDIS_KEYS,
   isCacheLockKey,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/server";
 import {
   type RedisBatchCommand,
   PrismaService,

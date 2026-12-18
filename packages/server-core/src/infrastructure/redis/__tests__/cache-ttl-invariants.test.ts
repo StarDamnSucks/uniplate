@@ -5,7 +5,7 @@
  * 版本号先过期会让旧数据「复活」，且不会有任何测试变红。
  */
 import { describe, expect, it } from "vitest";
-import { CACHE_VERSION_TTL } from "@uniplate/contracts";
+import { CACHE_VERSION_TTL } from "@uniplate/contracts/server";
 
 import { CACHE_TTL } from "../redis.constants";
 

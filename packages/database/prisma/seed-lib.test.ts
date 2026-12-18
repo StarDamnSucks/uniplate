@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REDIS_KEY_PATTERNS,
   REDIS_KEYS,
-} from "@uniplate/contracts";
+} from "@uniplate/contracts/server";
 
 import {
   buildSeedCachePlan,

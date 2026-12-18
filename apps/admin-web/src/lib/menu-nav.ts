@@ -13,7 +13,7 @@ import type {
   NavSubItem,
 } from "@/navigation/sidebar/sidebar-items";
 import type { SysMenu } from "@/types/models";
-import { MENU_TYPE, STATUS } from "@uniplate/contracts";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 /** 前端硬编码的首页导航 —— 仅保留工作台入口，其余管理页面由后端动态控制 */
 export const STATIC_NAV_GROUPS: NavGroup[] = [

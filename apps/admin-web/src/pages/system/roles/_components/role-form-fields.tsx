@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isAllowed } from "@/lib/permissions";
 import { useAuthStore } from "@/stores/auth/auth-provider";
 import { PERMISSIONS } from "@/config/permissions";
-import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts/client";
 
 import type { RoleFormValues } from "./role-form-payload";
 

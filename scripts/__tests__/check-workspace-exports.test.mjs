@@ -26,6 +26,14 @@ function createPackage(overrides = {}) {
         types: "./src/index.ts",
         default: "./src/index.ts",
       },
+      "./client": {
+        types: "./src/client.ts",
+        default: "./src/client.ts",
+      },
+      "./server": {
+        types: "./src/server.ts",
+        default: "./src/server.ts",
+      },
       "./package.json": "./package.json",
     },
     scripts: {
@@ -68,7 +76,7 @@ test('exports["."] 混入 dist 条件或指向错误时报告', () => {
   assert.ok(issues.some((issue) => issue.includes("default") && issue.includes("./src/index.ts")));
 });
 
-test("额外子路径导出被拒绝，只允许 . 与 ./package.json", () => {
+test("任意非白名单子路径导出被拒绝", () => {
   const issues = findSourceExportIssues(
     createPackage({
       exports: {
@@ -83,6 +91,44 @@ test("额外子路径导出被拒绝，只允许 . 与 ./package.json", () => {
     "@uniplate/contracts",
   );
   assert.ok(issues.some((issue) => issue.includes("只允许")));
+});
+
+test("contracts 缺少 client/server 或指向 dist 时报告", () => {
+  const pkg = createPackage();
+  const missingClient = { ...pkg.exports };
+  delete missingClient["./client"];
+  const missingIssues = findSourceExportIssues(
+    { ...pkg, exports: missingClient },
+    "@uniplate/contracts",
+  );
+  assert.ok(missingIssues.some((issue) => issue.includes('exports["./client"]') && issue.includes("缺失")));
+
+  const distServerIssues = findSourceExportIssues(
+    {
+      ...pkg,
+      exports: {
+        ...pkg.exports,
+        "./server": {
+          types: "./src/server.ts",
+          default: "./dist/server.js",
+        },
+      },
+    },
+    "@uniplate/contracts",
+  );
+  assert.ok(
+    distServerIssues.some(
+      (issue) => issue.includes('exports["./server"].default') && issue.includes("./src/server.ts"),
+    ),
+  );
+});
+
+test("非 contracts 包不允许额外源码子路径", () => {
+  const issues = findSourceExportIssues(
+    createPackage({ name: "@uniplate/server-core" }),
+    "@uniplate/server-core",
+  );
+  assert.ok(issues.some((issue) => issue.includes("exports 只允许") && issue.includes('"./client"')));
 });
 
 test("build 产出 dist 时拒绝，要求保持 echo no-build", () => {

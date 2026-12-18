@@ -3,7 +3,7 @@
  *
  * 供日志、工作台等共享，避免页面之间互相引用组件实现。
  */
-import { DATA_SCOPE, LOG_STATUS } from "@uniplate/contracts";
+import { DATA_SCOPE, LOG_STATUS } from "@uniplate/contracts/client";
 
 /** 徽章元数据 */
 export interface StatusMeta {

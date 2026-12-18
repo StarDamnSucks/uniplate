@@ -6,7 +6,7 @@
  */
 import { Injectable } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
-import { REDIS_KEYS } from "@uniplate/contracts";
+import { REDIS_KEYS } from "@uniplate/contracts/server";
 import {
   CACHE_TTL,
   CacheHelper,

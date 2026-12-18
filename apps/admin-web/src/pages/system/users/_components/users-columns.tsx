@@ -5,7 +5,7 @@ import { PermissionGate } from "@/components/permission-gate";
 import { SensitiveValue } from "@/components/sensitive-value";
 import { createDropdownActionsColumn } from "@/components/crud/actions-column";
 import { StatusBadge } from "@/components/crud/status-badge";
-import { STATUS } from "@uniplate/contracts";
+import { STATUS } from "@uniplate/contracts/client";
 import { PERMISSIONS } from "@/config/permissions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";

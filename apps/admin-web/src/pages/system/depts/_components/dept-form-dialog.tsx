@@ -18,7 +18,7 @@ import {
 import { createDept, updateDept, type SysDept } from "@/services/dept";
 import { useCrudFormDialog } from "@/hooks/use-crud-form-dialog";
 import { applyServerFieldError } from "@/lib/form-server-errors";
-import { STATUS } from "@uniplate/contracts";
+import { STATUS } from "@uniplate/contracts/client";
 
 import {
   collectDeptSubtreeIds,

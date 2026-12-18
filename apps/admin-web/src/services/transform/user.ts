@@ -1,6 +1,6 @@
 import type { UserDetailResponse, UserListItemResponse } from "@/types/api";
 import type { TransformedUser } from "@/types/models";
-import { STATUS } from "@uniplate/contracts";
+import { STATUS } from "@uniplate/contracts/client";
 
 import { optString, reqString } from "./common";
 

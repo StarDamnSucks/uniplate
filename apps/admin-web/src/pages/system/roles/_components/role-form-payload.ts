@@ -2,7 +2,7 @@
  * @file 角色表单 schema 与提交数据构建
  */
 import { z } from "zod";
-import { DATA_SCOPE_VALUES } from "@uniplate/contracts";
+import { DATA_SCOPE_VALUES } from "@uniplate/contracts/client";
 import { parseDataScope, parseStatus } from "@/lib/enum-values";
 
 export const roleFormSchema = z.object({

@@ -26,7 +26,9 @@
 
 ## 工作区包 exports 约定
 
-`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：`main` / `types` / `exports` 指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，并限制只暴露根入口与 `package.json`。
+`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，默认只允许根入口与 `package.json`。
+
+唯一例外是 `@uniplate/contracts`：为隔离 Redis key 等 server-only 契约，它固定额外暴露源码级 `./client`（`./src/client.ts`）与 `./server`（`./src/server.ts`）子路径；`check-workspace-exports` 要求两者仍指向源码且只有 `types` / `default` 条件，其他包或任意额外子路径一律拒绝。前端只能导入 `@uniplate/contracts/client`，由 `check-import-boundaries` 禁止根入口与 `./server` 进入前端依赖图。
 
 这是 #156 评估后的刻意选择，代价与依据见 [README.md 的工作区包说明](README.md)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
 

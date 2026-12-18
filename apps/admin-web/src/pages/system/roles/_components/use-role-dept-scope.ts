@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { getDeptOptions, type SysDeptOption } from "@/services/dept";
 import { getRoleDepts, type SysRole } from "@/services/role";
-import { DATA_SCOPE } from "@uniplate/contracts";
+import { DATA_SCOPE } from "@uniplate/contracts/client";
 
 interface UseRoleDeptScopeOptions {
   open: boolean;

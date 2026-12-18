@@ -1,10 +1,10 @@
 /**
  * @file Redis 常量定义
  *
- * key 契约已下沉到 `@uniplate/contracts`，这里只保留缓存 TTL 并向后兼容
- * re-export，避免业务层 import 路径变化。
+ * key 契约已下沉到 `@uniplate/contracts/server`，这里只保留缓存 TTL
+ * 并向后兼容 re-export，避免业务层 import 路径变化。
  */
-export { REDIS_KEYS } from "@uniplate/contracts";
+export { REDIS_KEYS } from "@uniplate/contracts/server";
 
 /** 默认缓存 TTL（秒） */
 export const CACHE_TTL = {

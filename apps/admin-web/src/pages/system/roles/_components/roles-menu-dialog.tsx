@@ -19,7 +19,7 @@ import { collectSubtreeIds } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { assignRoleMenus, getRoleMenus, type SysRole } from "@/services/role";
 import { getAllMenus, type SysMenu } from "@/services/menu";
-import { MENU_TYPE, STATUS } from "@uniplate/contracts";
+import { MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 import {
   collectAncestorIds,

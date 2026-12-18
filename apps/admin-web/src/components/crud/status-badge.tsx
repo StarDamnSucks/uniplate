@@ -8,7 +8,7 @@ import { memo } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { StatusMeta } from "@/lib/meta";
 import { cn } from "@/lib/utils";
-import { STATUS } from "@uniplate/contracts";
+import { STATUS } from "@uniplate/contracts/client";
 
 /** 标准状态选项 */
 const STANDARD_STATUS_META: Record<number, StatusMeta> = {

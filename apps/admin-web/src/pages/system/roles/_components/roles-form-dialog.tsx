@@ -21,7 +21,7 @@ import {
 import { RoleDeptScope } from "./role-dept-scope";
 import { RoleFormFields } from "./role-form-fields";
 import { useRoleDeptScope } from "./use-role-dept-scope";
-import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts/client";
 import { parseDataScope, parseStatus } from "@/lib/enum-values";
 
 /** 判断两个部门 ID 集合内容是否一致 */

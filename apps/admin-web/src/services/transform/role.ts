@@ -1,6 +1,6 @@
 import type { RoleResponse } from "@/types/api";
 import type { TransformedRole } from "@/types/models";
-import { DATA_SCOPE, STATUS } from "@uniplate/contracts";
+import { DATA_SCOPE, STATUS } from "@uniplate/contracts/client";
 
 import { optString, reqString } from "./common";
 
