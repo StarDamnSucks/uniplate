@@ -117,6 +117,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `api` 需要 `APP_DATABASE_URL`。
 - `seed` 属于 `seed` profile，必须显式 `run --rm`；非 development/test 需 `SEED_ADMIN_PASSWORD`，且必须 `SEED_ALLOW_DESTRUCTIVE=true`（生产请先确认这是否真的是你要的）。
 - Seed 使用显式主键 upsert，并同步 `sys_dept/sys_role/sys_user/sys_menu` 序列、失效菜单/权限/部门缓存。
+- 大表索引删除：迁移内的 `DROP INDEX` 在部署事务中持排他锁。对 `sys_user`、日志/归档表等大表，先在维护窗口逐条手工 `DROP INDEX CONCURRENTLY`，再部署迁移（迁移内 `IF EXISTS` 随后为 no-op）。命令与注意事项见 [`packages/database/README.md`](../../packages/database/README.md#大表索引删除)。
 
 ## 9. 迁移后校验
 
