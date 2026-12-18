@@ -48,6 +48,64 @@
 
 完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
 
+### 2.1 连接池容量规划
+
+`max_connections` 是整个 PostgreSQL 实例共享的上限（默认 100，其中包含 `superuser_reserved_connections`，默认 3）。每个 API 副本、迁移、备份和人工 `psql` 都占用连接，扩容前按下面的公式核算：
+
+```text
+副本数 × DB_CONNECTION_LIMIT + 运维连接 + superuser_reserved_connections ≤ max_connections
+```
+
+- `DB_CONNECTION_LIMIT`：单个 API 进程的 Prisma 连接池上限（默认 20，见 `.env.prod.example` 与 `PrismaService`）。
+- 运维连接：迁移 / seed / 备份 / `psql` / 监控等一次性或短连接，部署窗口内按 10 估算；迁移与 seed 不应与 API 长时间并行。
+- `superuser_reserved_connections`：默认 3，普通账号不可用，必须计入预算。
+- 建议再留约 20% 余量，避免慢查询或连接泄漏把实例打满。
+
+当前生产部署（单副本、`max_connections=100`）：
+
+| 项目 | 连接数 |
+| --- | --- |
+| API：1 副本 × 20 | 20 |
+| 迁移 / seed / 备份 / `psql` | 10 |
+| 超级用户保留 | 3 |
+| **合计 / 上限** | **33 / 100** |
+
+不同副本数下的预算（其余项按上表）：
+
+| API 副本数 | 已用 | 结论 |
+| --- | --- | --- |
+| 1 | 33 | 安全 |
+| 2 | 53 | 安全 |
+| 3 | 73 | 可用，余量开始变小 |
+| 4 | 93 | 危险：只剩 7 个连接 |
+| 5 | 113 | 超过默认上限，可能出现连接失败 |
+
+注意：
+
+- 同一实例上的其他库、监控采集器、PgBouncer 管理连接也占 `max_connections`，实际可用值只会更小。
+- 降低 `DB_CONNECTION_LIMIT` 会牺牲单副本并发能力。先看 `/metrics` 的 `db_pool_connections_waiting`（持续大于 0 说明池已打满），再决定加连接还是加副本。
+- 调高 `max_connections` 会增加共享内存与每连接开销，2GB 内存的实例不要盲目调高。
+
+扩容检查清单：
+
+1. 用上面的公式重算预算，确认 `max_connections` 足够并保留约 20% 余量。
+2. 检查 `/metrics`：`db_pool_connections_waiting` 是否持续大于 0，`db_pool_connections_used` 是否长期贴住 `DB_CONNECTION_LIMIT`。
+3. 需要时调整 `DB_CONNECTION_LIMIT`（`.env.prod`）或 PostgreSQL `max_connections`，重启后生效。
+4. 若副本继续增长且上面两项都无法解决，再评估 PgBouncer（见 2.2 节）。
+5. 把新的副本数与预算记录回本节，避免下次扩容重新推算。
+
+### 2.2 PgBouncer 评估
+
+**结论：当前单副本不需要 PgBouncer。** 只有副本数增加、`max_connections` 无法继续调高，而 `db_pool_connections_waiting` 又持续大于 0 时才考虑。
+
+- **模式**：必须用 transaction pooling（`pool_mode = transaction`）；session pooling 不节省连接。
+- **连接上限**：PgBouncer 的 `default_pool_size` / `max_db_connections` 才是到 PostgreSQL 的真正上限，应用侧 `DB_CONNECTION_LIMIT` 只是到 PgBouncer 的连接数，两边要一起算。
+- **Prisma**：连接串需加 `?pgbouncer=true` 关闭 prepared statements（PgBouncer 1.21+ 可用 `max_prepared_statements` 支持）；否则复用连接上的同名 prepared statement 会报错。
+- **会话状态**：事务之间不保证保留 `SET`、临时表、`WITH HOLD` 游标等。连接串里的 `options=-c statement_timeout=...` 会落在被复用的 server connection 上，可能影响其他客户端；应改用角色级默认值（`ALTER ROLE ... SET statement_timeout`）或在 PgBouncer 侧统一跟踪。
+- **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。
+- **迁移与备份**：`MIGRATOR_DATABASE_URL` 以及备份/恢复工具应直连 PostgreSQL，不要经过 PgBouncer。
+- **监控**：`SHOW POOLS`（`cl_waiting`、`sv_active`、`sv_idle`）与 `SHOW STATS`，配合 API 的 `/metrics` 一起看。
+
 ## 3. 健康检查与可观测性
 
 | 端点 | 用途 |
@@ -214,3 +272,4 @@ API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 
 3. `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage`
 4. 需要 DB 的门禁：`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E。
 5. 生产前：备份 → `migrate` → 检查 `/health` → 观察日志与指标。
+6. 副本数或 `DB_CONNECTION_LIMIT` 变化时：按 2.1 节重算连接预算并更新记录。
