@@ -56,6 +56,8 @@ describe("createPinoHttpOptions", () => {
 
     expect(ignore?.({ url: "/health" })).toBe(true);
     expect(ignore?.({ url: "/health?verbose=1" })).toBe(true);
+    expect(ignore?.({ url: "/health/live" })).toBe(true);
+    expect(ignore?.({ url: "/health/ready" })).toBe(true);
     expect(ignore?.({ url: "/metrics" })).toBe(true);
     expect(ignore?.({ url: "/sys-users" })).toBe(false);
   });

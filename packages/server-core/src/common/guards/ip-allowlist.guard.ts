@@ -6,7 +6,7 @@
  *
  * 注意：
  * - 依赖 Express 的 trust proxy 配置解析真实客户端 IP（生产 nginx 已默认 TRUST_PROXY=1）
- * - /health 始终放行，避免容器健康检查被白名单拦截
+ * - /health、/health/live、/health/ready 始终放行，避免容器健康检查被白名单拦截
  */
 
 import {
@@ -61,13 +61,27 @@ function normalizePath(path: string): string {
   return (trimmed.length > 0 ? trimmed : "/").toLowerCase();
 }
 
+/**
+ * 是否健康检查路径
+ *
+ * 兼容旧探针使用的 /health，以及拆分后的 /health/live、/health/ready。
+ */
+function isHealthPath(path: string): boolean {
+  const normalized = normalizePath(path);
+  return (
+    normalized === "/health" ||
+    normalized === "/health/live" ||
+    normalized === "/health/ready"
+  );
+}
+
 @Injectable()
 export class IpAllowlistGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
 
     // 仅健康检查始终放行；/metrics 也受白名单约束
-    if (normalizePath(request.path) === "/health") return true;
+    if (isHealthPath(request.path)) return true;
 
     const allowlist = getAllowlist();
     if (allowlist.length === 0) return true;

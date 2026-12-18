@@ -1,61 +1,57 @@
 /**
  * @file 健康检查控制器
  *
- * 提供应用健康检查端点，用于负载均衡器、容器编排等场景检测服务可用性。
- * 数据库与 Redis 均为运行期关键依赖（Redis 承载限流与缓存），任一不可用
- * 都视为服务未就绪并返回 503。
+ * 提供存活（liveness）与就绪（readiness）端点：
+ * - GET /health/live：恒 200，只表示进程仍在运行，不访问外部依赖；
+ * - GET /health/ready：检查数据库与 Redis，任一不可用返回 503；
+ * - GET /health：ready 的向后兼容别名（既有探针与脚本仍指向它）。
  *
  * 失败响应只给通用文案：该端点匿名可访问，不应把内部组件与拓扑细节
  * 暴露给外部探测方；具体不可用的组件写入服务端日志。
  */
 
-import {
-  Controller,
-  Get,
-  Logger,
-  ServiceUnavailableException,
-} from "@nestjs/common";
+import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { ApiOkResponse, ApiServiceUnavailableResponse } from "@nestjs/swagger";
-import { PrismaService, RedisService } from "@uniplate/server-core";
 import { Public } from "@uniplate/system-core";
 import { Throttle } from "@nestjs/throttler";
-import { HealthResponseDto } from "@/dto/health-response.dto";
+import {
+  HealthLiveResponseDto,
+  HealthResponseDto,
+} from "@/dto/health-response.dto";
+import { HealthService } from "@/health.service";
 
 /**
  * 健康检查控制器
  *
- * 提供 GET /health 端点，返回服务运行状态（含数据库和 Redis 连通性）
+ * 控制器只做 HTTP 语义映射，依赖探测、缓存与日志节流在 HealthService。
  */
 @Controller()
 export class HealthController {
-  private readonly logger = new Logger(HealthController.name);
-
-  /** 最近一次检查结果（1 秒内复用） */
-  private lastCheck: { at: number; checks: Record<string, string> } | null =
-    null;
-
-  /** 上次记录失败日志的时间：故障期间避免每次探测都刷一条 */
-  private lastFailureLogAt = 0;
-
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
-  ) {}
+  constructor(private readonly health: HealthService) {}
 
   /**
-   * 健康检查接口
+   * 存活检查
+   *
+   * 只反映进程能否响应请求，不访问数据库/Redis：依赖抖动不应让编排器
+   * 误判进程死亡并重启容器。
+   */
+  @Get("health/live")
+  @Public()
+  // 探针高频访问需要限流；120/min 与 1 秒结果缓存配合，避免 429 被误判为不健康
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  @ApiOkResponse({ type: HealthLiveResponseDto })
+  live() {
+    return { status: "ok" };
+  }
+
+  /**
+   * 就绪检查
    *
    * 检查数据库和 Redis 连通性，任一不可用时返回 503。
-   * 只有全部依赖可用才返回 status=ok。
-   *
-   * @returns 包含各组件状态的响应对象
-   * @throws ServiceUnavailableException 任一依赖不可用时抛出
+   * /health 保持与 /health/ready 等价的旧行为，避免既有探针失效。
    */
-  @Get("health")
+  @Get(["health", "health/ready"])
   @Public()
-  // 健康检查也要限流：匿名客户端可无限速请求，每次打一次 DB + Redis。
-  // 但探针（liveness/readiness/startup）叠加负载均衡检查可能超过 30/min，
-  // 一旦被 429 会被编排器误判为不健康；1 秒结果缓存已把 DB 压力封顶在 ~60/min。
   @Throttle({ default: { limit: 120, ttl: 60000 } })
   @ApiOkResponse({ type: HealthResponseDto })
   @ApiServiceUnavailableResponse({
@@ -66,47 +62,11 @@ export class HealthController {
       },
     },
   })
-  async health() {
-    // 1 秒成功结果缓存：容器/LB 高频探测时避免把 DB 连接池当成放大器。
-    // 失败结果不缓存，保证依赖恢复后能立即反映。
-    const now = Date.now();
-    // 测试环境禁用缓存，避免同一实例跨用例串结果
-    const cacheTtl = process.env.NODE_ENV === "test" ? 0 : 1000;
-    if (cacheTtl > 0 && this.lastCheck && now - this.lastCheck.at < cacheTtl) {
-      return { status: "ok", ...this.lastCheck.checks };
-    }
-
-    const checks: Record<string, string> = {};
-
-    try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      checks.database = "connected";
-    } catch {
-      checks.database = "disconnected";
-    }
-
-    try {
-      await this.redis.getClient().ping();
-      checks.redis = "connected";
-    } catch {
-      checks.redis = "disconnected";
-    }
-
-    const failed = Object.entries(checks)
-      .filter(([, status]) => status !== "connected")
-      .map(([component]) => component);
-
-    if (failed.length > 0) {
-      this.lastCheck = null;
-      const logNow = Date.now();
-      if (logNow - this.lastFailureLogAt >= 60_000) {
-        this.lastFailureLogAt = logNow;
-        this.logger.warn(`健康检查失败: ${failed.join(", ")} 不可用`);
-      }
+  async ready() {
+    const result = await this.health.checkReadiness();
+    if (!result.ready) {
       throw new ServiceUnavailableException("服务暂时不可用，请稍后重试");
     }
-
-    this.lastCheck = { at: now, checks };
-    return { status: "ok", ...checks };
+    return { status: "ok", ...result.checks };
   }
 }
