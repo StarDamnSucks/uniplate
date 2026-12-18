@@ -36,6 +36,43 @@ function serializeOperationLogPayload(
   ) as Prisma.InputJsonObject;
 }
 
+/**
+ * 把操作日志 payload 显式映射为 Prisma 创建输入
+ *
+ * 不使用类型断言：逐字段映射后，表结构改名、改类型或新增必填列会直接编译失败，
+ * 避免 payload 与表结构漂移只在运行时暴露；payload 新增字段也会被下方编译期检查拦截。
+ *
+ * @param data - 操作日志 payload
+ */
+function toOperationLogCreateInput(
+  data: OperationLogPayload,
+): Prisma.SysOperationLogCreateInput {
+  const input = {
+    businessType: data.businessType,
+    requestMethod: data.requestMethod,
+    requestModule: data.requestModule,
+    requestUrl: data.requestUrl,
+    calledMethod: data.calledMethod,
+    operatorType: data.operatorType,
+    userId: data.userId,
+    username: data.username,
+    operatorIp: data.operatorIp,
+    operatorLocation: data.operatorLocation,
+    deptId: data.deptId,
+    deptName: data.deptName,
+    operationParam: data.operationParam,
+    operationResult: data.operationResult,
+    status: data.status,
+    errorStack: data.errorStack,
+    costTime: data.costTime,
+    operationTime: data.operationTime,
+  } satisfies Prisma.SysOperationLogCreateInput;
+  // 编译期校验：payload 的每个字段都必须出现在映射结果中，避免新增字段被静默丢弃
+  const mapped: Record<keyof OperationLogPayload, unknown> = input;
+  void mapped;
+  return input;
+}
+
 @Injectable()
 export class PrismaOperationLogWriter implements OperationLogWriter {
   constructor(
@@ -45,7 +82,7 @@ export class PrismaOperationLogWriter implements OperationLogWriter {
 
   async write(data: OperationLogPayload): Promise<void> {
     await this.prisma.sysOperationLog.create({
-      data: data as Prisma.SysOperationLogCreateInput,
+      data: toOperationLogCreateInput(data),
     });
   }
 
