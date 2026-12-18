@@ -3,7 +3,7 @@
  *
  * 聚合平台层模块与全部控制器。包含以下子模块：
  * - ServerCoreModule: 平台层（Prisma/Redis/认证，全局守卫依赖）
- * - ControllersModule: 全部 HTTP 控制器（内部导入 SystemModule）
+ * - ControllersModule: 聚合各领域 HTTP 控制器模块（按域导入业务模块）
  * - ThrottlerModule: 全局限流保护（Redis 存储）
  */
 

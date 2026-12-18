@@ -26,7 +26,6 @@ const MATRIX_SPEC = path.join(
   API_ROOT,
   "test/integration/permission-matrix.spec.ts",
 );
-const CONTROLLERS_MODULE = path.join(API_ROOT, "src/controllers.module.ts");
 
 /** 仅需登录、不需要权限码的接口（与 route-permission-gate 白名单同步） */
 const LOGIN_ONLY_ROUTES = new Set([
@@ -74,16 +73,32 @@ export function extractMatrixRoutes(source: string): Set<string> {
   return routes;
 }
 
-/** 扫描真正注册进 ControllersModule 的控制器路由 */
+/**
+ * 收集所有 `*.module.ts` 中 controllers 数组声明的控制器类名。
+ *
+ * 控制器按领域拆分到各自的控制器模块后，不能再只读 controllers.module.ts；
+ * 聚合模块只负责 imports，真正的控制器注册在各领域模块的 controllers 数组。
+ */
+function readRegisteredControllerNames(): Set<string> {
+  const names = new Set<string>();
+  for (const file of collectTsFiles(path.join(API_ROOT, "src"))) {
+    if (!file.endsWith(".module.ts")) continue;
+    const source = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    for (const block of source.matchAll(/controllers\s*:\s*\[([\s\S]*?)\]/g)) {
+      for (const identifier of block[1].matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {
+        names.add(identifier[1]);
+      }
+    }
+  }
+  return names;
+}
+
+/** 扫描真正注册进某个控制器模块的控制器路由 */
 function readProtectedRoutes(): RouteDeclaration[] {
-  const moduleSource = readFileSync(CONTROLLERS_MODULE, "utf8");
-  // 只扫描真正注册进 ControllersModule 的控制器，避免把未挂载的
-  // 死代码也算成「必须有矩阵用例」。
-  const registeredNames = new Set(
-    [...moduleSource.matchAll(/\b([A-Za-z]+Controller)\b/g)].map(
-      (match) => match[1],
-    ),
-  );
+  // 只扫描真正注册的控制器，避免把未挂载的死代码也算成「必须有矩阵用例」。
+  const registeredNames = readRegisteredControllerNames();
 
   return collectTsFiles(path.join(API_ROOT, "src"))
     .filter((file) => /@Controller\(/.test(readFileSync(file, "utf8")))
