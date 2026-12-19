@@ -144,7 +144,7 @@ test.describe("用户管理易用性", () => {
       data: {
         username,
         nickname,
-        password: "abc12345",
+        password: "ValidPass123",
         email: "clear-me@example.com",
         deptId: dept!.deptId,
         roleIds: [role!.roleId],

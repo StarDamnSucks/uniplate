@@ -1,7 +1,8 @@
 /**
  * @file seed 基准数据
  *
- * 菜单、按钮、下线清单与弱口令列表；不含运行时逻辑。
+ * 菜单、按钮与下线清单；不含运行时逻辑。弱口令表统一由
+ * `@uniplate/contracts` 提供，避免 seed 与运行时策略漂移。
  */
 export const MENUS = [
   // ===== 系统管理 (parentId=0, order=1) =====
@@ -230,14 +231,3 @@ export const OBSOLETE_PERMISSION_PREFIXES = [
   "monitor:cache:",
   "tool:",
 ];
-
-/** 常见弱口令（小写比较），生产 seed 管理员密码拒绝使用 */
-export const COMMON_WEAK_PASSWORDS = new Set([
-  "admin123",
-  "admin1234",
-  "password",
-  "password1",
-  "12345678",
-  "qwerty123",
-  "letmein123",
-]);

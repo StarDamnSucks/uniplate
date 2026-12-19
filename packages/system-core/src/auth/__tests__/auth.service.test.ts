@@ -683,6 +683,7 @@ describe("AuthService", () => {
       );
 
       expect(result).toEqual({ success: true });
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("NewPass123", 12);
       expect(mockAuthUser.updatePassword).toHaveBeenCalledWith(
         BigInt(1),
         "new-hash",

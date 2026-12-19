@@ -230,7 +230,7 @@ describe("用户管理模块 (controller)", () => {
         .send({
           username: "testuser",
           nickname: "测试用户",
-          password: "test1234",
+          password: "ValidPass123",
           email: "test@example.com",
         })
         .expect(201)

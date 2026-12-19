@@ -28,14 +28,14 @@ const cases: TrimCase[] = [
   {
     name: "CreateUserDto.username",
     cls: CreateUserDto,
-    payload: { username: "  admin  ", nickname: "管理员", password: "abc12345" },
+    payload: { username: "  admin  ", nickname: "管理员", password: "ValidPass123" },
     field: "username",
     expected: "admin",
   },
   {
     name: "CreateUserDto.nickname",
     cls: CreateUserDto,
-    payload: { username: "admin", nickname: "  管理员  ", password: "abc12345" },
+    payload: { username: "admin", nickname: "  管理员  ", password: "ValidPass123" },
     field: "nickname",
     expected: "管理员",
   },
@@ -122,7 +122,7 @@ const cases: TrimCase[] = [
     payload: {
       username: "admin",
       nickname: "管理员",
-      password: "abc12345",
+      password: "ValidPass123",
       email: "  admin@example.com  ",
     },
     field: "email",
@@ -134,7 +134,7 @@ const cases: TrimCase[] = [
     payload: {
       username: "admin",
       nickname: "管理员",
-      password: "abc12345",
+      password: "ValidPass123",
       phoneNumber: "  13800000000  ",
     },
     field: "phoneNumber",

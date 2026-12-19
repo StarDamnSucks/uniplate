@@ -4,9 +4,9 @@
  * 从 941 行的 seed.ts 拆出，便于 node:test/vitest 直接覆盖。
  */
 import { Prisma } from "@prisma/client";
+import { isCommonPassword } from "@uniplate/contracts/server";
 
 import {
-  COMMON_WEAK_PASSWORDS,
   OBSOLETE_MENU_PATHS,
   OBSOLETE_PERMISSION_PREFIXES,
 } from "./seed-data";
@@ -16,7 +16,7 @@ export function assertAdminPasswordStrength(password: string): void {
     password.length < 8 ||
     !/[A-Za-z]/.test(password) ||
     !/\d/.test(password) ||
-    COMMON_WEAK_PASSWORDS.has(password.toLowerCase());
+    isCommonPassword(password);
   if (weak) {
     throw new Error(
       "SEED_ADMIN_PASSWORD 强度不足：至少 8 位、包含字母和数字，且不能是常见弱口令",

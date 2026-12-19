@@ -47,7 +47,7 @@ const cases: NullCase[] = [
     payload: {
       username: "admin",
       nickname: "管理员",
-      password: "abc12345",
+      password: "ValidPass123",
       roleIds: null,
     },
     field: "roleIds",
