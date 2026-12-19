@@ -36,7 +36,6 @@ import {
 import { USER_ACCESS_SELECT } from "./user-read-model";
 import {
   getSelfUpdateForbiddenMessage,
-  needsTargetRoleCheck,
   resolveDeptChange,
 } from "./user-update-policy";
 import type { UpdateUserDto } from "./dto/update-user.dto";
@@ -380,8 +379,8 @@ export class UserAuthzService {
   /**
    * 校验更新用户的授权边界
    *
-   * 覆盖：超管保护、自我修改限制、目标用户角色层级、部门变更层级、
-   * 部门数据范围与可授予角色。保持 update 主流程只负责取数与写库。
+   * 覆盖：超管保护、自我修改限制、目标用户角色层级（所有字段统一校验）、
+   * 部门置空限制、部门数据范围与可授予角色。保持 update 主流程只负责取数与写库。
    *
    * @param id - 目标用户 ID
    * @param data - 更新 DTO
@@ -404,27 +403,25 @@ export class UserAuthzService {
       });
     }
 
-    // 状态变更、角色调整、用户名变更都属于敏感操作，
-    // 不能作用于角色权限更高的用户（否则可改掉对方登录账号致其无法登录）
-    if (needsTargetRoleCheck(data, existing.username)) {
-      await this.assertCanManageTargetRoles(id, currentUser);
-    }
+    // 任何字段的更新都要求操作者能管理目标用户的角色层级：
+    // 不仅状态、角色、用户名，邮箱/手机号/昵称等资料字段同样不能
+    // 作用于角色权限更高的用户（例如为后续邮箱找回密码流程预留的
+    // 联系方式一旦被低权用户篡改，即可演变为账号接管）。
+    // 采用无条件校验而非字段白名单，避免 DTO 新增字段时再次漏检。
+    await this.assertCanManageTargetRoles(id, currentUser);
 
-    // 部门变更（含置空）会递增 authVersion 并可能让目标用户失去全部数据可见性，
-    // 必须同样受角色层级约束；置空仅允许超管操作。
+    // 部门变更（含置空）会递增 authVersion 并可能让目标用户失去全部数据可见性；
+    // 角色层级已在上方统一校验，这里只保留置空仅限超管的限制。
     if (data.deptId !== undefined) {
       const { nextDeptId, deptChanged } = resolveDeptChange(
         existing.deptId,
         data.deptId,
       );
-      if (deptChanged) {
-        if (nextDeptId === null && !currentUser.isAdmin) {
-          throw new ForbiddenException({
-            code: ERROR_CODES.USER_FORBIDDEN,
-            message: "仅超级管理员可将用户部门置空",
-          });
-        }
-        await this.assertCanManageTargetRoles(id, currentUser);
+      if (deptChanged && nextDeptId === null && !currentUser.isAdmin) {
+        throw new ForbiddenException({
+          code: ERROR_CODES.USER_FORBIDDEN,
+          message: "仅超级管理员可将用户部门置空",
+        });
       }
     }
 

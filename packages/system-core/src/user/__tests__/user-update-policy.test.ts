@@ -2,15 +2,14 @@
  * @file 用户更新策略纯函数单元测试
  *
  * 这些判定原先内联在 SysUserService.update / assertUpdateAllowed 中，
- * 抽成纯函数后用单测锁定行为：部门变更推导、敏感字段判定、
- * 自我修改限制、UpdateInput 构建与缓存失效字段。
+ * 抽成纯函数后用单测锁定行为：部门变更推导、自我修改限制、
+ * UpdateInput 构建与缓存失效字段。
  */
 
 import type { CurrentUser } from "@uniplate/server-core";
 import {
   buildUserUpdatePlan,
   getSelfUpdateForbiddenMessage,
-  needsTargetRoleCheck,
   resolveDeptChange,
   resolveUserCacheFields,
 } from "../user-update-policy";
@@ -73,21 +72,6 @@ describe("resolveDeptChange", () => {
       deptChanged: true,
     });
     expect(resolveDeptChange(null, undefined).deptChanged).toBe(false);
-  });
-});
-
-describe("needsTargetRoleCheck", () => {
-  it("修改状态、角色或用户名时应校验目标角色层级", () => {
-    expect(needsTargetRoleCheck({ status: 1 }, "old")).toBe(true);
-    expect(needsTargetRoleCheck({ roleIds: [] }, "old")).toBe(true);
-    expect(needsTargetRoleCheck({ username: "new" }, "old")).toBe(true);
-  });
-
-  it("用户名不变或只改普通资料时无需校验", () => {
-    expect(needsTargetRoleCheck({ username: "old" }, "old")).toBe(false);
-    expect(needsTargetRoleCheck({ nickname: "x", email: null }, "old")).toBe(
-      false,
-    );
   });
 });
 

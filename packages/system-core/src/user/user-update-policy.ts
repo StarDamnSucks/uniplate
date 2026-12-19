@@ -2,8 +2,8 @@
  * @file 用户更新策略
  *
  * 从 SysUserService.update / assertUpdateAllowed 中抽出的纯判定：
- * 部门变更推导、敏感字段识别、自我修改限制、Prisma UpdateInput 构建
- * 与缓存失效字段。纯函数不依赖 Prisma 客户端实例，可直接单测。
+ * 部门变更推导、自我修改限制、Prisma UpdateInput 构建与缓存失效字段。
+ * 纯函数不依赖 Prisma 客户端实例，可直接单测。
  */
 
 import type { Prisma } from "@prisma/client";
@@ -45,27 +45,6 @@ export function resolveDeptChange(
     deptChanged:
       requestedDeptId !== undefined && nextDeptId !== currentDeptId,
   };
-}
-
-/**
- * 是否需要做目标用户角色层级校验
- *
- * 状态变更、角色调整、用户名变更都属于敏感操作，不能作用于
- * 角色权限更高的用户（否则可改掉对方登录账号致其无法登录）。
- *
- * @param data - 更新 DTO
- * @param existingUsername - 目标用户当前用户名
- * @returns 需要校验时为 true
- */
-export function needsTargetRoleCheck(
-  data: UpdateUserDto,
-  existingUsername: string,
-): boolean {
-  return (
-    data.status !== undefined ||
-    data.roleIds !== undefined ||
-    (data.username !== undefined && data.username !== existingUsername)
-  );
 }
 
 /**
