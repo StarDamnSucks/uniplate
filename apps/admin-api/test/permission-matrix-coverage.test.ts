@@ -13,12 +13,11 @@
  * 白名单只允许「登录即可」的自服务接口（与 route-permission-gate 一致），
  * 避免用豁免清单把新路由悄悄放走。
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import * as path from "node:path";
 
 import {
-  extractRouteDeclarations,
-  type RouteDeclaration,
+  readRegisteredControllerRoutes,
 } from "./permission-decorator-scanner";
 
 const API_ROOT = process.cwd();
@@ -35,15 +34,6 @@ const LOGIN_ONLY_ROUTES = new Set([
   "get /auth/export-data",
   "post /auth/delete-account",
 ]);
-
-/** 递归收集目录下的 .ts 文件 */
-function collectTsFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const fullPath = path.join(dir, entry);
-    if (statSync(fullPath).isDirectory()) return collectTsFiles(fullPath);
-    return fullPath.endsWith(".ts") ? [fullPath] : [];
-  });
-}
 
 /** 把 `:id` 与模板变量统一为 `:id`，忽略参数名差异 */
 function normalizePath(routePath: string): string {
@@ -76,54 +66,10 @@ export function extractMatrixRoutes(source: string): Set<string> {
   return routes;
 }
 
-/**
- * 收集所有 `*.module.ts` 中 controllers 数组声明的控制器类名。
- *
- * 控制器按领域拆分到各自的控制器模块后，不能再只读 controllers.module.ts；
- * 聚合模块只负责 imports，真正的控制器注册在各领域模块的 controllers 数组。
- */
-function readRegisteredControllerNames(): Set<string> {
-  const names = new Set<string>();
-  for (const file of collectTsFiles(path.join(API_ROOT, "src"))) {
-    if (!file.endsWith(".module.ts")) continue;
-    const source = readFileSync(file, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/.*$/gm, "");
-    for (const block of source.matchAll(/controllers\s*:\s*\[([\s\S]*?)\]/g)) {
-      const controllers = block[1];
-      if (controllers === undefined) continue;
-      for (const identifier of controllers.matchAll(
-        /\b([A-Za-z_$][\w$]*)\b/g,
-      )) {
-        const name = identifier[1];
-        if (name !== undefined) names.add(name);
-      }
-    }
-  }
-  return names;
-}
-
-/** 扫描真正注册进某个控制器模块的控制器路由 */
-function readProtectedRoutes(): RouteDeclaration[] {
-  // 只扫描真正注册的控制器，避免把未挂载的死代码也算成「必须有矩阵用例」。
-  const registeredNames = readRegisteredControllerNames();
-
-  return collectTsFiles(path.join(API_ROOT, "src"))
-    .filter((file) => /@Controller\(/.test(readFileSync(file, "utf8")))
-    .filter((file) => {
-      const source = readFileSync(file, "utf8");
-      const className = /export\s+class\s+([A-Za-z]+Controller)/.exec(source);
-      const name = className?.[1];
-      return name !== undefined && registeredNames.has(name);
-    })
-    .flatMap((file) =>
-      extractRouteDeclarations(readFileSync(file, "utf8"), file),
-    );
-}
-
 describe("权限矩阵覆盖率门禁", () => {
   const matrixRoutes = extractMatrixRoutes(readFileSync(MATRIX_SPEC, "utf8"));
-  const protectedRoutes = readProtectedRoutes()
+  // 只扫描真正注册的控制器，避免把未挂载的死代码也算成「必须有矩阵用例」。
+  const protectedRoutes = readRegisteredControllerRoutes(API_ROOT)
     .filter(
       (route) =>
         !route.isPublic &&
