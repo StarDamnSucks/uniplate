@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "path";
 import { defineConfig } from "vitest/config";
 import coverageThresholds from "../../coverage-thresholds.json" with { type: "json" };
+import { loadTsconfigAliases } from "../../scripts/lib/tsconfig-aliases.mjs";
 
 const uiDir = path.resolve(import.meta.dirname, "src/components/ui");
 /**
@@ -66,9 +67,6 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-      "@test": path.resolve(import.meta.dirname, "./test"),
-    },
+    alias: loadTsconfigAliases(new URL("./tsconfig.json", import.meta.url)),
   },
 });
