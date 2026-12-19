@@ -141,4 +141,40 @@ describe("buildOperationLogData", () => {
     expect(log.operationResult).toContain("1");
     expect(log.errorStack).toBe("");
   });
+
+  it("数字与数组形式的手机号/邮箱不得以明文写入操作日志", () => {
+    const log = buildOperationLogData({
+      ...base,
+      body: {
+        phoneNumber: 13800138000,
+        mobile: 13900139000,
+        tel: "13700137000",
+        emails: ["alice@example.com", "bob@example.com"],
+      },
+      data: {
+        phone: 13800138000,
+        emails: ["carol@example.com"],
+      },
+    });
+
+    expect(log.operationParam).toBe(
+      JSON.stringify({
+        phoneNumber: "138****8000",
+        mobile: "139****9000",
+        tel: "137****7000",
+        emails: ["a****@example.com", "b****@example.com"],
+      }),
+    );
+    expect(log.operationResult).toBe(
+      JSON.stringify({
+        phone: "138****8000",
+        emails: ["c****@example.com"],
+      }),
+    );
+    for (const payload of [log.operationParam, log.operationResult]) {
+      expect(payload).not.toContain("13800138000");
+      expect(payload).not.toContain("alice@example.com");
+      expect(payload).not.toContain("carol@example.com");
+    }
+  });
 });
