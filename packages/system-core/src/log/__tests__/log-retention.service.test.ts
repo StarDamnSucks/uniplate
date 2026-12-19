@@ -9,8 +9,10 @@ type PurgeResult = { deleted: number };
 /** 归档查询 mock：按队列顺序返回结果，可注入 Error 模拟失败 */
 function createPrisma() {
   const queue: Array<ArchiveResult | Error> = [];
-  /** 归档表清理查询的结果队列（SQL 含 doomed 标记） */
-  const purgeQueue: Array<PurgeResult | Error> = [];
+  /** 归档表清理查询的结果队列（SQL 含 doomed 标记），允许注入非 Error 抛出值 */
+  const purgeQueue: Array<
+    PurgeResult | Error | string | number | boolean | object
+  > = [];
   let pendingResult = false;
   const $queryRaw = vi.fn(async (...args: unknown[]) => {
     // 探测「是否仍有积压」的查询不消费队列，默认返回无积压
@@ -23,8 +25,17 @@ function createPrisma() {
     }
     if (sql.includes("doomed")) {
       const next = purgeQueue.shift();
-      if (next instanceof Error) throw next;
-      return [{ deleted: next?.deleted ?? 0 }];
+      if (
+        next instanceof Error ||
+        typeof next === "string" ||
+        typeof next === "number" ||
+        typeof next === "boolean" ||
+        (typeof next === "object" && next !== null && !("deleted" in next))
+      ) {
+        // 故意保留原始抛出值（可能是字符串/数字），用于验证服务端 toError 归一
+        throw next as Error;
+      }
+      return [{ deleted: (next as PurgeResult | undefined)?.deleted ?? 0 }];
     }
 
     const next = queue.shift();
@@ -580,6 +591,29 @@ describe("LogRetentionService 归档表清理", () => {
       "operation purge failed",
     );
     expect(purgeCalls()).toHaveLength(2);
+  });
+
+  it("登录日志归档表清理失败时抛出登录日志错误", async () => {
+    prisma.purgeQueue.push({ deleted: 1 }, new Error("login purge failed"));
+
+    await expect(service.purgeArchives(365)).rejects.toThrow(
+      "login purge failed",
+    );
+    expect(purgeCalls()).toHaveLength(2);
+  });
+
+  it("归档表清理抛出非 Error 值时统一归一为 Error", async () => {
+    const cases: Array<{ thrown: unknown; message: string }> = [
+      { thrown: "string failure", message: "string failure" },
+      { thrown: 42, message: "42" },
+      { thrown: true, message: "true" },
+      { thrown: { reason: "unknown" }, message: "日志归档失败：未知异常" },
+    ];
+
+    for (const { thrown, message } of cases) {
+      prisma.purgeQueue.push({ deleted: 0 }, thrown as Error);
+      await expect(service.purgeArchives(365)).rejects.toThrow(message);
+    }
   });
 
   it("归档保留天数非法时应拒绝执行", async () => {
