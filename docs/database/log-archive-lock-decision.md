@@ -14,7 +14,7 @@
 - `LogArchiveRepository.archiveOperationBatch` / `archiveLoginBatch` 在**单条 SQL** 内用 `FOR UPDATE SKIP LOCKED` 选候选行，`INSERT ... ON CONFLICT DO UPDATE` 写入归档表，再只删除本批已确认归档的行；内容指纹不同的主键冲突行不会进入候选。行锁只持续到该语句结束，连接随即回到 Prisma 连接池。
 - `purgeArchiveDomain` 同样逐批 `FOR UPDATE SKIP LOCKED`，不持有整轮任务的长事务。
 - 批大小不足时，`hasPending*` 会探测是否只是跳过了被并发事务锁住的行，避免把「被锁」误判为「已清空」。
-- 归档冲突指标仍走 Redis `INCR`，但失败被吞掉且不参与归档流程（死指标本身由 #224 另案处理）。
+- 归档冲突指标仍走 Redis `INCR`，但失败被吞掉且不参与归档流程；#224 已为其接入 `/metrics` 并加 7 天滚动 TTL，与本决策的锁依赖无关。
 - 归档本身按批幂等：同一行只会被一个事务选中；其他实例跳过锁住的行，剩余行留给下一批或下一次运行。当前默认 `DB_CONNECTION_LIMIT=20`、`pool_timeout=10s`，`statement_timeout=30s`；整轮任务最多可达 1000 批，耗时不受单条语句超时约束。
 - 生产当前为单副本；运维 Runbook 的 PgBouncer 评估也明确：只使用事务结束后即释放的 `pg_advisory_xact_lock`，不引入会话级 `pg_advisory_lock`。
 
@@ -42,8 +42,8 @@
 - 同步从 Redis `app` 用户 ACL（`docker/redis-entrypoint.sh`）与运维文档移除已无用的 `lock:*` 顶层前缀。
 - 保留并继续依赖归档 SQL 中的 `FOR UPDATE SKIP LOCKED`、`ON CONFLICT`、内容指纹冲突探测和 `hasPending*` 复探。
 - 行为与安全依据、运维说明已同步到 [operations-runbook.md](./operations-runbook.md) 第 4 节。
-- 归档冲突指标是另一项未读指标问题（#224），不随本决策改动。
-- 验证（2026-12-19）：system-core 1007 项、server-core 353 项、admin-api 222 项、database 18 项单测全部通过；`pnpm check:structure`、`pnpm check:test-types`、改动文件 ESLint 与各包 typecheck 通过；`login-log.spec.ts` + `operation-log-advanced.spec.ts` 相关 E2E 16 项通过。
+- 归档冲突指标（#224 已接入 `/metrics` 并加 7 天滚动 TTL）不随本决策改动；它与归档互斥无关。
+- 验证（2026-12-19，合并最新 main 后重跑）：system-core 1009 项、server-core 350 项、admin-api 223 项、database 18 项单测与 248 项脚本测试全部通过；`pnpm check:structure`、`pnpm check:test-types`、改动文件 ESLint 与各包 typecheck 通过；`login-log.spec.ts` + `operation-log-advanced.spec.ts` 相关 E2E 16 项通过。
 
 ## 参考
 

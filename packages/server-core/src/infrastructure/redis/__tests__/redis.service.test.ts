@@ -235,11 +235,6 @@ describe("RedisService", () => {
     expect(mockClient.pipeline).toHaveBeenCalledTimes(2);
   });
 
-  it("setAdd 应调用 client.sadd", async () => {
-    await service.setAdd("key", "a", "b", "c");
-    expect(mockClient.sadd).toHaveBeenCalledWith("key", "a", "b", "c");
-  });
-
   it("setMembers 应调用 client.smembers", async () => {
     mockClient.smembers.mockResolvedValue(["a", "b"]);
     const result = await service.setMembers("key");

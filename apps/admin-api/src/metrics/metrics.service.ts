@@ -21,7 +21,11 @@ import {
   RedisService,
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
-import { LOGIN_LOG_STATS, RBAC_CACHE_STATS } from "@uniplate/system-core";
+import {
+  LOG_ARCHIVE_CONFLICT_METRIC,
+  LOGIN_LOG_STATS,
+  RBAC_CACHE_STATS,
+} from "@uniplate/system-core";
 import {
   buildRedisRuntimeSnapshot,
   parseRedisInfo,
@@ -193,6 +197,20 @@ export class MetricsService {
     "redis_rdb_last_cow_size_bytes",
     "Redis 最近一次 RDB bgsave 的 fork/COW 内存（字节）",
     () => this.redisSnapshot?.rdbLastCowSizeBytes ?? 0,
+  );
+
+  /**
+   * 日志归档冲突累计数
+   *
+   * 计数由归档任务写入 Redis（7 天滚动 TTL），抓取时读取；读失败时保留
+   * 上一次采样值，避免短暂的 Redis 抖动把冲突数误报成 0。
+   */
+  private archiveConflictCount = 0;
+
+  private readonly logArchiveConflicts = this.createRedisGauge(
+    "log_archive_conflict_total",
+    "日志归档冲突累计数（主键相同但内容不同而跳过的行，Redis 计数 7 天滚动）",
+    () => this.archiveConflictCount,
   );
 
   private readonly redisAofLastCowSize = this.createRedisGauge(
@@ -481,6 +499,12 @@ export class MetricsService {
         slowlogLength,
       );
       this.redisReachable = 1;
+      try {
+        const raw = await this.redis.get(LOG_ARCHIVE_CONFLICT_METRIC);
+        this.archiveConflictCount = Number(raw ?? 0) || 0;
+      } catch {
+        // 保留上一次采样值
+      }
     } catch {
       this.redisReachable = 0;
     }

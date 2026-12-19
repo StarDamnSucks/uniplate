@@ -24,7 +24,6 @@ import { validate } from "class-validator";
 const mockRedis = {
   get: vi.fn().mockResolvedValue(null),
   setMembers: vi.fn().mockResolvedValue([]),
-  setAdd: vi.fn(),
   expire: vi.fn(),
   del: vi.fn().mockResolvedValue(undefined),
   getClient: vi.fn().mockReturnValue({

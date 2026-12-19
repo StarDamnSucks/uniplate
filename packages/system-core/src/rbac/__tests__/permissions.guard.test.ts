@@ -21,7 +21,6 @@ const mockEval = vi.fn();
 const mockRedis = {
   get: vi.fn().mockResolvedValue(null),
   setMembers: vi.fn().mockResolvedValue([]),
-  setAdd: vi.fn(),
   expire: vi.fn(),
   del: vi.fn().mockResolvedValue(undefined),
   getClient: vi.fn().mockReturnValue({ eval: mockEval }),

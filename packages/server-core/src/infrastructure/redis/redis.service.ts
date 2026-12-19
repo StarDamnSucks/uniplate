@@ -259,25 +259,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   // ─── Set 操作 ───
 
-  /** 添加集合成员 */
-  async setAdd(key: string, ...members: string[]): Promise<void> {
-    await this.ensureClient().sadd(key, ...members);
-  }
-
-  /** 获取集合所有成员 */
+  /** 获取集合所有成员（权限缓存按用户读取） */
   async setMembers(key: string): Promise<string[]> {
     return this.ensureClient().smembers(key);
-  }
-
-  // ─── Hash 操作 ───
-
-  /** 设置 Hash 字段 */
-  async hashSet(key: string, field: string, value: string): Promise<void> {
-    await this.ensureClient().hset(key, field, value);
-  }
-
-  /** 获取 Hash 字段 */
-  async hashGet(key: string, field: string): Promise<string | null> {
-    return this.ensureClient().hget(key, field);
   }
 }
