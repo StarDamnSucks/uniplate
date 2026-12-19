@@ -41,6 +41,10 @@
 
 这是 #156 评估后的刻意选择，代价与依据见 [README.md 的工作区包说明](README.md)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
 
+## 前端构建期环境变量与 Turbo 缓存
+
+Vite 会在构建期把 `VITE_*` 内联进前端产物，因此它们必须进入 Turborepo 的缓存哈希：`turbo.json` 的 `build.env` 用 `VITE_*` 通配符统一覆盖当前与未来新增的前端构建期变量，不要移除或改成只列单个变量。新增非 `VITE_` 前缀的构建期环境变量时，也必须显式加入 `tasks.build.env`（或 `globalEnv`）。可用不同 `VITE_API_BASE_URL` 执行 `pnpm exec turbo run build --dry=json`，确认 `admin-web#build` 的 hash 不同。
+
 ## 提交规范
 
 使用 Conventional Commits，描述用中文，例如：

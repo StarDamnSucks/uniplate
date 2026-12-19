@@ -66,6 +66,10 @@ tests/
 
 未来若这些包需要独立发布或被非 bundler 消费方直接引用，再重新评估；届时应一次性迁移构建链、开发/测试解析与文档，而不是只改 `exports`。
 
+### 前端构建期环境变量与 Turbo 缓存
+
+Vite 会在构建期把 `VITE_*`（如 `VITE_API_BASE_URL`）内联进前端制品，所以 `turbo.json` 的 `build.env` 显式声明了 `VITE_*`，让所有当前与未来新增的 `VITE_*` 变量自动进入 Turborepo 缓存哈希，避免不同 API 地址复用同一份缓存产物。新增非 `VITE_` 前缀的构建期环境变量时，也要同步加入 `tasks.build.env` 或 `globalEnv`。
+
 ## 快速开始
 
 环境要求：Node.js >= 26 < 27（见 `.nvmrc`）、pnpm 11、Docker。
