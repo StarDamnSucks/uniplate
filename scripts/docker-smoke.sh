@@ -135,7 +135,7 @@ docker run --rm --network "$NETWORK" \
 
 # --- 4. 起 API -----------------------------------------------------------
 log "启动 API 容器（NODE_ENV=production, CORS_ORIGIN=$CORS_ORIGIN）"
-docker run -d --name "$API_NAME" --network "$NETWORK" \
+docker run -d --name "$API_NAME" --network "$NETWORK" --network-alias api \
   -p "127.0.0.1:${PORT}:8080" \
   -e NODE_ENV=production \
   -e DATABASE_URL="$DATABASE_URL" \
@@ -173,10 +173,11 @@ curl -fsS "http://127.0.0.1:${PORT}/health"
 printf '\n'
 
 # --- 6. 起 web 并校验首页 ------------------------------------------------
-# 静态前端不依赖 API；这里单独构建、启动镜像并确认 nginx 真的吐出入口页，
-# 覆盖 Dockerfile.web 未拷 schema 导致依赖层安装失败的回归。
+# nginx 启动时就会解析 proxy_pass 的 upstream `api`，所以 web 必须和带 api
+# 网络别名的 API 容器在同一网络；同时确认镜像真的能吐出入口页，覆盖
+# Dockerfile.web 未拷 schema 导致依赖层安装失败的回归。
 log "启动 web 容器（127.0.0.1:${WEB_PORT}）"
-docker run -d --name "$WEB_NAME" \
+docker run -d --name "$WEB_NAME" --network "$NETWORK" \
   -p "127.0.0.1:${WEB_PORT}:8080" \
   "$WEB_TAG" >/dev/null
 

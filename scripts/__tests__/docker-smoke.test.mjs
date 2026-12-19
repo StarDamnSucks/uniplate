@@ -104,6 +104,18 @@ test("冒烟脚本同时构建并探活 API 与 web 镜像", () => {
   assert.match(source, /curl -fsS "http:\/\/127\.0\.0\.1:\$\{WEB_PORT\}\//);
 });
 
+test("web 与带 api 网络别名的 API 容器处于同一网络", () => {
+  // nginx 启动时会解析 upstream `api`，缺别名会直接 emerg 退出
+  assert.match(
+    source,
+    /docker run -d --name "\$API_NAME"[^\n]*--network-alias api/,
+  );
+  assert.match(
+    source,
+    /docker run -d --name "\$WEB_NAME"[^\n]*--network "\$NETWORK"/,
+  );
+});
+
 test("bash 语法检查通过", () => {
   const result = spawnSync("bash", ["-n", SCRIPT], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
