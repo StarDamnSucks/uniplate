@@ -164,6 +164,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
+      # 一次性迁移镜像：只带 Prisma CLI/迁移脚本，不打进 API 运行镜像
+      target: migrate
     environment:
       # 生产强制迁移账号与运行账号分离；缺少变量时 compose 直接拒绝启动
       DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
@@ -194,7 +196,7 @@ services:
         max-file: "3"
 
   seed:
-    # seed 专用镜像：只包含执行 seed.ts 所需的依赖，不与 api 运行镜像混用
+    # seed 专用镜像：node + 最小 Prisma 运行目录 + esbuild 打包的 seed.js
     image: uniplate-admin-api-seed
     build:
       context: .
@@ -215,14 +217,8 @@ services:
       SEED_ROTATE_ADMIN_PASSWORD: ${SEED_ROTATE_ADMIN_PASSWORD:-false}
       SEED_CLEAN_OBSOLETE_MENUS: ${SEED_CLEAN_OBSOLETE_MENUS:-false}
       SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN: ${SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN:-false}
-      # 镜像内保留 ts-node/typescript 以执行 seed.ts，并显式指定 database 包 tsconfig
-      TS_NODE_PROJECT: packages/database/tsconfig.json
-      TS_NODE_TRANSPILE_ONLY: "1"
-    command:
-      [
-        "packages/database/node_modules/.bin/ts-node",
-        "packages/database/prisma/seed.ts",
-      ]
+    # seed 已由 esbuild 打成单文件，运行时只需要 Node 与 Prisma 客户端
+    command: ["node", "packages/database/dist/seed.js"]
     depends_on:
       postgres:
         condition: service_healthy
