@@ -402,7 +402,7 @@ describe("用户表单易用性", () => {
       screen.getByRole("textbox", { name: /^昵称/ }),
       "重复名",
     );
-    await userEvent.type(screen.getByLabelText(/^密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/^密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     expect(await screen.findByText("用户名已存在")).toBeInTheDocument();
@@ -485,7 +485,7 @@ describe("用户表单易用性", () => {
       screen.getByText(/该用户将被强制下线，下次登录必须修改密码/),
     ).toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText(/密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     const confirm = await screen.findByRole("alertdialog");
@@ -499,7 +499,9 @@ describe("用户表单易用性", () => {
     );
 
     // 更新接口不再携带密码，密码走独立的重置接口
-    await waitFor(() => expect(resetBody).toEqual({ password: "abc12345" }));
+    await waitFor(() =>
+      expect(resetBody).toEqual({ password: "ValidPass123" }),
+    );
     expect(updateBody).toBeDefined();
     expect(updateBody).toMatchObject({ nickname: "用户1" });
     expect(updateBody).not.toHaveProperty("password");
@@ -556,7 +558,7 @@ describe("用户表单易用性", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "编辑用户" }));
     await screen.findByRole("dialog", { name: "编辑用户" });
 
-    await userEvent.type(screen.getByLabelText(/密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(
       screen.getByRole("button", { name: "确认重置并保存" }),

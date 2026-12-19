@@ -330,7 +330,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("password123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("password123", 12);
       expect(defaultTx.sysUser.create).toHaveBeenCalled();
     });
 
@@ -468,7 +468,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
       expect(defaultTx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(2) },
         data: {
@@ -1189,7 +1189,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
     });
 
     it("scope=3 用户不能更新其他部门用户", async () => {
@@ -1526,7 +1526,7 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
     });
 
     it("非超管重置密码时事务内写入应复用数据范围谓词", async () => {

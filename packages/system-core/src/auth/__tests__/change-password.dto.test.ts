@@ -17,4 +17,15 @@ describe("ChangePasswordDto", () => {
 
     expect(errors.some((error) => error.property === "newPassword")).toBe(true);
   });
+
+  it("新密码为扩充后的常见弱口令时应拒绝", async () => {
+    const dto = plainToInstance(ChangePasswordDto, {
+      oldPassword: "Oldpass123",
+      newPassword: "qwerty123!",
+    });
+
+    const errors = await validate(dto);
+
+    expect(errors.some((error) => error.property === "newPassword")).toBe(true);
+  });
 });

@@ -10,6 +10,7 @@ import { CACHE_TTL } from "@uniplate/server-core";
 import {
   ACCESS_TOKEN_EXPIRES_IN,
   ACCESS_TOKEN_TTL,
+  BCRYPT_SALT_ROUNDS,
   REFRESH_TOKEN_TTL,
   SESSION_ABSOLUTE_TTL,
 } from "../auth.constants";
@@ -29,5 +30,9 @@ describe("认证 TTL 不变量", () => {
 
   it("会话绝对有效期不短于 Refresh Token 有效期", () => {
     expect(SESSION_ABSOLUTE_TTL).toBeGreaterThanOrEqual(REFRESH_TOKEN_TTL);
+  });
+
+  it("bcrypt 成本因子不低于 12，避免离线爆破成本过低", () => {
+    expect(BCRYPT_SALT_ROUNDS).toBeGreaterThanOrEqual(12);
   });
 });

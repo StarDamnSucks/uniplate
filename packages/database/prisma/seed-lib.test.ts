@@ -25,7 +25,12 @@ describe("seed 安全断言", () => {
   it("拒绝弱口令", () => {
     expect(() => assertAdminPasswordStrength("123456")).toThrow(/强度不足/);
     expect(() => assertAdminPasswordStrength("password")).toThrow(/强度不足/);
+    expect(() => assertAdminPasswordStrength("admin@123")).toThrow(/强度不足/);
+    expect(() => assertAdminPasswordStrength("qwerty123!")).toThrow(/强度不足/);
+    expect(() => assertAdminPasswordStrength("Admin@123")).toThrow(/强度不足/);
+    expect(() => assertAdminPasswordStrength("Rush2112")).toThrow(/强度不足/);
     expect(() => assertAdminPasswordStrength("Secure123")).not.toThrow();
+    expect(() => assertAdminPasswordStrength("Uniplate@2026")).not.toThrow();
   });
 
   it("未设置 SEED_ALLOW_DESTRUCTIVE 时拒绝执行", () => {

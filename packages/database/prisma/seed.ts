@@ -10,6 +10,7 @@
  * 全程使用显式主键 upsert，任一步失败后重跑即可收敛。
  */
 import { PrismaClient } from "@prisma/client";
+import { BCRYPT_SALT_ROUNDS } from "@uniplate/contracts/server";
 import bcrypt from "bcryptjs";
 
 import { invalidateSeedCaches } from "./seed-cache";
@@ -51,7 +52,7 @@ async function syncSequences(): Promise<void> {
 
 async function main() {
   const adminPassword = assertSeedAllowed();
-  const hashedPassword = await bcrypt.hash(adminPassword, 10);
+  const hashedPassword = await bcrypt.hash(adminPassword, BCRYPT_SALT_ROUNDS);
   // 默认不覆盖已有 admin 密码；显式开启后轮换并撤销旧会话
   const rotateAdminPassword =
     process.env.SEED_ROTATE_ADMIN_PASSWORD === "true";

@@ -32,9 +32,7 @@ import {
   resolveUserCacheFields,
 } from "./user-update-policy";
 import { buildAnonymizedUserUpdate } from "./user-anonymization";
-
-/** bcrypt 哈希轮数 */
-const BCRYPT_SALT_ROUNDS = 10;
+import { BCRYPT_SALT_ROUNDS } from "../auth/auth.constants";
 
 /**
  * 按 P2002 冲突目标细分用户写事务的错误文案

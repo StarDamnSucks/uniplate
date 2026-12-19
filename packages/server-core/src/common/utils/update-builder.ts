@@ -21,7 +21,7 @@
  *
  * // 带值转换
  * mapDefined(data, {
- *   password: (v) => bcrypt.hashSync(v, 10),
+ *   password: (v) => bcrypt.hashSync(v, 12),
  * })
  * ```
  */

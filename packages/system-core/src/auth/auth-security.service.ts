@@ -16,7 +16,11 @@ import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 import { RedisService } from "@uniplate/server-core";
 import { ERROR_CODES, REDIS_KEYS } from "@uniplate/contracts";
-import { MAX_ACCOUNT_LOGIN_ATTEMPTS, MAX_LOGIN_ATTEMPTS } from "./auth.constants";
+import {
+  BCRYPT_SALT_ROUNDS,
+  MAX_ACCOUNT_LOGIN_ATTEMPTS,
+  MAX_LOGIN_ATTEMPTS,
+} from "./auth.constants";
 
 /**
  * 认证安全服务
@@ -45,7 +49,7 @@ export class AuthSecurityService {
     if (!AuthSecurityService._dummyBcryptHash) {
       AuthSecurityService._dummyBcryptHash = bcrypt.hashSync(
         "dummy-for-timing-attack-prevention",
-        10,
+        BCRYPT_SALT_ROUNDS,
       );
     }
     return AuthSecurityService._dummyBcryptHash;

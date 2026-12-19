@@ -80,7 +80,7 @@ describe("用户管理集成测试", () => {
     it("创建用户应返回 userId", async () => {
       const r = await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: ts(), nickname: "测", password: "Abc12345" });
+        .send({ username: ts(), nickname: "测", password: "ValidPass123" });
       expect(r.status).toBe(201);
       expect(r.body.data.userId).toBeDefined();
     });
@@ -89,7 +89,7 @@ describe("用户管理集成测试", () => {
       const r = await request(app.getHttpServer()).post("/sys-users").send({
         username: ts(),
         nickname: "全",
-        password: "Abc12345",
+        password: "ValidPass123",
         email: "a@b.com",
       });
       expect(r.status).toBe(201);
@@ -109,7 +109,7 @@ describe("用户管理集成测试", () => {
         .send({
           username: ts(),
           nickname: "R",
-          password: "Abc12345",
+          password: "ValidPass123",
           roleIds: [String(role.roleId)],
         });
       expect(r.status).toBe(201);
@@ -124,10 +124,10 @@ describe("用户管理集成测试", () => {
       const u = ts();
       await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: u, nickname: "A", password: "Abc12345" });
+        .send({ username: u, nickname: "A", password: "ValidPass123" });
       const r = await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: u, nickname: "B", password: "Abc12345" });
+        .send({ username: u, nickname: "B", password: "ValidPass123" });
       expect(r.status).toBe(409);
     });
 
@@ -185,7 +185,7 @@ describe("用户管理集成测试", () => {
         .send({
           username: "x".repeat(100),
           nickname: "超长",
-          password: "Abc12345",
+          password: "ValidPass123",
         });
       expect(r.status).toBe(400);
     });
@@ -285,7 +285,7 @@ describe("用户管理集成测试", () => {
         .send({
           username,
           nickname: "敏感字段",
-          password: "Abc12345",
+          password: "ValidPass123",
           email: "alice@example.com",
           phoneNumber: "13800138000",
         });
@@ -413,7 +413,7 @@ describe("用户管理集成测试", () => {
       for (let i = 0; i < count; i++) {
         const r = await request(app.getHttpServer())
           .post("/sys-users")
-          .send({ username: ts(), nickname: `批量${i}`, password: "Abc12345" });
+          .send({ username: ts(), nickname: `批量${i}`, password: "ValidPass123" });
         expect(r.status, `创建用户失败: ${JSON.stringify(r.body)}`).toBe(201);
         ids.push(String(r.body.data.userId));
       }
