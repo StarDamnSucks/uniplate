@@ -31,4 +31,24 @@ describe("LoginDto", () => {
 
     expect(dto.password).toBe(" pass 123 ");
   });
+
+  it("短于 6 位的历史口令应通过校验（密码策略只在设置密码时执行）", async () => {
+    const dto = plainToInstance(LoginDto, {
+      username: "admin",
+      // bcrypt 哈希无法反查长度；登录若套用 8 位策略会锁死历史短口令账号
+      password: "a1b2c",
+    });
+
+    const errors = await validate(dto);
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it("空密码应被拒绝", async () => {
+    const dto = plainToInstance(LoginDto, { username: "admin", password: "" });
+
+    const errors = await validate(dto);
+
+    expect(errors.some((error) => error.property === "password")).toBe(true);
+  });
 });

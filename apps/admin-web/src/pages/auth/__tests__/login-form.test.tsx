@@ -40,6 +40,8 @@ vi.mock("@/services/auth", async (importOriginal) => {
 describe("LoginForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // BrowserRouter 共享 jsdom 的 history，避免上一个用例的跳转影响断言
+    window.history.pushState({}, "", "/");
   });
 
   it("应渲染登录表单", () => {
@@ -65,17 +67,15 @@ describe("LoginForm", () => {
     });
   });
 
-  it("密码少于 6 位应显示校验错误", async () => {
+  it("短于 6 位的历史口令不应在前端被拦截", async () => {
     renderWithProviders(<LoginForm />);
     await userEvent.type(screen.getByLabelText("用户名"), "admin");
     await userEvent.type(screen.getByLabelText("密码"), "123");
     await userEvent.click(screen.getByRole("button", { name: "登录" }));
 
+    // 前端不再套用 6 位下限：请求发到后端，是否匹配交给认证服务
     await waitFor(() => {
-      expect(screen.getByLabelText("密码")).toHaveAttribute(
-        "aria-invalid",
-        "true",
-      );
+      expect(window.location.pathname).toBe("/dashboard/default");
     });
   });
 
