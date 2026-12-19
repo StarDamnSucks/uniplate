@@ -153,6 +153,20 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - PITR 工具：`pnpm db:basebackup` 生成基线备份（保留 14 天），`DRY_RUN=1 pnpm db:wal:prune` 预览旧 WAL 清理（确认已异地保存后加 `CONFIRM_WAL_PRUNE=yes`），`pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08'` 在临时实例里恢复到指定时间点供核对（不触碰生产数据卷）。逻辑备份/恢复仍是 `pnpm db:backup` / `pnpm db:restore`。
 - 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 已将其指向持久命名卷 `operation_log_spool`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
 
+### Staging 环境
+
+**staging = `NODE_ENV=production` + `SWAGGER_ENABLED=true`**。不新增 `NODE_ENV=staging` 枚举（API 会拒绝该值），直接复用 `docker-compose.prod.yml` 与全部生产校验/安全保护，仅在 staging 显式开启 `/swagger`；`/swagger` 无认证，必须由入口网关或内网访问控制保护。staging 的数据库、Redis、卷、密钥与访问域名必须与生产隔离。
+
+```bash
+install -m 600 .env.staging.example .env.staging   # 修改口令、JWT_SECRET、CORS_ORIGIN 与数据库连接串
+docker compose -f docker-compose.prod.yml --env-file .env.staging up -d --build
+
+# 首次初始化时手动执行 seed（seed 服务属于 seed profile，不随 up 启动）
+docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
+```
+
+完整步骤（含数据库角色准备、seed 强密码要求与验收命令）见 [docs/database/staging-runbook.md](docs/database/staging-runbook.md)。
+
 ### 监控与告警
 
 `METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入：投递前先落本地 spool，写入失败会重试、重试耗尽后进入死信表，在线表或死信确认成功后才删除 spool 文件；相关指标：
