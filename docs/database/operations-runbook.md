@@ -1,6 +1,6 @@
 # 运维 Runbook
 
-> 最后核对：2026-12-18。覆盖本地开发与单机 Docker 部署；云上托管数据库/Redis 时只替换连接串部分。
+> 最后核对：2026-12-19。覆盖本地开发与单机 Docker 部署；云上托管数据库/Redis 时只替换连接串部分。
 
 ## 1. 拓扑
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | PostgreSQL 16 | 5432 | `user` / `password` / 库 `uniplate` |
 | pgAdmin 4 | 5050 | `admin@uniplate.com` / `admin123` |
-| Redis 7 | 6379 | 无密码 |
+| Redis 7 | 6379 | 无密码（可选 ACL，见「Redis 部署姿态」） |
 
 应用进程：`pnpm dev:api`（:8080，Node --watch + ts-node）、`pnpm dev:web`（:8081，Vite，`/api` 代理到 :8080 并去前缀）。
 
@@ -19,6 +19,7 @@
 服务：`postgres`、`redis`、`migrate`、`seed`（profile）、`api`、`web`、`nginx` 网关。
 
 - 容器 `read_only`、`cap_drop: ALL`、`no-new-privileges`；`backend` 网络 `internal: true`（API 不出网）。
+- Redis 不做持久化（AOF/RDB 均关闭，数据目录为 tmpfs）；`api` / `seed` 使用受限 ACL 用户，`default` 用户只留给运维与健康检查。见「Redis 部署姿态」。
 - Web 仅暴露 80；前置网关必须终结 TLS 并传 `X-Forwarded-Proto: https`。
 - `TRUST_PROXY` 生产不能为 `true`（必须显式列出可信代理）。
 
@@ -30,7 +31,7 @@
 | `PORT` | 否 | 默认 8080 |
 | `DATABASE_URL` / `APP_DATABASE_URL` | 是 | API 运行账号连接串（含 `DB_CONNECTION_LIMIT`、`DB_POOL_TIMEOUT`、`DB_STATEMENT_TIMEOUT_MS` 相关参数） |
 | `MIGRATOR_DATABASE_URL` | 生产 migrate/seed | 迁移账号 |
-| `REDIS_URL` / `REDIS_PASSWORD` | 是 | 缓存与限流存储 |
+| `REDIS_URL` / `REDIS_PASSWORD` / `REDIS_APP_PASSWORD` | 是 | 缓存与限流存储。生产 `REDIS_URL` 使用 ACL 用户 `app`，密码来自 `REDIS_APP_PASSWORD`；`REDIS_PASSWORD` 是 default 用户（运维/健康检查）密码 |
 | `JWT_SECRET` | 是 | 缺失/占位/生产过短直接启动失败 |
 | `CORS_ORIGIN` | 否 | 默认 `http://localhost:8081`，逗号分隔多源；`*` 与 credentials 互斥 |
 | `COOKIE_SECURE` | 否 | `true`/`false` 覆盖 Cookie Secure；留空按协议/NODE_ENV 判断 |
@@ -133,9 +134,70 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | `redis_error_replies_total` | 命令错误回复（含 OOM） | 配合 OOM 一起看 |
 | `redis_slowlog_length` | 慢日志条数（上限 128） | 持续增长，详情用 `SLOWLOG GET` |
 | `redis_memory_fragmentation_ratio` | RSS / used_memory | 长期 `> 1.5` |
-| `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 单次 `> 128MB` |
-| `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持续 15 分钟 |
-| `redis_aof_last_write_status` / `redis_rdb_last_bgsave_status` | 持久化状态（1=ok） | 任一为 0 |
+| `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 持久化已关闭，应恒为 0；重新开启时单次 `> 128MB` 告警 |
+| `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持久化已关闭，应恒为 0 |
+| `redis_aof_last_write_status` / `redis_rdb_last_bgsave_status` | 持久化状态（1=ok） | 持久化已关闭，保留指标以便重新开启时复用 |
+
+#### Redis 部署姿态：可丢弃缓存（issue #222）
+
+**结论：Redis 不是数据库。** 它同时承载缓存、限流、分布式锁和短期认证状态，
+但这些 key 要么能从 PostgreSQL 重建，要么只在有限窗口内提供附加保护。
+因此生产**不做持久化、不做 Redis 备份**，重启即冷启动。
+
+| 数据 | Key 前缀 | 重启/清空后的影响 | 权威来源 |
+| --- | --- | --- | --- |
+| 权限、菜单树、部门树、数据范围、用户状态、部门名缓存 | `perm:*`、`cache:*` | 回源数据库重建；短暂变慢，旧权限最多陈旧到 TTL | PostgreSQL |
+| 限流窗口 | `throttle:*` | 计数清零，最宽多放行一个窗口；多副本时进程内计数兜底 | 无（短期） |
+| 登录失败计数 | `auth:fail:*` | 锁定计数清零，暴力破解窗口变宽 | 无（短期） |
+| Access Token 黑名单 | `auth:blacklist:*` | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；JWT 签名与过期校验不变 | 无（短期） |
+| Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行：短暂的并发轮换检测缺失；数据库 `refresh_token_hash` 仍是权威 | PostgreSQL + JWT |
+| Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + PostgreSQL |
+| CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，残留 key 自然过期 | Cookie / JWT |
+| 分布式锁 | `*:lock`、`lock:*` | 短暂失去互斥：缓存击穿回源，日志归档靠数据库事务与冲突指标兜底 | 无 |
+| 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
+
+**不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
+`auth_version`。Redis 里的值都是它们的缓存或短期影子。
+
+##### 持久化与恢复：明确不做
+
+- `docker/redis-entrypoint.sh` 固定写入 `appendonly no` 与 `save ""`；`/data` 挂 tmpfs，
+  不声明 `redis_data` 卷。容器重启、重建、被 OOM-kill 后数据全部清空，这是设计行为。
+- **不提供 Redis 备份/恢复脚本**：黑名单、rotation family、CSRF 都是某次会话或某条数据库
+  记录的影子，单独恢复旧 Redis 可能复活已登出的 Token 或旧 family，比冷启动更危险。
+  唯一恢复流程是丢弃 Redis、由应用从数据库重建。
+- 重启后的验收：`/health` 恢复、admin 能登录、`/auth/me` 正常；个别用户需要重新登录属于预期。
+- 不需要 Redis HA：Redis 不可用时应用按 `docs/architecture/business-flows.md` 1.5 的降级表运行，
+  恢复后自动重建缓存。多副本 API 共享同一实例即可。
+- 原「用实际数据集测 AOF rewrite 峰值内存」一项随之作废：持久化已关闭，不存在 rewrite。
+  如果将来重新开启持久化，必须在 512m cgroup 下重新实测 COW 峰值。
+- 升级后旧的 `redis_data` 卷不再挂载；确认其中的数据按设计可丢弃后再手动删除。
+- 如果将来产品要求「重启不掉登录」，那是状态模型变更（例如把会话落到数据库），
+  需要配套备份、恢复演练与 HA；只打开 AOF 不够。
+
+##### ACL：应用最小权限
+
+- `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
+- `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
+  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`lock:*`、`log:*`、`metrics:*`、`throttle:*`
+  八个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
+- **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
+  前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
+- 本地开发默认不启用 ACL（E2E 需要 default 用户执行 `FLUSHDB`/`SCAN`）；
+  同时设置 `REDIS_PASSWORD` 与 `REDIS_APP_PASSWORD` 即可在本地复现生产 ACL。
+
+##### 开发与生产配置差异
+
+| 项目 | 本地 `docker-compose.yml` | 生产 `docker-compose.prod.yml` |
+| --- | --- | --- |
+| 认证 | 可选 `REDIS_PASSWORD`，默认无密码 | 强制 `REDIS_PASSWORD` + `REDIS_APP_PASSWORD` |
+| 应用 ACL 用户 | 默认关闭（设置两个密码后启用） | 强制启用，`api` / `seed` 使用 `app` 用户 |
+| 网络暴露 | `127.0.0.1:6379` | 只在 `backend` 内部网络 |
+| `maxmemory` | 默认 `128mb`（本地可用更小值） | 默认 `256mb` |
+| `maxmemory-policy` | `noeviction` | `noeviction` |
+| 持久化 | 关闭，`/data` 为 tmpfs | 关闭，`/data` 为 tmpfs |
+| 容器内存上限 | 无 | `mem_limit: 512m` |
 
 为什么要看内存水位而不只看 `/health`：`/health` 对 Redis 只做 `PING`。`noeviction`
 下内存打满时 `PING`、`INFO`、`GET`、`DEL` 仍然成功，只有会分配内存的写命令
@@ -143,7 +205,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 不会变红，必须靠上面的指标告警。
 
 生产默认 `maxmemory 256mb` + `noeviction`（容器上限 512m）：`maxmemory` 必须低于
-cgroup 上限，给 AOF rewrite 的 fork/COW、客户端输出缓冲和分配器碎片留余量。
+cgroup 上限，给客户端输出缓冲和分配器碎片留余量（持久化已关闭，不再有 fork/COW）。
 因此 80% 就要处理，不能等到 100%：`used_memory_rss` 可能先撞 512m 被内核
 OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时丢失）。
 
@@ -181,9 +243,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec redis sh -c 
 - 内存打满后先删可重建的缓存和已过期数据，**不要** `FLUSHALL`：锁和 Token 黑名单
   也在同一实例。扩容时 `maxmemory` 与容器 `mem_limit` 必须一起调整，保持
   `maxmemory` 约为上限的一半。
-- 容器被 OOM-kill（exit 137）后先 `dmesg`/`docker inspect` 确认；AOF 是否损坏按
-  Redis 7 多部件 AOF 的流程用 `redis-check-aof` 检查（`--fix` 有数据风险，必须先
-  备份 `/data`）。
+- 容器被 OOM-kill（exit 137）后先 `dmesg`/`docker inspect` 确认内存上限。
+  Redis 重启后数据清空是预期行为：确认 `/health` 恢复、能重新登录即可。
+  若有人临时重新开启了持久化，再按 Redis 7 多部件 AOF 流程用 `redis-check-aof`
+  检查（`--fix` 有数据风险，必须先备份 `/data`）。
 
 ### 索引使用审计
 
@@ -245,6 +308,9 @@ docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
 - 保留期最小值 7 天（接口参数校验）。
 
 ## 5. 备份与恢复
+
+> Redis 不在备份范围：它是可丢弃缓存，重启后由应用从 PostgreSQL 重建，
+> 见第 3 节的「Redis 部署姿态」。本节只覆盖 PostgreSQL。
 
 ### 5.1 逻辑备份（pg_dump）
 
@@ -389,6 +455,7 @@ API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 
 - 生产必须 HTTPS 终结；Cookie `Secure` 依赖 `X-Forwarded-Proto`。
 - `ADMIN_IP_ALLOWLIST` 只在 `TRUST_PROXY` 正确时有效。
 - 数据库最小权限：migrator / app / audit 三账号（`scripts/setup-db-roles.sql`）。
+- Redis 最小权限：应用只用 ACL 用户 `app`，不要复用 `default` 的 `REDIS_PASSWORD`。
 - 敏感字段默认打码，查看触发审计日志。
 - `/swagger` 与 `/metrics` 生产默认关闭/需 token。
 - Refresh token 在 httpOnly Cookie；access token 只在内存。

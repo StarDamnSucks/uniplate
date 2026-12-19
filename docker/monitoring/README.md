@@ -55,18 +55,19 @@ receivers:
 
 | 告警                  | 阈值                         | 理由                                                         |
 | --------------------- | ---------------------------- | ------------------------------------------------------------ |
-| `RedisMemoryHigh`     | 水位 > 80%，持续 5 分钟      | `noeviction` 到 100% 才写失败，但 fork/COW 可能更早撞 cgroup |
+| `RedisMemoryHigh`     | 水位 > 80%，持续 5 分钟      | `noeviction` 到 100% 才写失败，但客户端缓冲与碎片可能更早撞 cgroup |
 | `RedisMemoryCritical` | 水位 > 95%，持续 2 分钟      | 离 OOM 写失败只差最后一点内存                                |
 | `RedisOomErrors`      | 5 分钟内有 OOM 增量          | 已经在丢写：锁、限流、黑名单同时降级                         |
 | `RedisDown`           | `redis_up == 0`，持续 2 分钟 | 应用侧所有 Redis 用途降级                                    |
-| `RedisForkCowHigh`    | 单次 COW > 128MB             | 容器上限 512MB，COW 叠加 used_memory 会 OOM-kill             |
+| `RedisForkCowHigh`    | 单次 COW > 128MB             | 持久化默认关闭时应恒为 0；重新开启后 COW 叠加 used_memory 会 OOM-kill |
 | `RedisSlowlogGrowing` | 15 分钟新增 > 10 条          | 默认慢日志阈值 10ms，持续增长说明有慢命令                    |
 
 ## Grafana 面板
 
 导入 `grafana/redis-dashboard.json`，在导入页选择 Prometheus 数据源即可。面板
 包含内存水位、内存构成、OOM/错误/拒绝连接速率、碎片率、fork/COW、慢日志和
-AOF 重写状态。
+AOF 重写状态。持久化默认关闭（见运行手册的「Redis 部署姿态」），fork/COW 与
+AOF 面板应恒为 0，保留它们只是为了重新开启持久化时可直接复用。
 
 ## 80% 水位告警演练
 

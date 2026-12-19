@@ -36,8 +36,8 @@ groups:
 
   - name: redis-memory
     rules:
-      # 80% 是预警线：noeviction 下到 100% 才开始写失败，但 fork/COW 可能在
-      # 达到 maxmemory 之前先把 cgroup 撑爆，因此不能等到 100% 才告警。
+      # 80% 是预警线：noeviction 下到 100% 才开始写失败，但客户端缓冲和
+      # 分配器碎片可能在达到 maxmemory 之前先把 cgroup 撑爆，因此不能等到 100% 才告警。
       - alert: RedisMemoryHigh
         expr: redis_memory_max_bytes > 0 and redis_memory_used_ratio > 0.8
         for: 5m
@@ -81,6 +81,8 @@ groups:
           summary: "Redis 内存碎片率超过 1.5"
           description: "RSS 明显高于 used_memory，容易先撞 cgroup 上限。可评估 activedefrag 或滚动重启，不要只看 maxmemory 水位。"
 
+  # 持久化默认关闭（AOF/RDB 均关闭，见运行手册「Redis 部署姿态」）：
+  # 这一组规则在默认部署下不会触发，保留给重新开启持久化的场景。
   - name: redis-persistence
     rules:
       - alert: RedisAofRewriteStuck
