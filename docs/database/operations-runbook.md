@@ -244,9 +244,10 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 
 **当前基线（2026-12-19，开发实例）**
 
-测量条件：Redis 7.4.12；开发库 seed（admin + 一个挂超级管理员角色的探针用户，
-24 个菜单、8 个部门、2 个角色）；在同一实例的独立逻辑库（db2）中测量，避免混入
-其他会话的数据；开发实例 `maxmemory=0`（无上限，生产是 256mb）。
+测量条件：Redis 7.4.12；开发库（seed 的 admin 账号 + 一个临时探针用户，挂超级
+管理员角色；24 个菜单、8 个部门、2 个角色；测量后已删除）；在同一实例的独立
+逻辑库（db2）中测量，避免混入其他会话的数据；开发实例 `maxmemory=0`
+（无上限，生产是 256mb）。
 登录并访问 `/auth/me`、`/sys-menus/tree`、`/sys-menus`、`/sys-depts`、
 `/sys-users`、`/sys-roles`、`/sys-logs/*` 后采样。
 
@@ -273,6 +274,9 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 | `cache:menus:tree` | 约 354 B/菜单 | 约 0.35 MB | 约 1.7 MB |
 | `cache:depts:tree` | 约 321 B/部门 | 约 0.31 MB | 约 1.6 MB |
 | `perm:user:{id}` | 约 24 B/权限 | 约 24 KB/用户 | 约 120 KB/用户 |
+
+生产实例首次执行后，把同样的表补在这里（数据量不同，结论一律按下面的阈值判断，
+不要直接和开发实例的数字比较绝对大小）。
 
 **大 key 判定与结论**
 
