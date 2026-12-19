@@ -25,6 +25,8 @@ type PartialMaskFn = (value: string) => string;
 const PARTIAL_MASK_FIELDS: Record<string, PartialMaskFn> = {
   phone: (v) => partialMask(v, 3, 4),
   phonenumber: (v) => partialMask(v, 3, 4),
+  mobile: (v) => partialMask(v, 3, 4),
+  tel: (v) => partialMask(v, 3, 4),
   email: (v) => maskEmail(v),
   idcard: (v) => partialMask(v, 4, 4),
   idnumber: (v) => partialMask(v, 4, 4),
@@ -72,10 +74,10 @@ export function maskSensitiveFields(body: unknown, depth = 0): unknown {
       continue;
     }
 
-    // 部分脱敏（仅对字符串值生效）
+    // 部分脱敏：标量（含数字）先转字符串，数组逐元素脱敏
     const partialMaskFn = matchPartialMask(keyLower);
-    if (partialMaskFn && typeof value === "string") {
-      masked[key] = partialMaskFn(value);
+    if (partialMaskFn) {
+      masked[key] = maskPartialValue(value, partialMaskFn, depth + 1);
       continue;
     }
 
@@ -88,6 +90,47 @@ export function maskSensitiveFields(body: unknown, depth = 0): unknown {
   }
 
   return masked;
+}
+
+/**
+ * 对命中部分脱敏键的值脱敏
+ *
+ * 标量先转成字符串再按对应规则打码，避免数字手机号原样落库；
+ * 数组逐元素递归处理（含嵌套数组），对象元素继续按字段名递归脱敏。
+ *
+ * @param value - 原始字段值
+ * @param maskFn - 命中的部分脱敏函数
+ * @param depth - 当前递归深度
+ * @returns 脱敏后的值
+ */
+function maskPartialValue(
+  value: unknown,
+  maskFn: PartialMaskFn,
+  depth: number,
+): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (typeof value === "string") {
+    return maskFn(value);
+  }
+  if (
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "boolean"
+  ) {
+    return maskFn(String(value));
+  }
+  if (depth > MAX_DEPTH) {
+    return "***";
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => maskPartialValue(item, maskFn, depth + 1));
+  }
+  if (typeof value === "object") {
+    return maskSensitiveFields(value, depth);
+  }
+  return value;
 }
 
 /**

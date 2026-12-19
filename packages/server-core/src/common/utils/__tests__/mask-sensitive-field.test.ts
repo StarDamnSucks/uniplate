@@ -67,4 +67,46 @@ describe("maskSensitiveFields", () => {
       bankCardNo: "6222****0123",
     });
   });
+
+  it("数字类型的手机号字段应先转为字符串再部分脱敏", () => {
+    expect(
+      maskSensitiveFields({
+        phone: 13800138000,
+        phoneNumber: 13800138000,
+        mobile: 13900139000,
+        tel: 13700137000,
+      }),
+    ).toEqual({
+      phone: "138****8000",
+      phoneNumber: "138****8000",
+      mobile: "139****9000",
+      tel: "137****7000",
+    });
+  });
+
+  it("数组形式的部分脱敏字段应逐元素脱敏（含数字与嵌套数组）", () => {
+    expect(
+      maskSensitiveFields({
+        emails: ["alice@example.com", "bob@example.com"],
+        phones: [13800138000, "13900139000"],
+        contactTels: [["13700137000"], null],
+      }),
+    ).toEqual({
+      emails: ["a****@example.com", "b****@example.com"],
+      phones: ["138****8000", "139****9000"],
+      contactTels: [["137****7000"], null],
+    });
+  });
+
+  it("非敏感数组与普通数字字段应保持原值", () => {
+    expect(
+      maskSensitiveFields({
+        tags: ["alice@example.com"],
+        pageSize: 20,
+      }),
+    ).toEqual({
+      tags: ["alice@example.com"],
+      pageSize: 20,
+    });
+  });
 });
