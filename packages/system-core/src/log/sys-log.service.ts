@@ -24,6 +24,7 @@ import { buildOrderBy } from "@uniplate/server-core";
 import { validateDateParam } from "@uniplate/server-core";
 import { findOrThrow } from "@uniplate/server-core";
 import { sanitizeErrorText } from "@uniplate/server-core";
+import { maskPii } from "@uniplate/server-core";
 import { maskSensitiveFields } from "@uniplate/server-core";
 import { CacheHelper } from "@uniplate/server-core";
 import { getLogEnv } from "@uniplate/server-core";
@@ -57,6 +58,15 @@ import type {
   OperationLogResponseDto,
   OperationLogSummaryDto,
 } from "./dto/log-response.dto";
+import {
+  SensitiveAccessAuditService,
+  type SensitiveAccessRequestInfo,
+} from "./sensitive-access-audit.service";
+import {
+  pickSensitiveFields,
+  resolveSensitiveFields,
+} from "./sensitive-fields";
+import type { SensitiveFieldsResponseDto } from "./dto/sensitive-access.dto";
 
 /** 列表摘要字段，避免读取 TEXT 大字段 */
 export const OPERATION_LOG_SUMMARY_SELECT = {
@@ -113,6 +123,21 @@ export const LOGIN_LOG_SELECT = {
   msg: true,
   loginTime: true,
 } satisfies Prisma.SysLoginInfoSelect;
+
+/**
+ * 登录日志中需要掩码的 PII 字段
+ *
+ * 列表只下发掩码 IP；完整值通过带审计的
+ * `GET /sys-logs/logins/:id/sensitive` 获取。
+ */
+export const LOGIN_LOG_PII_FIELDS = {
+  ipAddress: "ip",
+} as const;
+
+/** 登录日志可显式查看的敏感字段名 */
+export const LOGIN_LOG_SENSITIVE_FIELDS = Object.keys(
+  LOGIN_LOG_PII_FIELDS,
+) as (keyof typeof LOGIN_LOG_PII_FIELDS)[];
 
 type OperationLogSummaryRow = Prisma.SysOperationLogGetPayload<{
   select: typeof OPERATION_LOG_SUMMARY_SELECT;
@@ -193,6 +218,7 @@ export class SysLogService {
     private readonly retention: LogRetentionService,
     private readonly cacheHelper: CacheHelper,
     private readonly cleanupTasks: LogCleanupTaskService,
+    private readonly sensitiveAudit: SensitiveAccessAuditService,
   ) {}
 
   /**
@@ -345,7 +371,7 @@ export class SysLogService {
     };
     await this.applyLoginLogDataScope(where, currentUser);
 
-    return paginatedTimeQuery(
+    const page = await paginatedTimeQuery(
       (args) =>
         this.prisma.sysLoginInfo.findMany({
           ...args,
@@ -362,6 +388,65 @@ export class SysLogService {
         "infoId",
       ),
     );
+
+    return {
+      ...page,
+      rows: page.rows.map((row) => ({
+        ...row,
+        ipAddress:
+          maskPii(row.ipAddress, LOGIN_LOG_PII_FIELDS.ipAddress) ?? row.ipAddress,
+      })),
+    };
+  }
+
+  /**
+   * 查看登录日志的敏感字段
+   *
+   * 目标日志必须在当前用户的数据权限范围内（范围外按不存在处理），
+   * 读取成功后由服务端写审计，审计失败则不返回明文。
+   *
+   * @param infoId - 登录日志 ID
+   * @param field - 只查看单个字段；省略时返回全部可查看字段
+   * @param currentUser - 当前登录用户
+   * @param requestInfo - HTTP 请求上下文（写入审计）
+   * @returns 字段名 → 明文值
+   */
+  async revealLoginLogSensitiveFields(
+    infoId: bigint,
+    field: string | undefined,
+    currentUser: CurrentUser,
+    requestInfo: SensitiveAccessRequestInfo,
+  ): Promise<SensitiveFieldsResponseDto> {
+    const where: Prisma.SysLoginInfoWhereInput = { infoId };
+    await this.applyLoginLogDataScope(where, currentUser);
+
+    const log = await this.prisma.sysLoginInfo.findFirst({
+      where,
+      select: { ipAddress: true },
+    });
+    if (!log) {
+      throw new NotFoundException({
+        code: ERROR_CODES.LOG_NOT_FOUND,
+        message: "登录日志不存在",
+      });
+    }
+
+    const fields = resolveSensitiveFields(
+      field,
+      LOGIN_LOG_SENSITIVE_FIELDS,
+      ERROR_CODES.LOG_BAD_REQUEST,
+    );
+    await this.sensitiveAudit.record(
+      { scene: "login-log", targetId: String(infoId), fields },
+      currentUser,
+      requestInfo,
+    );
+    return {
+      fields: pickSensitiveFields(
+        log as unknown as Record<string, unknown>,
+        fields,
+      ),
+    };
   }
 
   /** 删除操作日志（先归档再物理删除；仅允许超过保留期的记录） */

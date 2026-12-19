@@ -206,6 +206,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sys-users/{id}/sensitive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看用户敏感字段 */
+        get: operations["SysUserController_revealSensitive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sys-users/batch/status": {
         parameters: {
             query?: never;
@@ -452,6 +469,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sys-depts/{id}/sensitive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看部门敏感字段 */
+        get: operations["SysDeptController_revealSensitive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sys-depts/{id}": {
         parameters: {
             query?: never;
@@ -590,17 +624,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sys-logs/sensitive-access": {
+    "/sys-logs/logins/{id}/sensitive": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 查看登录日志敏感字段 */
+        get: operations["SysLogController_revealLoginLogSensitive"];
         put?: never;
-        /** 记录敏感信息查看审计 */
-        post: operations["SysLogController_recordSensitiveAccess"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -875,6 +909,17 @@ export interface components {
             pageSize: number;
             /** @description 用户列表 */
             rows: components["schemas"]["UserListItemResponseDto"][];
+        };
+        SensitiveFieldsResponseDto: {
+            /**
+             * @description 字段名到值的映射
+             * @example {
+             *       "email": "alice@example.com"
+             *     }
+             */
+            fields: {
+                [key: string]: string | null;
+            };
         };
         CreateUserDto: {
             /** @description 用户名 */
@@ -1721,23 +1766,6 @@ export interface components {
              * @example null
              */
             finishedAt: string | null;
-        };
-        SensitiveAccessDto: {
-            /**
-             * @description 场景标识
-             * @example user-list
-             */
-            scene: string;
-            /**
-             * @description 字段名
-             * @example email
-             */
-            field: string;
-            /**
-             * @description 被查看记录主键
-             * @example 1
-             */
-            targetId?: string;
         };
         ApiResponse: {
             /**
@@ -2632,6 +2660,87 @@ export interface operations {
             };
             /** @description 资源冲突 */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SysUserController_revealSensitive: {
+        parameters: {
+            query?: {
+                /** @description 字段名 */
+                field?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 主键 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"] & {
+                        data?: components["schemas"]["SensitiveFieldsResponseDto"];
+                    };
+                };
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 未认证或凭证已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 无权限访问 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4431,6 +4540,87 @@ export interface operations {
             };
         };
     };
+    SysDeptController_revealSensitive: {
+        parameters: {
+            query?: {
+                /** @description 字段名 */
+                field?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 主键 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"] & {
+                        data?: components["schemas"]["SensitiveFieldsResponseDto"];
+                    };
+                };
+            };
+            /** @description 请求参数错误 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 未认证或凭证已失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 无权限访问 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description 服务器内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     SysDeptController_remove: {
         parameters: {
             query?: never;
@@ -5271,18 +5461,20 @@ export interface operations {
             };
         };
     };
-    SysLogController_recordSensitiveAccess: {
+    SysLogController_revealLoginLogSensitive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 字段名 */
+                field?: string;
+            };
             header?: never;
-            path?: never;
+            path: {
+                /** @description 主键 ID */
+                id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SensitiveAccessDto"];
-            };
-        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -5290,7 +5482,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"] & {
-                        data?: components["schemas"]["SuccessResponseDto"];
+                        data?: components["schemas"]["SensitiveFieldsResponseDto"];
                     };
                 };
             };
@@ -5321,8 +5513,8 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description 资源冲突 */
-            409: {
+            /** @description 资源不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

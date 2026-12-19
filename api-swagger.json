@@ -1225,6 +1225,125 @@
         ]
       }
     },
+    "/sys-users/{id}/sensitive": {
+      "get": {
+        "operationId": "SysUserController_revealSensitive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "主键 ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "required": false,
+            "in": "query",
+            "description": "字段名",
+            "schema": {
+              "example": "email",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SensitiveFieldsResponseDto"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或凭证已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "查看用户敏感字段",
+        "tags": [
+          "用户管理"
+        ]
+      }
+    },
     "/sys-users/batch/status": {
       "patch": {
         "operationId": "SysUserController_batchUpdateStatus",
@@ -3752,6 +3871,125 @@
         ]
       }
     },
+    "/sys-depts/{id}/sensitive": {
+      "get": {
+        "operationId": "SysDeptController_revealSensitive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "主键 ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "required": false,
+            "in": "query",
+            "description": "字段名",
+            "schema": {
+              "example": "email",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SensitiveFieldsResponseDto"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或凭证已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "查看部门敏感字段",
+        "tags": [
+          "部门管理"
+        ]
+      }
+    },
     "/sys-depts/{id}": {
       "patch": {
         "operationId": "SysDeptController_update",
@@ -5068,20 +5306,30 @@
         ]
       }
     },
-    "/sys-logs/sensitive-access": {
-      "post": {
-        "operationId": "SysLogController_recordSensitiveAccess",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SensitiveAccessDto"
-              }
+    "/sys-logs/logins/{id}/sensitive": {
+      "get": {
+        "operationId": "SysLogController_revealLoginLogSensitive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "主键 ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "required": false,
+            "in": "query",
+            "description": "字段名",
+            "schema": {
+              "example": "email",
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -5096,7 +5344,7 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/SuccessResponseDto"
+                          "$ref": "#/components/schemas/SensitiveFieldsResponseDto"
                         }
                       }
                     }
@@ -5135,8 +5383,8 @@
               }
             }
           },
-          "409": {
-            "description": "资源冲突",
+          "404": {
+            "description": "资源不存在",
             "content": {
               "application/json": {
                 "schema": {
@@ -5171,7 +5419,7 @@
             "bearer": []
           }
         ],
-        "summary": "记录敏感信息查看审计",
+        "summary": "查看登录日志敏感字段",
         "tags": [
           "日志管理"
         ]
@@ -5814,6 +6062,25 @@
           "pageNum",
           "pageSize",
           "rows"
+        ]
+      },
+      "SensitiveFieldsResponseDto": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "字段名到值的映射",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "email": "alice@example.com"
+            }
+          }
+        },
+        "required": [
+          "fields"
         ]
       },
       "CreateUserDto": {
@@ -7377,30 +7644,6 @@
           "createdAt",
           "startedAt",
           "finishedAt"
-        ]
-      },
-      "SensitiveAccessDto": {
-        "type": "object",
-        "properties": {
-          "scene": {
-            "type": "string",
-            "description": "场景标识",
-            "example": "user-list"
-          },
-          "field": {
-            "type": "string",
-            "description": "字段名",
-            "example": "email"
-          },
-          "targetId": {
-            "type": "string",
-            "description": "被查看记录主键",
-            "example": "1"
-          }
-        },
-        "required": [
-          "scene",
-          "field"
         ]
       },
       "ApiResponse": {

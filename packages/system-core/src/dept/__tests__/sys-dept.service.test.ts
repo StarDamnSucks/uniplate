@@ -52,6 +52,10 @@ const mockRoleService = {
   removeDeptGrants: vi.fn().mockResolvedValue([]),
 };
 
+const mockSensitiveAudit = {
+  record: vi.fn().mockResolvedValue(undefined),
+};
+
 /** 超管操作者 */
 const adminUser: CurrentUser = {
   id: "1",
@@ -117,6 +121,7 @@ describe("SysDeptService", () => {
       mockCache as any,
       mockCache as any,
       mockRoleService as any,
+      mockSensitiveAudit as any,
     );
     vi.clearAllMocks();
     mockPrisma.$transaction.mockImplementation((fn: any) => fn(mockPrisma));
@@ -627,6 +632,48 @@ describe("SysDeptService", () => {
     it("应返回仅本人数据权限（level 5）", () => {
       const filter = buildDataScopeFilter(user, 5);
       expect(filter).toEqual({ userId: BigInt(1) });
+    });
+  });
+
+  describe("revealSensitiveFields", () => {
+    const requestInfo = {
+      method: "GET",
+      url: "/sys-depts/1/sensitive",
+      ip: "127.0.0.1",
+    };
+
+    it("应返回范围内部门的敏感字段并写审计", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        leaderName: "张三",
+        phone: "13800138000",
+        email: "dept@example.com",
+      });
+
+      const result = await service.revealSensitiveFields(
+        1n,
+        undefined,
+        adminUser,
+        requestInfo,
+      );
+
+      expect(result.fields).toEqual({
+        phone: "13800138000",
+        email: "dept@example.com",
+      });
+      expect(mockSensitiveAudit.record).toHaveBeenCalledWith(
+        { scene: "dept-list", targetId: "1", fields: ["phone", "email"] },
+        adminUser,
+        requestInfo,
+      );
+    });
+
+    it("不存在时返回 404 且不写审计", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.revealSensitiveFields(1n, undefined, adminUser, requestInfo),
+      ).rejects.toThrow("部门不存在");
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });
 });

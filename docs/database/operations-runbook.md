@@ -584,7 +584,7 @@ API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 
 - `ADMIN_IP_ALLOWLIST` 只在 `TRUST_PROXY` 正确时有效。
 - 数据库最小权限：migrator / app / audit 三账号（`scripts/setup-db-roles.sql`）。
 - Redis 最小权限：应用只用 ACL 用户 `app`，不要复用 `default` 的 `REDIS_PASSWORD`。
-- 敏感字段默认打码，查看触发审计日志。
+- 敏感字段默认打码；明文只能通过带数据权限校验的查看接口获取，由服务端写审计日志（`敏感信息查看`）。
 - `/swagger` 与 `/metrics` 生产默认关闭/需 token。
 - Refresh token 在 httpOnly Cookie；access token 只在内存。
 

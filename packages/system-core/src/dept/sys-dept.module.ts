@@ -9,10 +9,11 @@ import { Module } from "@nestjs/common";
 import { ServerCoreModule } from "@uniplate/server-core";
 import { RbacModule } from "../rbac/rbac.module";
 import { SysRoleModule } from "../role/sys-role.module";
+import { SysLogModule } from "../log/sys-log.module";
 import { SysDeptService } from "./sys-dept.service";
 
 @Module({
-  imports: [ServerCoreModule, RbacModule, SysRoleModule],
+  imports: [ServerCoreModule, RbacModule, SysRoleModule, SysLogModule],
   providers: [SysDeptService],
   exports: [SysDeptService],
 })

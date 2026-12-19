@@ -68,7 +68,7 @@ export type LogCleanupTaskAccepted = Schemas["LogCleanupTaskAcceptedDto"];
 export type LogCleanupTaskResponse = Schemas["LogCleanupTaskResponseDto"];
 export type LogCleanupTaskStatus = LogCleanupTaskResponse["status"];
 export type LogCleanupTaskDomain = LogCleanupTaskResponse["domain"];
-export type SensitiveAccessDto = Schemas["SensitiveAccessDto"];
+export type SensitiveFieldsResponse = Schemas["SensitiveFieldsResponseDto"];
 export type ListOperationLogQuery = NonNullable<
   operations["SysLogController_getOperationLogs"]["parameters"]["query"]
 >;

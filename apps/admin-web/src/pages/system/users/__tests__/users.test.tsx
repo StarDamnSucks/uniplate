@@ -20,6 +20,15 @@ import { createAuthStore } from "@/stores/auth/auth-store";
 import { UsersTable } from "../_components/users-table";
 import type { ListUserParams, SysUser } from "@/services/user";
 
+// 编辑前会向服务端读取完整敏感字段；单测里直接给出明文
+vi.mock("@/services/sensitive", () => ({
+  revealSensitiveFields: vi.fn(async () => ({
+    email: "admin@test.com",
+    phoneNumber: "13800138000",
+    loginIp: null,
+  })),
+}));
+
 const BASE = "/api";
 
 const mockUsers: SysUser[] = [

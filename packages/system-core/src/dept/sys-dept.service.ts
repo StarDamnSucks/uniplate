@@ -45,12 +45,24 @@ import {
 import {
   DEPT_OPTION_SELECT,
   DEPT_SELECT,
+  DEPT_SENSITIVE_FIELDS,
+  maskDeptPii,
+  maskDeptTree,
   toDeptOptionTree,
   toDeptTree,
   type DeptOptionTreeNode,
   type DeptResponseNode,
   type DeptTreeNode,
 } from "./dept-read-model";
+import {
+  SensitiveAccessAuditService,
+  type SensitiveAccessRequestInfo,
+} from "../log/sensitive-access-audit.service";
+import {
+  pickSensitiveFields,
+  resolveSensitiveFields,
+} from "../log/sensitive-fields";
+import type { SensitiveFieldsResponseDto } from "../log/dto/sensitive-access.dto";
 import type { CurrentUser } from "@uniplate/server-core";
 
 @Injectable()
@@ -62,6 +74,7 @@ export class SysDeptService {
     private readonly cache: CacheHelper,
     private readonly rbacCache: RbacCacheService,
     private readonly roleService: SysRoleService,
+    private readonly sensitiveAudit: SensitiveAccessAuditService,
   ) {}
 
   /**
@@ -181,7 +194,10 @@ export class SysDeptService {
       CACHE_TTL.DEPTS_TREE,
     );
 
-    if (currentUser.isAdmin) return tree;
+    // 缓存里保存完整值（编辑回填需要），响应统一掩码；
+    // 祖先节点在 filterTreeByVisibleIds 中仍会整体移除 PII。
+    const maskedTree = maskDeptTree(tree);
+    if (currentUser.isAdmin) return maskedTree;
 
     const visibleIds = await resolveVisibleDeptIds(
       currentUser,
@@ -189,8 +205,8 @@ export class SysDeptService {
       this.prisma,
     );
     // null 表示不限制（如 scope=1）；空数组表示无可见部门
-    if (visibleIds === null) return tree;
-    return this.filterTreeByVisibleIds(tree, visibleIds);
+    if (visibleIds === null) return maskedTree;
+    return this.filterTreeByVisibleIds(maskedTree, visibleIds);
   }
 
   /**
@@ -263,7 +279,7 @@ export class SysDeptService {
         entity: "dept",
         fields: ["tree"],
       });
-      return result;
+      return maskDeptPii(result);
     } catch (e: unknown) {
       // 使用统一的 Prisma 错误处理工具替代手动 P2002 检查
       handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" });
@@ -402,7 +418,7 @@ export class SysDeptService {
       fields: structureChanged ? ["structure"] : ["name"],
     });
 
-    return updated;
+    return maskDeptPii(updated);
   }
 
   /** 删除部门（逻辑删除） */
@@ -480,9 +496,62 @@ export class SysDeptService {
     }
 
     return {
-      ...result,
+      ...maskDeptPii(result),
       affectedRoleCount: affectedRoleNames.length,
       affectedRoleNames,
+    };
+  }
+
+  /**
+   * 查看部门敏感字段
+   *
+   * 目标部门必须在当前用户的数据权限范围内（范围外按不存在处理），
+   * 读取成功后由服务端写审计，审计失败则不返回明文。
+   *
+   * @param id - 部门 ID
+   * @param field - 只查看单个字段；省略时返回全部可查看字段
+   * @param currentUser - 当前登录用户
+   * @param requestInfo - HTTP 请求上下文（写入审计）
+   * @returns 字段名 → 明文值
+   */
+  async revealSensitiveFields(
+    id: bigint,
+    field: string | undefined,
+    currentUser: CurrentUser,
+    requestInfo: SensitiveAccessRequestInfo,
+  ): Promise<SensitiveFieldsResponseDto> {
+    const dept = await this.prisma.sysDept.findUnique({
+      where: { deptId: id },
+      select: { phone: true, email: true },
+    });
+    const inScope = await isDeptInDataScope(
+      id,
+      currentUser,
+      this.cache,
+      this.prisma,
+    );
+    if (!dept || !inScope) {
+      throw new NotFoundException({
+        code: ERROR_CODES.DEPT_NOT_FOUND,
+        message: "部门不存在",
+      });
+    }
+
+    const fields = resolveSensitiveFields(
+      field,
+      DEPT_SENSITIVE_FIELDS,
+      ERROR_CODES.DEPT_BAD_REQUEST,
+    );
+    await this.sensitiveAudit.record(
+      { scene: "dept-list", targetId: String(id), fields },
+      currentUser,
+      requestInfo,
+    );
+    return {
+      fields: pickSensitiveFields(
+        dept as unknown as Record<string, unknown>,
+        fields,
+      ),
     };
   }
 }

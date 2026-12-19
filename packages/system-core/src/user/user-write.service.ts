@@ -26,7 +26,7 @@ import { UpdateUserDto } from "./dto/update-user.dto";
 import { ResetUserPasswordDto } from "./dto/reset-user-password.dto";
 import { BatchRemoveUserDto } from "./dto/batch-remove-user.dto";
 import { BatchUpdateUserStatusDto } from "./dto/batch-update-user-status.dto";
-import { USER_SELECT } from "./user-read-model";
+import { USER_SELECT, maskUserPii } from "./user-read-model";
 import {
   buildUserUpdatePlan,
   resolveUserCacheFields,
@@ -84,10 +84,7 @@ export class UserWriteService {
     await this.authz.assertCanAssignRoles(currentUser, data.roleIds);
     await this.authz.assertCanAssignDept(data.deptId, currentUser);
 
-    const hashedPassword = await bcrypt.hash(
-      data.password,
-      BCRYPT_SALT_ROUNDS,
-    );
+    const hashedPassword = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -110,14 +107,11 @@ export class UserWriteService {
         });
 
         if (data.roleIds?.length) {
-          await this.userRoleService.assignRoles(
-            tx,
-            user.userId,
-            data.roleIds,
-          );
+          await this.userRoleService.assignRoles(tx, user.userId, data.roleIds);
         }
 
-        return user;
+        // 响应与列表口径一致：PII 只下发掩码值
+        return maskUserPii(user);
       });
     } catch (e: unknown) {
       handlePrismaError(e, {
@@ -146,12 +140,7 @@ export class UserWriteService {
     }
 
     const existing = await this.authz.findUserInScopeOrThrow(id, currentUser);
-    await this.authz.assertUpdateAllowed(
-      id,
-      data,
-      existing,
-      currentUser,
-    );
+    await this.authz.assertUpdateAllowed(id, data, existing, currentUser);
 
     if (data.username && data.username !== existing.username) {
       const duplicate = await this.prisma.sysUser.findFirst({
@@ -209,7 +198,8 @@ export class UserWriteService {
             message: "用户不存在或无权操作",
           });
         }
-        return user;
+        // 响应与列表口径一致：PII 只下发掩码值
+        return maskUserPii(user);
       });
 
       // 缓存清除在事务提交之后执行
@@ -395,10 +385,7 @@ export class UserWriteService {
       });
     }
 
-    await this.authz.assertCanManageTargetRolesMany(
-      bigintIds,
-      currentUser,
-    );
+    await this.authz.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     // 满批量最多执行 100 次 updateMany 加关联删除，Prisma 默认 5s 事务超时
     // 在高负载下会抛 P2028；与 statement_timeout（30s）/ pool_timeout（10s）
@@ -486,10 +473,7 @@ export class UserWriteService {
       });
     }
 
-    await this.authz.assertCanManageTargetRolesMany(
-      bigintIds,
-      currentUser,
-    );
+    await this.authz.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     // 写入与命中校验放在同一事务内：并发删除或数据范围变化时，
     // 若部分行已更新而命中数不足，抛出异常即可整体回滚，

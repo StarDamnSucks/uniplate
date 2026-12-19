@@ -1,30 +1,31 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
-
 /**
- * 敏感信息查看审计请求
+ * @file 敏感信息查看 DTO
  *
- * 只记录“谁在什么场景查看了哪个字段”，不记录被查看的明文值。
+ * 服务端在真实读取路径上返回敏感字段并写审计；请求只能收窄字段，
+ * 不能指定明文内容，也不能自行声明「已查看」。
  */
-export class SensitiveAccessDto {
-  /** 场景标识，例如 user-list */
-  @ApiProperty({ description: "场景标识", example: "user-list" })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(64)
-  scene!: string;
 
-  /** 字段名，例如 email */
-  @ApiProperty({ description: "字段名", example: "email" })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(64)
-  field!: string;
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsOptional, IsString, MaxLength } from "class-validator";
 
-  /** 被查看记录主键，便于审计定位 */
-  @ApiPropertyOptional({ description: "被查看记录主键", example: "1" })
+/** 敏感字段查看的查询参数 */
+export class SensitiveFieldQueryDto {
+  /** 只查看单个字段；省略时返回该记录全部可查看字段 */
+  @ApiPropertyOptional({ description: "字段名", example: "email" })
   @IsOptional()
   @IsString()
   @MaxLength(64)
-  targetId?: string;
+  field?: string;
+}
+
+/** 敏感字段查看响应 */
+export class SensitiveFieldsResponseDto {
+  /** 字段名 → 明文值（无值时为空对象或 null） */
+  @ApiProperty({
+    description: "字段名到值的映射",
+    type: "object",
+    additionalProperties: { type: "string", nullable: true },
+    example: { email: "alice@example.com" },
+  })
+  fields!: Record<string, string | null>;
 }
