@@ -1,13 +1,13 @@
 /**
  * @file 认证安全服务
  *
- * 负责登录失败追踪、账号锁定、CSRF Token 管理等安全相关功能。
+ * 负责登录失败追踪、账号锁定、CSRF Token 生成等安全相关功能。
  * 将安全逻辑从 AuthService 剥离，使其专注于编排。
  *
  * 安全机制：
  * - 渐进式登录锁定：MAX_LOGIN_ATTEMPTS 次失败后锁定 LOGIN_LOCKOUT_TTL 秒
  * - 双轨制计数器：Redis（Lua 脚本原子操作）+ 内存 Map 后备
- * - CSRF 双重提交校验（Cookie vs Header）+ Redis 存储增强
+ * - CSRF 双重提交校验（Cookie vs Header）：服务端只生成随机 Token，不保存副本
  * - Timing Attack 防护：用户不存在时仍执行 bcrypt.compare
  */
 
@@ -16,17 +16,12 @@ import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 import { RedisService } from "@uniplate/server-core";
 import { ERROR_CODES, REDIS_KEYS } from "@uniplate/contracts";
-import {
-  MAX_ACCOUNT_LOGIN_ATTEMPTS,
-  MAX_LOGIN_ATTEMPTS,
-  REFRESH_TOKEN_TTL,
-} from "./auth.constants";
-import { constantTimeEqual } from "./constant-time-equal";
+import { MAX_ACCOUNT_LOGIN_ATTEMPTS, MAX_LOGIN_ATTEMPTS } from "./auth.constants";
 
 /**
  * 认证安全服务
  *
- * 提供登录锁定检测、失败计数原子递增、CSRF Token 生命周期管理
+ * 提供登录锁定检测、失败计数原子递增、CSRF Token 生成
  */
 @Injectable()
 export class AuthSecurityService {
@@ -269,145 +264,18 @@ export class AuthSecurityService {
   }
 
   // ===================================================================
-  // CSRF Token 管理
+  // CSRF Token 生成
   // ===================================================================
 
   /**
-   * 生成 CSRF Token 并存储到 Redis
+   * 生成 CSRF Token
    *
    * 使用 crypto.randomBytes 生成 64 位十六进制随机字符串。
-   * 存储到 Redis 后供 refresh 流程的增强校验使用。
+   * 客户端通过 Cookie / Header double-submit 携带同一个值，服务端不保存副本。
    *
-   * 必须 await 写入：单进程单连接下 ioredis 按序执行，SET 会排在后续 GET
-   * 之前；但多实例部署时登录落在 A、紧接着的 refresh 落在 B，B 的 GET 可能
-   * 先于 A 的 SET 到达 Redis，validateRefreshCsrf 会读不到值而降级为
-   * double-submit 并打出误导性告警。await 把「依赖连接顺序」变成
-   * 「返回响应前已写入」，代价只有一次往返。
-   *
-   * @param userId - 用户ID，用于 Redis key 关联
-   * @param jti - Refresh Token 的会话标识；同一用户多会话时必须隔离
    * @returns 生成的 CSRF Token 字符串
    */
-  async generateCsrfToken(
-    userId?: number | bigint | string,
-    jti?: string,
-  ): Promise<string> {
-    const csrfToken = crypto.randomBytes(32).toString("hex");
-    const storageKey = this.getCsrfStorageKey(userId, jti);
-
-    if (storageKey) {
-      try {
-        await this.redis.set(storageKey, csrfToken, REFRESH_TOKEN_TTL);
-      } catch (error) {
-        // Redis 写入失败不影响认证流程（降级为基础双重提交校验）
-        this.logger.warn(
-          `CSRF Token 写入失败，降级为基础 double-submit: ${(error as Error).message}`,
-        );
-      }
-    }
-
-    return csrfToken;
-  }
-
-  /**
-   * 构造 CSRF Token 的 Redis key
-   *
-   * 优先按「用户 + 刷新会话 jti」隔离；旧 token 没有 jti 时回退到按用户存储，
-   * 兼容升级前签发的 Refresh Token。
-   */
-  private getCsrfStorageKey(
-    userId?: number | bigint | string,
-    jti?: string,
-  ): string | null {
-    if (!userId) return null;
-    return jti
-      ? `${REDIS_KEYS.AUTH_CSRF}${userId}:${jti}`
-      : `${REDIS_KEYS.AUTH_CSRF}${userId}`;
-  }
-
-  /**
-   * 验证 Refresh 流程中的 CSRF Token（Redis 增强校验）
-   *
-   * 在基础的 Cookie vs Header 双重提交校验通过后调用。
-   * 从 Redis 读取存储的 CSRF Token 进行比对，防止 XSS 读取
-   * Cookie 后构造请求的绕过攻击。
-   *
-   * Redis 不可用或值不匹配时：
-   * - 严格模式：值不匹配时拒绝请求
-   * - 降级模式：Redis 不可用时放行，仅依赖基础校验
-   *
-   * @param userId - 用户ID（字符串）
-   * @param csrfToken - 请求携带的 CSRF Token
-   * @param jti - Refresh Token 的会话标识，用于匹配对应会话的 CSRF key
-   * @throws UnauthorizedException CSRF Token 不匹配时抛出
-   */
-  async validateRefreshCsrf(
-    userId: string,
-    csrfToken: string,
-    jti?: string,
-  ): Promise<void> {
-    const storageKey = this.getCsrfStorageKey(userId, jti);
-    if (!storageKey) return;
-
-    try {
-      const storedCsrf = await this.redis.get(storageKey);
-      if (storedCsrf === null) {
-        // Redis 无记录时只依赖基础 double-submit，绝不把客户端值写回，
-        // 避免攻击者用自己构造的 Token 污染服务端状态。
-        this.logger.warn(
-          `CSRF 存储缺失，仅校验 Cookie/Header (用户 ${userId}, 会话 ${jti ?? "legacy"})`,
-        );
-        return;
-      }
-
-      if (!constantTimeEqual(storedCsrf, csrfToken)) {
-        this.logger.warn(
-          `CSRF Token 不匹配，拒绝请求 (用户 ${userId}, 会话 ${jti ?? "legacy"})`,
-        );
-        throw new UnauthorizedException({ code: ERROR_CODES.AUTH_CSRF_INVALID, message: "CSRF 验证失败，请重新登录" });
-      }
-    } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
-      // Redis 不可用时降级（基础双重提交校验已在 Controller 层完成）
-      this.logger.error(
-        `CSRF 增强校验不可用，降级为基础 double-submit (用户 ${userId})`,
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  }
-
-  /**
-   * 清除 CSRF Token
-   *
-   * 在用户登出时调用。
-   *
-   * @param userId - 用户ID
-   * @param jti - Refresh Token 的会话标识；传入时同时清除该会话的 CSRF key
-   */
-  async clearCsrfToken(
-    userId: number | bigint | string,
-    jti?: string,
-  ): Promise<void> {
-    try {
-      await this.redis.del(`${REDIS_KEYS.AUTH_CSRF}${userId}`);
-      if (jti) {
-        await this.redis.del(`${REDIS_KEYS.AUTH_CSRF}${userId}:${jti}`);
-        return;
-      }
-
-      // 未指定会话（改密/缺少 refresh cookie 的登出）时清理该用户全部会话 key
-      const client = this.redis.getClient();
-      const stream = client.scanStream({
-        match: `${REDIS_KEYS.AUTH_CSRF}${userId}:*`,
-        count: 100,
-      });
-      for await (const keys of stream) {
-        if (keys.length > 0) {
-          await client.del(...(keys as string[]));
-        }
-      }
-    } catch {
-      // Redis 操作失败不影响主流程
-    }
+  generateCsrfToken(): string {
+    return crypto.randomBytes(32).toString("hex");
   }
 }

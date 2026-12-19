@@ -34,7 +34,7 @@ export interface RefreshParams {
 export interface LogoutParams {
   /** Authorization 头中的 Bearer Token（去除 "Bearer " 前缀） */
   accessToken: string | undefined;
-  /** HttpOnly Cookie 中的 Refresh Token，用于清理对应会话的 CSRF key */
+  /** HttpOnly Cookie 中的 Refresh Token，用于按当前会话撤销 */
   refreshToken: string | undefined;
 }
 
