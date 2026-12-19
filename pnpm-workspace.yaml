@@ -2,6 +2,21 @@ packages:
   - "apps/*"
   - "packages/*"
 
+# 供应链策略（#249）：
+# - 新发布的版本冷却 3 天（4320 分钟）再安装，留出投毒版本被发现和撤下的窗口；
+#   确实需要立刻用某个版本时，把包名加进 minimumReleaseAgeExclude。
+# - 拒绝信任等级相对历史版本下降的包（例如原本有可信发布/provenance，新版本没有）。
+# - 传递依赖只能来自注册表、workspace 等可信来源，禁止 git 仓库或直链 tarball。
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # 老版本传递依赖自身没有 provenance，而同包更早发布的版本有：
+  # 已核对 npm 元数据，是维护者手工发布造成的已知降级，不是包接管。
+  # 升级到带 provenance 的版本（或该包退出依赖树）后删除。
+  - chokidar@4.0.3
+  - semver@6.3.1
+blockExoticSubdeps: true
+
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
