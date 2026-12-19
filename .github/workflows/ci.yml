@@ -270,6 +270,11 @@ jobs:
       - name: E2E 冒烟
         run: pnpm test:e2e:smoke
 
+      # @critical 是关键路径最小集合，失败即代表核心功能或安全回归，必须阻断合并。
+      # 单独成步，便于在 PR 的作业日志中区分冒烟与关键路径的结果。
+      - name: E2E 关键路径（@critical）
+        run: pnpm test:e2e:critical
+
   docker:
     name: docker
     runs-on: ubuntu-latest
