@@ -66,6 +66,12 @@ tests/
 
 未来若这些包需要独立发布或被非 bundler 消费方直接引用，再重新评估；届时应一次性迁移构建链、开发/测试解析与文档，而不是只改 `exports`。
 
+### TypeScript 配置与 project references（刻意取舍）
+
+所有工作区 `tsconfig`（两个 app、四个 package 与根 `tests`）都直接或通过本地配置继承根 `tsconfig.base.json`；根配置只保留公共严格选项，`module` / `moduleResolution` / `jsx` 等运行环境差异留在各自配置中。路径别名只在对应 app 的 `tsconfig.json` 定义：`admin-web` 为 `@/*` 与 `@test/*`，`admin-api` 为 `@/*`；Vite 与 Vitest 配置统一调用 `scripts/lib/tsconfig-aliases.mjs` 从 `tsconfig` 的 `paths` 派生别名映射，不再手写第二份别名表，保证构建、测试与类型检查解析一致。
+
+当前不启用 `composite` 与 project references（#303 评估结论）。工作区内部包按 [源码级 exports](#工作区包源码级-exports刻意选择) 被直接消费，不生成包级 `dist` 或声明文件；`composite` 会强制每个包产出声明与 `.tsbuildinfo`，project references 还需要维护逐包构建顺序，并让消费方在源码与声明产物之间切换，等于在现有单源码管道旁再维护一套构建图。目前用各包 `typecheck`（含测试的 `.typecheck.json`）与两个 app 的构建即可覆盖；其中 `admin-api` 的 `tsconfig.typecheck.json` 使用 `rootDir: "../.."` 把被引用的源码一并检查，避免内部包错误漏检。若未来内部包开始发布 npm、改为 `dist` exports 或包数量/类型检查耗时明显增长，再重新评估 project references，并同步迁移构建、开发、测试与文档。
+
 ### 前端构建期环境变量与 Turbo 缓存
 
 Vite 会在构建期把 `VITE_*`（如 `VITE_API_BASE_URL`）内联进前端制品，所以 `turbo.json` 的 `build.env` 显式声明了 `VITE_*`，让所有当前与未来新增的 `VITE_*` 变量自动进入 Turborepo 缓存哈希，避免不同 API 地址复用同一份缓存产物。新增非 `VITE_` 前缀的构建期环境变量时，也要同步加入 `tasks.build.env` 或 `globalEnv`。
