@@ -94,7 +94,13 @@ test("Dockerfile.api 与 Dockerfile.web 都在 install 前拷贝 Prisma schema",
 test("冒烟脚本同时构建并探活 API 与 web 镜像", () => {
   assert.match(source, /docker build -f docker\/Dockerfile\.api/);
   assert.match(source, /docker build -f docker\/Dockerfile\.web/);
-  assert.match(source, /docker image inspect "\$WEB_TAG"/);
+  assert.match(source, /docker image inspect "\$tag"/);
+  for (const tag of ["$IMAGE", "$WEB_TAG", "$MIGRATE_TAG", "$SEED_TAG"]) {
+    assert.ok(
+      source.includes(`"${tag}"`),
+      `--no-build 分支应检查并复用 ${tag}`,
+    );
+  }
   // 失败清理必须覆盖 web 容器，否则中途失败会占端口
   assert.match(source, /docker rm -f[^\n]*"\$WEB_NAME"/);
   // 启动 web 容器并把 nginx 端口映射到宿主机回环地址
@@ -132,4 +138,103 @@ test("脚本可执行且登记了 pnpm 别名", () => {
     ),
   );
   assert.equal(pkg.scripts["check:docker"], "bash scripts/docker-smoke.sh");
+});
+
+/**
+ * 把 Dockerfile 拆成 stage 映射（键为 stage 名，值为该 stage 的指令文本）。
+ * 仅用于下面的静态约束断言，不依赖 Dockerfile 解析库。
+ *
+ * @param {string} dockerfile
+ * @returns {{ order: string[], stages: Record<string, string> }}
+ */
+function parseDockerStages(dockerfile) {
+  const chunks = dockerfile.split(/^FROM\s+/m).slice(1);
+  const order = [];
+  const stages = {};
+  for (const chunk of chunks) {
+    const body = `FROM ${chunk}`;
+    const name = body.match(/^FROM\s+\S+\s+AS\s+(\w+)/m)?.[1];
+    assert.ok(name, "每个 stage 都必须显式命名");
+    order.push(name);
+    stages[name] = body;
+  }
+  return { order, stages };
+}
+
+test("API/seed 运行镜像只复制最小运行目录，不整体拷贝 node_modules 或复用 builder", () => {
+  const dockerfile = fs.readFileSync(
+    new URL("../../docker/Dockerfile.api", import.meta.url),
+    "utf8",
+  );
+  const { order, stages } = parseDockerStages(dockerfile);
+
+  // 默认 target（最后一个 stage）必须是 API runner，否则 compose 的 api 服务会构建错镜像
+  assert.equal(order.at(-1), "runner");
+  for (const name of ["runner", "seed"]) {
+    const stage = stages[name];
+    assert.ok(stage, `Dockerfile.api 缺少 ${name} stage`);
+    assert.doesNotMatch(
+      stage.slice(0, stage.indexOf("\n")),
+      /\bbuilder\b/i,
+      `${name} 不能 FROM builder（会继承完整依赖层）`,
+    );
+    assert.doesNotMatch(
+      stage,
+      /COPY\s+--from=\w+\s+\/app\/node_modules(\s|\.)/,
+      `${name} 不能整体复制 /app/node_modules`,
+    );
+    assert.doesNotMatch(stage, /\/app\/node_modules\/\.pnpm/);
+    assert.doesNotMatch(stage, /\bpnpm install\b/);
+    assert.match(
+      stage,
+      /COPY --from=builder \/runtime\/node_modules \.\/node_modules/,
+      `${name} 应只复制 Prisma 最小运行目录`,
+    );
+  }
+  assert.match(stages.runner, /COPY --from=builder \/runtime\/apps\/admin-api/);
+  assert.match(
+    stages.seed,
+    /COPY --from=builder \/runtime\/packages\/database\/dist\/seed\.js/,
+  );
+  assert.match(stages.migrate, /COPY --from=builder \/migrate \/app\/packages\/database/);
+  assert.match(
+    stages.migrate,
+    /CMD \["node", "packages\/database\/scripts\/migrate\.mjs"\]/,
+  );
+});
+
+test("compose 的 migrate/seed 使用专用 target，seed 不再依赖 ts-node", () => {
+  const compose = fs.readFileSync(
+    new URL("../../docker-compose.prod.yml", import.meta.url),
+    "utf8",
+  );
+  const migrateBlock = compose.slice(
+    compose.indexOf("\n  migrate:\n"),
+    compose.indexOf("\n  seed:\n"),
+  );
+  assert.match(migrateBlock, /\n\s+target:\s*migrate\b/);
+  assert.doesNotMatch(
+    migrateBlock.slice(0, migrateBlock.indexOf("environment:")),
+    /target:\s*(runner|seed)\b/,
+  );
+
+  const seedBlock = compose.slice(
+    compose.indexOf("\n  seed:\n"),
+    compose.indexOf("\n  api:\n"),
+  );
+  assert.match(seedBlock, /\n\s+target:\s*seed\b/);
+  assert.match(seedBlock, /command:\s*\["node",\s*"packages\/database\/dist\/seed\.js"\]/);
+  assert.doesNotMatch(seedBlock, /ts-node|TS_NODE_/);
+});
+
+test("冒烟脚本构建并实际执行 migrate 与 seed，且校验镜像体积上限", () => {
+  assert.match(source, /--target migrate\s+-t "\$MIGRATE_TAG"/);
+  assert.match(source, /--target seed\s+-t "\$SEED_TAG"/);
+  assert.match(source, /"\$MIGRATE_TAG" \\\n\s+node packages\/database\/scripts\/migrate\.mjs/);
+  assert.match(source, /docker run --rm --network "\$NETWORK"[\s\S]*?SEED_ALLOW_DESTRUCTIVE=true[\s\S]*?"\$SEED_TAG"/);
+  assert.match(source, /SMOKE_API_MAX_MB:-400/);
+  assert.match(source, /SMOKE_SEED_MAX_MB:-400/);
+  // 必须真的用 Prisma 查询一次数据库，避免只起进程却漏掉引擎/入口文件
+  assert.match(source, /require\("@prisma\/client"\)/);
+  assert.match(source, /SELECT 1/);
 });

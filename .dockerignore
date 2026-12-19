@@ -19,6 +19,8 @@ docs
 **/.env.*
 .env.prod.example
 **/.envrc*
+# 本地 npm/pnpm 配置常含私有 registry 令牌，不进构建上下文
+**/.npmrc
 
 # 本地数据库备份/导出物绝不进入构建上下文
 backups/

@@ -16,29 +16,39 @@
 # 只用于改 Dockerfile / 环境变量 / 发布前，不进默认门禁。
 #
 # 用法：
-#   bash scripts/docker-smoke.sh             # 构建两个镜像 + 起容器 + 校验 API 与 web
-#   bash scripts/docker-smoke.sh --no-build  # 复用本地镜像，只跑启动与校验
+#   bash scripts/docker-smoke.sh             # 构建 API/web/migrate/seed + 迁移/seed + 校验
+#   bash scripts/docker-smoke.sh --no-build  # 复用本地镜像，只跑迁移/启动/校验
 #
 # 环境变量：
 #   SMOKE_IMAGE          API 镜像 tag（默认 uniplate-admin-api:smoke）
+#   SMOKE_MIGRATE_IMAGE  migrate 镜像 tag（默认 uniplate-admin-api-migrate:smoke）
+#   SMOKE_SEED_IMAGE     seed 镜像 tag（默认 uniplate-admin-api-seed:smoke）
 #   SMOKE_WEB_IMAGE      web 镜像 tag（默认 uniplate-admin-web:smoke）
 #   SMOKE_PORT           API 宿主机端口（默认 18080，只绑 127.0.0.1）
 #   SMOKE_WEB_PORT       web 宿主机端口（默认 18081，只绑 127.0.0.1）
 #   SMOKE_CORS_ORIGIN    生产模式下必须是非回环的 scheme+host
 #   SMOKE_JWT_SECRET     至少 32 位
+#   SMOKE_ADMIN_PASSWORD 冒烟 seed 写入的 admin 口令（默认满足强度策略）
 #   SMOKE_HEALTH_TIMEOUT /health 等待上限（秒，默认 40）
+#   SMOKE_API_MAX_MB     API 镜像体积上限（MB，默认 400，须严格小于）
+#   SMOKE_SEED_MAX_MB    seed 镜像体积上限（MB，默认 400，须严格小于）
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 IMAGE="${SMOKE_IMAGE:-uniplate-admin-api:smoke}"
+MIGRATE_TAG="${SMOKE_MIGRATE_IMAGE:-uniplate-admin-api-migrate:smoke}"
+SEED_TAG="${SMOKE_SEED_IMAGE:-uniplate-admin-api-seed:smoke}"
 PORT="${SMOKE_PORT:-18080}"
 WEB_TAG="${SMOKE_WEB_IMAGE:-uniplate-admin-web:smoke}"
 WEB_PORT="${SMOKE_WEB_PORT:-18081}"
 CORS_ORIGIN="${SMOKE_CORS_ORIGIN:-https://admin.example.com}"
 JWT_SECRET="${SMOKE_JWT_SECRET:-0123456789abcdef0123456789abcdef}"
 DB_PASSWORD="${SMOKE_DB_PASSWORD:-smoke-db-pass-9f2c7e}"
+ADMIN_PASSWORD="${SMOKE_ADMIN_PASSWORD:-Smoke-Admin-9f2c7e}"
 HEALTH_TIMEOUT="${SMOKE_HEALTH_TIMEOUT:-40}"
+API_MAX_MB="${SMOKE_API_MAX_MB:-400}"
+SEED_MAX_MB="${SMOKE_SEED_MAX_MB:-400}"
 
 NETWORK="uniplate-smoke-net"
 PG_NAME="uniplate-smoke-pg"
@@ -83,22 +93,42 @@ skip_build=0
 # 上上次被 Ctrl-C 打断时可能留下同名资源
 cleanup
 
-# --- 1. 构建镜像（API + web）---------------------------------------------
+# --- 1. 构建镜像（API + web + migrate + seed）----------------------------
 if [ "$skip_build" -eq 1 ]; then
-  docker image inspect "$IMAGE" >/dev/null 2>&1 || {
-    fail "本地没有镜像 $IMAGE，去掉 --no-build 先构建一次"
-    exit 1
-  }
-  docker image inspect "$WEB_TAG" >/dev/null 2>&1 || {
-    fail "本地没有镜像 $WEB_TAG，去掉 --no-build 先构建一次"
-    exit 1
-  }
-  log "复用本地镜像 $IMAGE / $WEB_TAG"
+  for tag in "$IMAGE" "$WEB_TAG" "$MIGRATE_TAG" "$SEED_TAG"; do
+    docker image inspect "$tag" >/dev/null 2>&1 || {
+      fail "本地没有镜像 $tag，去掉 --no-build 先构建一次"
+      exit 1
+    }
+  done
+  log "复用本地镜像 $IMAGE / $WEB_TAG / $MIGRATE_TAG / $SEED_TAG"
 else
   log "构建 API 镜像 $IMAGE（首次约 3-5 分钟）"
   docker build -f docker/Dockerfile.api -t "$IMAGE" .
   log "构建 web 镜像 $WEB_TAG"
   docker build -f docker/Dockerfile.web -t "$WEB_TAG" .
+  # 与 API 共用 Dockerfile.api 的 builder 缓存，只多出各自很小的运行层
+  log "构建 migrate 镜像 $MIGRATE_TAG"
+  docker build -f docker/Dockerfile.api --target migrate -t "$MIGRATE_TAG" .
+  log "构建 seed 镜像 $SEED_TAG"
+  docker build -f docker/Dockerfile.api --target seed -t "$SEED_TAG" .
+fi
+
+# --- 1.5 镜像体积门禁（#298：API/seed 目标 < 400MB）-----------------------
+image_size_mb() {
+  echo $(( $(docker image inspect --format '{{.Size}}' "$1") / 1048576 ))
+}
+API_SIZE_MB="$(image_size_mb "$IMAGE")"
+SEED_SIZE_MB="$(image_size_mb "$SEED_TAG")"
+WEB_SIZE_MB="$(image_size_mb "$WEB_TAG")"
+log "镜像体积：API ${API_SIZE_MB}MB · seed ${SEED_SIZE_MB}MB · web ${WEB_SIZE_MB}MB"
+if [ "$API_SIZE_MB" -ge "$API_MAX_MB" ]; then
+  fail "API 镜像 ${API_SIZE_MB}MB 超过上限（须 < ${API_MAX_MB}MB）"
+  exit 1
+fi
+if [ "$SEED_SIZE_MB" -ge "$SEED_MAX_MB" ]; then
+  fail "seed 镜像 ${SEED_SIZE_MB}MB 超过上限（须 < ${SEED_MAX_MB}MB）"
+  exit 1
 fi
 
 # --- 2. 起依赖服务 -------------------------------------------------------
@@ -124,14 +154,48 @@ if [ "$pg_ready" -ne 1 ]; then
   exit 1
 fi
 
+log "等待 redis 就绪"
+redis_ready=0
+for _ in $(seq 1 60); do
+  if docker exec "$REDIS_NAME" redis-cli ping 2>/dev/null | grep -q PONG; then
+    redis_ready=1
+    break
+  fi
+  sleep 0.5
+done
+if [ "$redis_ready" -ne 1 ]; then
+  fail "redis 30 秒内未就绪，日志："
+  docker logs "$REDIS_NAME" 2>&1 | tail -20
+  exit 1
+fi
+
 # --- 3. 迁移 -------------------------------------------------------------
-# 迁移跑在**镜像自身**里，走与生产 compose 相同的统一入口：
+# 迁移跑在独立的 migrate 镜像里（生产 compose 的 migrate 服务 target: migrate），
+# 走与生产 compose 相同的统一入口：
 # 先并发预建大表索引，再执行 prisma migrate deploy。
-log "执行 migrate.mjs（在镜像内）"
-docker run --rm --network "$NETWORK" \
+log "执行 migrate.mjs（在 migrate 镜像内）"
+docker run --rm --network "$NETWORK" --read-only --tmpfs /tmp \
+  -e DATABASE_URL="$DATABASE_URL" \
+  "$MIGRATE_TAG" \
+  node packages/database/scripts/migrate.mjs
+
+# 真实查询一次，确认 API/seed 共用的最小 Prisma 运行目录没有漏掉引擎或入口文件
+log "校验 API 镜像内 Prisma 查询引擎"
+docker run --rm --network "$NETWORK" --read-only --tmpfs /tmp \
   -e DATABASE_URL="$DATABASE_URL" \
   "$IMAGE" \
-  node packages/database/scripts/migrate.mjs
+  node -e 'const { PrismaClient } = require("@prisma/client"); const p = new PrismaClient(); p.$queryRawUnsafe("SELECT 1").then(() => p.$disconnect()).then(() => console.log("✔ Prisma 查询通过")).catch((e) => { console.error(e); process.exit(1); })'
+
+# --- 3.5 seed -------------------------------------------------------------
+log "执行 seed.js（在 seed 镜像内）"
+docker run --rm --network "$NETWORK" --read-only --tmpfs /tmp \
+  -e DATABASE_URL="$DATABASE_URL" \
+  -e REDIS_URL="$REDIS_URL" \
+  -e SEED_ALLOW_DESTRUCTIVE=true \
+  -e SEED_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+  "$SEED_TAG" \
+  node packages/database/dist/seed.js
+log "✔ seed 通过"
 
 # --- 4. 起 API -----------------------------------------------------------
 log "启动 API 容器（NODE_ENV=production, CORS_ORIGIN=$CORS_ORIGIN）"
