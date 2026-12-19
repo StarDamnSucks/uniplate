@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import {
   clickAndWaitForApi,
   searchAndWait,
@@ -9,7 +8,6 @@ import { E2E_API_URL } from "../shared/e2e-env";
 
 test.describe("登录日志", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/logs/login");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

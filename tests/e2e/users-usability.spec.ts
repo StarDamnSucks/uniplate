@@ -1,11 +1,9 @@
-import { test, expect } from "./fixtures/base";
+import { test, expect } from "./fixtures/auth";
 import { E2E_ADMIN_PASSWORD, E2E_ADMIN_USERNAME } from "../shared/e2e-env";
-import { loginAs } from "./helpers/auth";
 import { waitForApiResponse } from "./helpers/common";
 
 test.describe("用户管理易用性", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/users");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

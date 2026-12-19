@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 
 /**
  * 页面加载性能基准（dev server 环境，阈值偏宽松）
@@ -22,10 +21,6 @@ function recordMetric(
 }
 
 test.describe("页面加载性能", () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAs(page);
-  });
-
   test(
     "仪表盘加载完整性能（含所有子请求）",
     { tag: ["@performance", "@slow"] },

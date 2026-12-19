@@ -1,7 +1,6 @@
 import { type Page } from "@playwright/test";
 
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 
 /** 读取当前主题状态 */
 async function themeState(page: Page) {
@@ -18,7 +17,6 @@ async function cycleTheme(page: Page) {
 
 test.describe("暗色模式测试", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/dashboard/default");
     await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
       timeout: 20_000,

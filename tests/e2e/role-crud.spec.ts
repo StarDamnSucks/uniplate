@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import {
   clickAndWaitForApi,
   uniqueId,
@@ -10,7 +9,6 @@ import {
 
 test.describe("角色管理", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/roles");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

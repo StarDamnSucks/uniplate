@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import {
   apiCreateRole,
   apiDeleteRole,
@@ -25,7 +24,6 @@ test.describe("操作日志 - 高级操作", () => {
       });
     }
 
-    await loginAs(page);
     await page.goto("/system/logs/operation");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),
