@@ -1254,6 +1254,61 @@ describe("SysUserService", () => {
       expect(mockBcrypt.hash).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["邮箱", { email: "attacker@example.com" }],
+      ["手机号", { phoneNumber: "13900000000" }],
+      ["昵称", { nickname: "篡改昵称" }],
+    ])("非超管不能修改拥有更高权限角色用户的资料字段：%s", async (_label, data) => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        username: "senior",
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(
+        async (args: { where?: { userId?: bigint } }) => {
+          if (args?.where?.userId === BigInt(2)) {
+            return [{ roleId: BigInt(3) }];
+          }
+          return [{ roleId: BigInt(2) }];
+        },
+      );
+
+      await expect(
+        service.update(BigInt(2), data, scopedUser),
+      ).rejects.toThrow("无权操作角色权限高于自己的用户");
+      expect(mockPrisma.sysUser.update).not.toHaveBeenCalled();
+    });
+
+    it("非超管可以修改相同角色层级用户的资料字段", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        username: "peer",
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      const mockTx = {
+        sysUser: { update: vi.fn().mockResolvedValue({ userId: BigInt(2) }) },
+        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await service.update(
+        BigInt(2),
+        { email: "peer@example.com", phoneNumber: "13800000000", nickname: "Peer" },
+        scopedUser,
+      );
+
+      expect(mockTx.sysUser.update).toHaveBeenCalled();
+      expect(mockTx.sysUser.update.mock.calls[0][0].data).toMatchObject({
+        email: "peer@example.com",
+        phoneNumber: "13800000000",
+        nickname: "Peer",
+      });
+    });
+
     it("非超管不能修改拥有更高权限角色用户的角色", async () => {
       mockPrisma.sysUser.findFirst.mockResolvedValue({
         userId: BigInt(2),
