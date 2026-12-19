@@ -5,7 +5,9 @@
  * - 快速、确定性地准备测试数据（部门/角色/用户/配置）
  * - 用独立 oracle 校验页面行为（分页总数、数据权限过滤结果等）
  *
- * 不通过页面 Cookie 共享会话，避免单会话策略互相覆盖 refreshTokenHash。
+ * 默认管理员复用 worker 级共享会话（见 helpers/admin-session.ts），
+ * 其他账号仍走独立 APIRequestContext 真实登录，避免单会话策略互相覆盖
+ * refreshTokenHash。
  */
 import { type APIRequestContext, expect } from "@playwright/test";
 
@@ -14,6 +16,10 @@ import {
   E2E_ADMIN_USERNAME,
   E2E_API_URL,
 } from "../../shared/e2e-env";
+import {
+  getAdminAccessToken,
+  isDefaultAdminCredentials,
+} from "./admin-session";
 
 /** 后端统一响应包装 */
 interface ApiEnvelope<T> {
@@ -80,6 +86,11 @@ export async function apiLogin(
   username: string = E2E_ADMIN_USERNAME,
   password: string = E2E_ADMIN_PASSWORD,
 ): Promise<string> {
+  // 默认管理员复用 worker 级共享会话：清理/断言用的 token 不再重复登录，
+  // 也不会挤掉浏览器侧的共享会话
+  if (isDefaultAdminCredentials(username, password)) {
+    return getAdminAccessToken();
+  }
   const response = await request.post(`${E2E_API_URL}/auth/login`, {
     data: { username, password },
   });

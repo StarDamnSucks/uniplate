@@ -1,5 +1,5 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs, loginViaApi } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
+import { loginViaApi } from "./helpers/auth";
 
 test.describe("菜单管理 - 高级操作", () => {
   /** 本文件创建的菜单名，afterEach 统一清理，避免污染侧边栏 */
@@ -59,7 +59,6 @@ test.describe("菜单管理 - 高级操作", () => {
   });
 
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/menus");
     await expect(
       page.locator('[data-slot="card-title"]', { hasText: "菜单管理" }),
