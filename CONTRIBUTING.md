@@ -16,7 +16,9 @@
    pnpm install
    install -m 600 apps/admin-api/.env.example apps/admin-api/.env
    install -m 600 packages/database/.env.example packages/database/.env
-   chmod 600 apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
+   install -m 600 .env.example .env   # 根目录 .env：pgAdmin 凭据（必填）
+   chmod 600 .env apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
+   # 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD（口令可用 openssl rand -hex 24 生成）
    docker compose up -d
    pnpm -F @uniplate/database migrate
    NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
@@ -25,6 +27,12 @@
 2. 从 `main` 建分支，前缀与变更类型对应：`feat/`、`fix/`、`chore/`、`docs/`、`test/`。
 3. 修改代码并补充测试，跑通下文的检查后再提交 PR。
 
+### GitHub CLI 凭据与 `.envrc`
+
+- 需要操作 issue / PR / Projects 时，用 `gh auth login` 登录并把凭据存入系统钥匙串（keyring）；不要用明文令牌文件替代。
+- 禁止把 `GH_TOKEN` / PAT 写进 `.envrc`、脚本或任何仓库文件。direnv 的 `.envrc` 只放非敏感默认值（参考 [`.envrc.example`](.envrc.example) 中的 `GH_REPO`），且必须 `chmod 600 .envrc`；`.envrc` 已被 `.gitignore` 忽略。
+- 发现令牌落入本地文件或日志时，先在 GitHub 设置中撤销（或调用 GitHub 的凭据撤销 API），再执行 `gh auth login` 重新登录；只删除本地文件不算完成轮换。
+
 ## 工作区包 exports 约定
 
 `@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，默认只允许根入口与 `package.json`。
@@ -32,6 +40,10 @@
 唯一例外是 `@uniplate/contracts`：为隔离 Redis key 等 server-only 契约，它固定额外暴露源码级 `./client`（`./src/client.ts`）与 `./server`（`./src/server.ts`）子路径；`check-workspace-exports` 要求两者仍指向源码且只有 `types` / `default` 条件，其他包或任意额外子路径一律拒绝。前端只能导入 `@uniplate/contracts/client`，由 `check-import-boundaries` 禁止根入口与 `./server` 进入前端依赖图。
 
 这是 #156 评估后的刻意选择，代价与依据见 [README.md 的工作区包说明](README.md)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
+
+## 前端构建期环境变量与 Turbo 缓存
+
+Vite 会在构建期把 `VITE_*` 内联进前端产物，因此它们必须进入 Turborepo 的缓存哈希：`turbo.json` 的 `build.env` 用 `VITE_*` 通配符统一覆盖当前与未来新增的前端构建期变量，不要移除或改成只列单个变量。新增非 `VITE_` 前缀的构建期环境变量时，也必须显式加入 `tasks.build.env`（或 `globalEnv`）。可用不同 `VITE_API_BASE_URL` 执行 `pnpm exec turbo run build --dry=json`，确认 `admin-web#build` 的 hash 不同。
 
 ## 提交规范
 

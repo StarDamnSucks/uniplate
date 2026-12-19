@@ -1,0 +1,5 @@
+# direnv 本地配置模板：只允许放非敏感默认值。
+# GitHub 凭据请通过 `gh auth login` 存入系统钥匙串，gh / git 会自动读取；
+# 禁止把 GH_TOKEN 或 PAT 写进 .envrc。
+# 启用：install -m 600 .envrc.example .envrc && direnv allow
+export GH_REPO=StarDamnSucks/uniplate
