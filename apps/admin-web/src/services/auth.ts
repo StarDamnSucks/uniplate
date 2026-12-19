@@ -9,6 +9,7 @@ import api, {
   clearCachedCsrfToken,
   refreshAccessToken,
   setCachedCsrfToken,
+  signalConfig,
   unwrap,
 } from "./api";
 
@@ -79,6 +80,9 @@ export function logout() {
 /** 获取当前用户信息（从后端获取完整用户信息和权限） */
 export function getCurrentUser(signal?: AbortSignal) {
   return api
-    .get<CurrentUserResponse>("/auth/me", { skipAuthRefresh: true, signal })
+    .get<CurrentUserResponse>("/auth/me", {
+      skipAuthRefresh: true,
+      ...signalConfig(signal),
+    })
     .then(unwrap);
 }

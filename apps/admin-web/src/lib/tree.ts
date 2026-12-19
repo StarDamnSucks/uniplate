@@ -109,6 +109,6 @@ export function filterTree<T>(
       accessors,
     );
     if (!predicate(node) && children.length === 0) return [];
-    return [{ ...node, children } as T];
+    return [{ ...node, children }];
   });
 }

@@ -43,7 +43,7 @@ describe("createPinoHttpOptions", () => {
 
   it("请求头按白名单序列化，未知的认证头默认不落盘", () => {
     const options = createPinoHttpOptions("production");
-    const serializer = options.serializers?.req as (req: unknown) => {
+    const serializer = options.serializers?.["req"] as (req: unknown) => {
       headers: Record<string, unknown>;
     };
     const req = {
@@ -79,7 +79,7 @@ describe("createPinoHttpOptions", () => {
 
   it("访问日志只记录 path，不落查询串中的 PII", () => {
     const options = createPinoHttpOptions("production");
-    const serializer = options.serializers?.req as (req: unknown) => {
+    const serializer = options.serializers?.["req"] as (req: unknown) => {
       url: string;
     };
     const req = {

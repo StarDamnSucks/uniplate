@@ -8,7 +8,7 @@ function hasMessage(data: unknown): data is { message: string } {
     data !== null &&
     typeof data === "object" &&
     "message" in data &&
-    typeof (data as Record<string, unknown>).message === "string"
+    typeof (data as Record<string, unknown>)["message"] === "string"
   );
 }
 
@@ -31,7 +31,7 @@ export function getErrorMessage(
   error: unknown,
   fallback = "操作失败，请重试",
 ): string {
-  if (axios.isAxiosError(error)) {
+  if (axios.isAxiosError<unknown>(error)) {
     const status = error.response?.status;
     // 5xx 通常包含 Prisma/SQL 等内部细节，不向用户暴露
     if (status != null && status >= 500) return fallback;

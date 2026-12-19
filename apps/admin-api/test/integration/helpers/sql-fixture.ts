@@ -216,7 +216,7 @@ export async function resetDatabase(
   // 只校验库名不够：远端 staging 的 uniplate_test 同样是“测试库名”，
   // 因此默认只允许本机（与 scripts/e2e-reset.mjs 保持一致），
   // 远端测试实例必须显式设置 INTEGRATION_ALLOW_REMOTE_DB=1。
-  const databaseUrl = process.env.DATABASE_URL ?? "";
+  const databaseUrl = process.env["DATABASE_URL"] ?? "";
   let databaseName = "";
   let databaseHost = "";
   try {
@@ -244,7 +244,7 @@ export async function resetDatabase(
   ]);
   if (
     !localHosts.has(databaseHost) &&
-    process.env.INTEGRATION_ALLOW_REMOTE_DB !== "1"
+    process.env["INTEGRATION_ALLOW_REMOTE_DB"] !== "1"
   ) {
     throw new Error(
       `拒绝重置远程数据库主机 "${databaseHost || "(未配置)"}"：如确需重置远程测试库，请设置 INTEGRATION_ALLOW_REMOTE_DB=1`,

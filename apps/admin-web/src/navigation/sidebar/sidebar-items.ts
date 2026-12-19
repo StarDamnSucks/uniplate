@@ -6,8 +6,8 @@ export interface NavSubItem {
   id: string;
   title: string;
   url: string;
-  icon?: LucideIcon;
-  badge?: NavBadge;
+  icon?: LucideIcon | undefined;
+  badge?: NavBadge | undefined;
   disabled?: boolean;
   newTab?: boolean;
 }
@@ -15,8 +15,8 @@ export interface NavSubItem {
 interface NavItemBase {
   id: string;
   title: string;
-  icon?: LucideIcon;
-  badge?: NavBadge;
+  icon?: LucideIcon | undefined;
+  badge?: NavBadge | undefined;
   disabled?: boolean;
   newTab?: boolean;
 }

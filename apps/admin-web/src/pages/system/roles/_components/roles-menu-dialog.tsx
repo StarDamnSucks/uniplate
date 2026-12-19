@@ -334,7 +334,9 @@ export function RolesMenuDialog({
               取消
             </Button>
             <Button
-              onClick={handleSave}
+              onClick={() => {
+                void handleSave();
+              }}
               disabled={submitting || loading || loadError}
             >
               {submitting ? "保存中..." : "保存权限"}

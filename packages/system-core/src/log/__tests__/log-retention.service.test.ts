@@ -9,8 +9,10 @@ type PurgeResult = { deleted: number };
 /** 归档查询 mock：按队列顺序返回结果，可注入 Error 模拟失败 */
 function createPrisma() {
   const queue: Array<ArchiveResult | Error> = [];
-  /** 归档表清理查询的结果队列（SQL 含 doomed 标记） */
-  const purgeQueue: Array<PurgeResult | Error> = [];
+  /** 归档表清理查询的结果队列（SQL 含 doomed 标记），允许注入非 Error 抛出值 */
+  const purgeQueue: Array<
+    PurgeResult | Error | string | number | boolean | object
+  > = [];
   let pendingResult = false;
   const $queryRaw = vi.fn(async (...args: unknown[]) => {
     // 探测「是否仍有积压」的查询不消费队列，默认返回无积压
@@ -23,8 +25,17 @@ function createPrisma() {
     }
     if (sql.includes("doomed")) {
       const next = purgeQueue.shift();
-      if (next instanceof Error) throw next;
-      return [{ deleted: next?.deleted ?? 0 }];
+      if (
+        next instanceof Error ||
+        typeof next === "string" ||
+        typeof next === "number" ||
+        typeof next === "boolean" ||
+        (typeof next === "object" && next !== null && !("deleted" in next))
+      ) {
+        // 故意保留原始抛出值（可能是字符串/数字），用于验证服务端 toError 归一
+        throw next as Error;
+      }
+      return [{ deleted: (next as PurgeResult | undefined)?.deleted ?? 0 }];
     }
 
     const next = queue.shift();
@@ -77,7 +88,7 @@ describe("LogRetentionService 归档", () => {
       conflicted: false,
     });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    const firstArgs = prisma.$queryRaw.mock.calls[0];
+    const firstArgs = prisma.$queryRaw.mock.calls[0] ?? [];
     // SQL 由 Prisma.sql 片段组合，参数位置不再是稳定契约；
     // 只断言截止时间与批大小确实被传入。
     expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
@@ -323,7 +334,14 @@ describe("LogRetentionService 归档", () => {
           });
           return;
         }
-        if (value !== undefined) parts.push(String(value));
+        if (
+          typeof value === "string" ||
+          typeof value === "number" ||
+          typeof value === "bigint" ||
+          typeof value === "boolean"
+        ) {
+          parts.push(String(value));
+        }
       };
       walk(prisma.$queryRaw.mock.calls[index]);
       return parts.join(" ");
@@ -516,7 +534,7 @@ describe("LogRetentionService 归档表清理", () => {
       truncated: false,
     });
     expect(purgeCalls()).toHaveLength(3);
-    const firstArgs = purgeCalls()[0];
+    const firstArgs = purgeCalls()[0] ?? [];
     // 按 archived_at 的截止时间与批大小都应作为参数传入
     expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
     expect(firstArgs).toContain(2);
@@ -531,7 +549,7 @@ describe("LogRetentionService 归档表清理", () => {
 
     const purge = purgeCalls();
     expect(purge).toHaveLength(2);
-    const cutoff = purge[0].find((arg) => arg instanceof Date) as Date;
+    const cutoff = purge[0]?.find((arg) => arg instanceof Date) as Date;
     const expected = Date.now() - 365 * 24 * 60 * 60 * 1000;
     expect(Math.abs(cutoff.getTime() - expected)).toBeLessThan(5000);
   });
@@ -573,6 +591,29 @@ describe("LogRetentionService 归档表清理", () => {
       "operation purge failed",
     );
     expect(purgeCalls()).toHaveLength(2);
+  });
+
+  it("登录日志归档表清理失败时抛出登录日志错误", async () => {
+    prisma.purgeQueue.push({ deleted: 1 }, new Error("login purge failed"));
+
+    await expect(service.purgeArchives(365)).rejects.toThrow(
+      "login purge failed",
+    );
+    expect(purgeCalls()).toHaveLength(2);
+  });
+
+  it("归档表清理抛出非 Error 值时统一归一为 Error", async () => {
+    const cases: Array<{ thrown: unknown; message: string }> = [
+      { thrown: "string failure", message: "string failure" },
+      { thrown: 42, message: "42" },
+      { thrown: true, message: "true" },
+      { thrown: { reason: "unknown" }, message: "日志归档失败：未知异常" },
+    ];
+
+    for (const { thrown, message } of cases) {
+      prisma.purgeQueue.push({ deleted: 0 }, thrown as Error);
+      await expect(service.purgeArchives(365)).rejects.toThrow(message);
+    }
   });
 
   it("归档保留天数非法时应拒绝执行", async () => {
@@ -626,7 +667,7 @@ describe("LogRetentionService 定时任务", () => {
     service.onModuleInit();
 
     expect(addCronJob).toHaveBeenCalledTimes(1);
-    const [name, job] = addCronJob.mock.calls[0];
+    const [name, job] = addCronJob.mock.calls[0] ?? [];
     expect(name).toBe("log-retention");
     expect(job.cronTime.source).toBe(CronExpression.EVERY_DAY_AT_3AM);
     expect(job.cronTime.timeZone).toBe("UTC");
@@ -638,7 +679,7 @@ describe("LogRetentionService 定时任务", () => {
 
     service.onModuleInit();
 
-    const [, job] = addCronJob.mock.calls[0];
+    const [, job] = addCronJob.mock.calls[0] ?? [];
     expect(job.cronTime.timeZone).toBe("Asia/Shanghai");
     void job.stop();
   });

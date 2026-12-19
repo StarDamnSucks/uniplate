@@ -66,8 +66,11 @@ export function extractMatrixRoutes(source: string): Set<string> {
   const pattern =
     /\{\s*\n\s*name:\s*"[^"]+",\s*\n\s*method:\s*"(\w+)",\s*\n\s*path:\s*(`[^`]+`|"[^"]+")/g;
   for (const match of body.matchAll(pattern)) {
-    const method = match[1].toUpperCase();
-    const rawPath = match[2].replace(/[`"]/g, "");
+    const rawMethod = match[1];
+    const rawPathArg = match[2];
+    if (rawMethod === undefined || rawPathArg === undefined) continue;
+    const method = rawMethod.toUpperCase();
+    const rawPath = rawPathArg.replace(/[`"]/g, "");
     routes.add(`${method} ${normalizePath(rawPath)}`);
   }
   return routes;
@@ -87,8 +90,13 @@ function readRegisteredControllerNames(): Set<string> {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
     for (const block of source.matchAll(/controllers\s*:\s*\[([\s\S]*?)\]/g)) {
-      for (const identifier of block[1].matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {
-        names.add(identifier[1]);
+      const controllers = block[1];
+      if (controllers === undefined) continue;
+      for (const identifier of controllers.matchAll(
+        /\b([A-Za-z_$][\w$]*)\b/g,
+      )) {
+        const name = identifier[1];
+        if (name !== undefined) names.add(name);
       }
     }
   }
@@ -105,7 +113,8 @@ function readProtectedRoutes(): RouteDeclaration[] {
     .filter((file) => {
       const source = readFileSync(file, "utf8");
       const className = /export\s+class\s+([A-Za-z]+Controller)/.exec(source);
-      return className ? registeredNames.has(className[1]) : false;
+      const name = className?.[1];
+      return name !== undefined && registeredNames.has(name);
     })
     .flatMap((file) =>
       extractRouteDeclarations(readFileSync(file, "utf8"), file),

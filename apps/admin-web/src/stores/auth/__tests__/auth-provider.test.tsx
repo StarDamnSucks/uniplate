@@ -12,6 +12,7 @@ import {
 } from "@/services/api";
 
 import { AuthProvider, useAuthStore } from "../auth-provider";
+import { itemAt } from "@test/array";
 import { mockCurrentUser, mockLoginResponse } from "@test/utils";
 
 vi.mock("@/services/auth", () => ({
@@ -111,7 +112,7 @@ describe("AuthProvider", () => {
     await waitFor(() => expect(mockRefreshToken).toHaveBeenCalled());
 
     // 模拟跨标签登出/401 清理：调用 Provider 注册到 API 的清除回调
-    const clearAuth = vi.mocked(setClearAuthCallback).mock.calls[0][0];
+    const clearAuth = itemAt(vi.mocked(setClearAuthCallback).mock.calls, 0)[0];
     act(() => clearAuth());
 
     await act(async () => {

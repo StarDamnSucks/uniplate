@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { UseFormReturn } from "react-hook-form";
 
+import { itemAt } from "@test/array";
 import { applyServerFieldError } from "../form-server-errors";
 
 interface FormValues {
@@ -47,7 +48,7 @@ describe("applyServerFieldError", () => {
     ]);
 
     expect(setError).toHaveBeenCalledTimes(1);
-    expect(setError.mock.calls[0][0]).toBe("deptId");
+    expect(itemAt(setError.mock.calls, 0)[0]).toBe("deptId");
   });
 
   it("规则可覆盖展示文案", () => {

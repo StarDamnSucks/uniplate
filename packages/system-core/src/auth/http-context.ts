@@ -14,13 +14,13 @@ export interface HttpRequestLike {
   /** 请求头 */
   headers: HttpHeaders;
   /** cookie-parser 解析后的 Cookie */
-  cookies?: Record<string, string | undefined>;
+  cookies?: Record<string, string | undefined> | undefined;
   /** 是否 HTTPS（Express 依据 trust proxy 计算） */
-  secure?: boolean;
+  secure?: boolean | undefined;
   /** 客户端 IP（Express 依据 trust proxy 计算） */
-  ip?: string;
+  ip?: string | undefined;
   /** 底层连接，无 ip 时回退 remoteAddress */
-  socket?: { remoteAddress?: string };
+  socket?: { remoteAddress?: string | undefined } | undefined;
 }
 
 /** 只关心协议是否安全的最小请求 */

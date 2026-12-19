@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 
+import { itemAt } from "@test/array";
 import { usePaginatedList } from "../use-paginated-list";
 
 vi.mock("sonner", () => ({
@@ -275,7 +276,7 @@ describe("usePaginatedList", () => {
     });
 
     await waitFor(() => expect(mockFetcher).toHaveBeenCalledTimes(2));
-    expect(mockFetcher.mock.calls[1][0].pageNum).toBe(2);
+    expect(itemAt(mockFetcher.mock.calls, 1)[0].pageNum).toBe(2);
   });
 
   it("total 应跨刷新正确追踪", async () => {

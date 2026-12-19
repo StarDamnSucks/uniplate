@@ -83,7 +83,9 @@ export async function clickAndWaitForApi(
     (resp) => resp.url().includes(urlPattern) && resp.status() >= 200 && resp.status() < 300,
     { timeout: 20_000 },
   );
-  await trigger.click({ timeout: clickTimeout });
+  await trigger.click({
+    ...(clickTimeout !== undefined ? { timeout: clickTimeout } : {}),
+  });
   await responsePromise;
 }
 

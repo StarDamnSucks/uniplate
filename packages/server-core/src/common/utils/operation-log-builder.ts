@@ -19,11 +19,13 @@ export interface SaveLogParams {
   method: string;
   url: string;
   body: Record<string, unknown>;
-  user?: {
-    id: string;
-    username: string;
-    deptId?: string;
-  };
+  user?:
+    | {
+        id: string;
+        username: string;
+        deptId?: string;
+      }
+    | undefined;
   ip?: string;
   startTime: number;
   data?: unknown;
@@ -155,7 +157,7 @@ export function buildOperationLogData(
 
   // 登录等 @Public 接口没有 request.user，回退到请求体中的用户名
   const bodyUsername =
-    typeof body?.username === "string" ? body.username.trim() : "";
+    typeof body?.["username"] === "string" ? body["username"].trim() : "";
   const operatorName = user?.username || bodyUsername;
 
   return {

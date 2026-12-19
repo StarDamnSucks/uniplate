@@ -114,7 +114,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private logException(prefix: string, exception: unknown): void {
     if (exception instanceof Error) {
       const summary = `${prefix} ${exception.name}: ${sanitizeErrorText(exception.message)}`;
-      if (process.env.NODE_ENV === "development") {
+      if (process.env["NODE_ENV"] === "development") {
         this.logger.error(summary, exception.stack);
       } else {
         this.logger.error(summary);
@@ -158,25 +158,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = exceptionResponse;
       } else {
         const resp = exceptionResponse as Record<string, unknown>;
-        if (typeof resp.code === "number" && isErrorCode(resp.code)) {
-          bizCode = resp.code;
+        if (typeof resp["code"] === "number" && isErrorCode(resp["code"])) {
+          bizCode = resp["code"];
         }
-        if (Array.isArray(resp.message)) {
+        if (Array.isArray(resp["message"])) {
           // class-validator 返回的多字段验证错误为数组格式，统一拼接为字符串
-          message = (resp.message as string[]).join("; ");
+          message = (resp["message"] as string[]).join("; ");
         } else {
-          message = (resp.message as string) || exception.message;
+          message = (resp["message"] as string) || exception.message;
         }
       }
 
       // HttpException 的消息通常是主动抛出的安全文案（如 503 健康检查）。
       // 5xx 无论环境都写日志（非生产同样需要堆栈定位），仅生产环境隐藏消息。
       if (status >= 500) {
-        if (process.env.NODE_ENV === "production") {
+        if (process.env["NODE_ENV"] === "production") {
           message = "服务器内部错误";
         }
         this.logException("Server error:", exception);
-      } else if (process.env.NODE_ENV === "production" && status >= 400) {
+      } else if (process.env["NODE_ENV"] === "production" && status >= 400) {
         // 精确匹配 Prisma 错误码（如 P2002 表示唯一约束冲突）并替换为通用提示
         // 避免误伤正常错误消息中的关键词（如 "constraint" 出现在业务校验消息中）
         if (exception instanceof Error && "code" in exception) {
@@ -207,7 +207,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         if (prismaMapping) {
           status = prismaMapping.status;
           message = prismaMapping.message;
-          if (process.env.NODE_ENV !== "production") {
+          if (process.env["NODE_ENV"] !== "production") {
             this.logger.debug(
               `${status} ${sanitizeErrorText(exception.message)}`,
             );
@@ -216,7 +216,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
           // 非开发环境隐藏详细错误信息，防止泄露表名、字段名、SQL 片段等敏感信息；
           // 日志始终记录，堆栈只在开发环境输出（见 logException）。
           message =
-            process.env.NODE_ENV === "development"
+            process.env["NODE_ENV"] === "development"
               ? exception.message
               : "服务器内部错误";
           this.logException("Unhandled exception:", exception);
@@ -226,14 +226,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // 非 Error 类型的异常（如 string、number）
       this.logException("Unknown exception:", exception);
       message =
-        process.env.NODE_ENV === "development"
+        process.env["NODE_ENV"] === "development"
           ? `未知异常: ${String(exception)}`
           : "服务器内部错误";
     }
 
     // 非生产环境记录 4xx 业务错误，便于排查认证/权限问题（生产环境避免日志噪音）
     if (
-      process.env.NODE_ENV !== "production" &&
+      process.env["NODE_ENV"] !== "production" &&
       status >= 400 &&
       status < 500
     ) {

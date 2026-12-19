@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { itemAt } from "@test/array";
 import {
   collectSubtreeIds,
   filterTree,
@@ -53,7 +54,7 @@ describe("tree 工具", () => {
   });
 
   it("collectSubtreeIds 应包含自身及所有后代", () => {
-    expect(new Set(collectSubtreeIds(tree[0], accessors))).toEqual(
+    expect(new Set(collectSubtreeIds(itemAt(tree, 0), accessors))).toEqual(
       new Set(["1", "2", "3", "4"]),
     );
   });
@@ -65,7 +66,7 @@ describe("tree 工具", () => {
 
   it("pruneTree 应删除命中节点及其整棵子树", () => {
     const result = pruneTree(tree, (node) => node.id === "2", accessors);
-    expect(result[0].children?.map((child) => child.id)).toEqual(["4"]);
+    expect(itemAt(result, 0).children?.map((child) => child.id)).toEqual(["4"]);
   });
 
   it("filterTree 应保留命中节点及其祖先", () => {
@@ -75,9 +76,11 @@ describe("tree 工具", () => {
       accessors,
     );
     expect(result).toHaveLength(1);
-    expect(result[0].name).toBe("总公司");
-    expect(result[0].children?.[0].name).toBe("技术部");
-    expect(result[0].children?.[0].children?.[0].name).toBe("前端组");
-    expect(result[0].children?.[1]).toBeUndefined();
+    const root = itemAt(result, 0);
+    expect(root.name).toBe("总公司");
+    const tech = itemAt(root.children ?? [], 0);
+    expect(tech.name).toBe("技术部");
+    expect(itemAt(tech.children ?? [], 0).name).toBe("前端组");
+    expect((root.children ?? [])[1]).toBeUndefined();
   });
 });

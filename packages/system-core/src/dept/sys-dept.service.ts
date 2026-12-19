@@ -267,9 +267,9 @@ export class SysDeptService {
             parentId: BigInt(data.parentId || 0), // 父部门ID（0=顶级）
             ancestors, // 祖级列表（用于快速查询上级部门）
             orderNum: data.orderNum ?? 0, // 显示排序
-            leaderName: data.leader, // 负责人
-            phone: data.phone, // 联系电话
-            email: data.email, // 邮箱
+            ...(data.leader !== undefined ? { leaderName: data.leader } : {}), // 负责人
+            ...(data.phone !== undefined ? { phone: data.phone } : {}), // 联系电话
+            ...(data.email !== undefined ? { email: data.email } : {}), // 邮箱
             status: data.status ?? 1, // 状态（1=正常）
           },
         });
@@ -298,7 +298,8 @@ export class SysDeptService {
    */
   async update(id: bigint, data: UpdateDeptDto, currentUser: CurrentUser) {
     const existingDept = await findOrThrow(
-      (args) => this.prisma.sysDept.findUnique(args),
+      (args: Prisma.SysDeptFindUniqueArgs) =>
+        this.prisma.sysDept.findUnique(args),
       { deptId: id },
       "部门",
     );
@@ -424,7 +425,8 @@ export class SysDeptService {
   /** 删除部门（逻辑删除） */
   async remove(id: bigint, currentUser: CurrentUser) {
     await findOrThrow(
-      (args) => this.prisma.sysDept.findUnique(args),
+      (args: Prisma.SysDeptFindUniqueArgs) =>
+        this.prisma.sysDept.findUnique(args),
       { deptId: id },
       "部门",
     );
@@ -471,7 +473,7 @@ export class SysDeptService {
         const names = await this.roleService.removeDeptGrants(tx, id);
 
         const removed = await softRemove(
-          (args) => tx.sysDept.update(args),
+          (args: Prisma.SysDeptUpdateArgs) => tx.sysDept.update(args),
           { deptId: id },
           "部门",
         );
@@ -547,12 +549,7 @@ export class SysDeptService {
       currentUser,
       requestInfo,
     );
-    return {
-      fields: pickSensitiveFields(
-        dept as unknown as Record<string, unknown>,
-        fields,
-      ),
-    };
+    return { fields: pickSensitiveFields(dept, fields) };
   }
 }
 

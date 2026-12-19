@@ -40,7 +40,7 @@ export function IsZonedIsoDateTime(options?: ValidationOptions) {
     registerDecorator({
       target: object.constructor,
       propertyName,
-      options,
+      ...(options !== undefined ? { options } : {}),
       validator: IsZonedIsoDateTimeConstraint,
     });
   };

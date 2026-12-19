@@ -27,7 +27,7 @@ export default defineConfig({
   },
   // 截图基线不带平台后缀，便于本地跨目录复用；CI 默认跳过截图断言
   snapshotPathTemplate: "{testDir}/{testFilePath}-snapshots/{arg}{ext}",
-  ignoreSnapshots: !!process.env.CI,
+  ignoreSnapshots: !!process.env["CI"],
   workers: 1,
   reporter: [["list"]],
   webServer: [

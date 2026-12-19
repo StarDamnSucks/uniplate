@@ -52,14 +52,14 @@ export function buildDatabaseUrl(
   if (!dbUrl.searchParams.has("connection_limit")) {
     dbUrl.searchParams.set(
       "connection_limit",
-      env.DB_CONNECTION_LIMIT || "20",
+      env["DB_CONNECTION_LIMIT"] || "20",
     );
   }
   if (!dbUrl.searchParams.has("pool_timeout")) {
-    dbUrl.searchParams.set("pool_timeout", env.DB_POOL_TIMEOUT || "10");
+    dbUrl.searchParams.set("pool_timeout", env["DB_POOL_TIMEOUT"] || "10");
   }
   // 默认 30s：日志归档、菜单树重建等批量语句也不应无限期占用连接
-  const statementTimeout = env.DB_STATEMENT_TIMEOUT_MS || "30000";
+  const statementTimeout = env["DB_STATEMENT_TIMEOUT_MS"] || "30000";
   const options = dbUrl.searchParams.get("options");
   if (!options) {
     dbUrl.searchParams.set(
@@ -103,7 +103,7 @@ export interface SlowQueryEvent {
 export function resolveSlowQueryThreshold(
   env: NodeJS.ProcessEnv = process.env,
 ): number {
-  const raw = env.DB_SLOW_QUERY_MS;
+  const raw = env["DB_SLOW_QUERY_MS"];
   if (raw === undefined || raw.trim() === "") return DEFAULT_SLOW_QUERY_MS;
   const value = Number(raw);
   if (!Number.isFinite(value) || value < 0) return DEFAULT_SLOW_QUERY_MS;
@@ -191,13 +191,16 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   /** 扩展后的 Prisma 客户端（软删除 + 审计字段） */
-  private readonly extendedClient: PrismaClient;
+  private readonly extendedClient: Pick<
+    PrismaClient,
+    "$connect" | "$disconnect"
+  >;
 
   private readonly logger = new Logger(PrismaService.name);
 
   constructor() {
     // 任何环境都必须显式配置 DATABASE_URL，禁止回退到硬编码连接串
-    if (!process.env.DATABASE_URL) {
+    if (!process.env["DATABASE_URL"]) {
       throw new Error("FATAL: DATABASE_URL 必须在环境中设置！");
     }
 
@@ -207,7 +210,7 @@ export class PrismaService
     // 1. 创建基类客户端（配置连接池参数提升并发能力）
     super({
       datasources: {
-        db: { url: buildDatabaseUrl(process.env.DATABASE_URL) },
+        db: { url: buildDatabaseUrl(process.env["DATABASE_URL"]) },
       },
       ...(slowQueryMs > 0
         ? { log: [{ emit: "event" as const, level: "query" as const }] }
@@ -228,13 +231,9 @@ export class PrismaService
     }
 
     // 2. 链式应用扩展：软删除 → 审计字段
-    // Prisma 6 的 $extends 类型推断有限，as any as PrismaClient 确保运行时 Proxy 代理到正确的扩展客户端
-    const withSoftDelete = this.$extends(
-      softDeleteExtension,
-    ) as any as PrismaClient;
-    const withAudit = withSoftDelete.$extends(
-      auditFieldsExtension,
-    ) as any as PrismaClient;
+    // 扩展后的客户端与 PrismaClient 结构兼容，供 Proxy 代理访问模型访问器
+    const withSoftDelete = this.$extends(softDeleteExtension);
+    const withAudit = withSoftDelete.$extends(auditFieldsExtension);
     this.extendedClient = withAudit;
 
     // 3. 通过 Proxy 代理：使 `this.prisma.sysUser` 实际访问扩展客户端
@@ -246,7 +245,7 @@ export class PrismaService
           return Reflect.get(target, prop, receiver);
         }
         if (prop in extended) {
-          return Reflect.get(extended, prop);
+          return Reflect.get(extended, prop) as unknown;
         }
         return Reflect.get(target, prop, receiver);
       },

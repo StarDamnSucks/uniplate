@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { itemAt } from "@test/array";
 import {
   applyThemeMode,
   resolveThemeMode,
@@ -115,7 +116,7 @@ describe("theme-utils", () => {
         "change",
         expect.any(Function),
       );
-      const [listener] = [...listeners];
+      const listener = itemAt([...listeners], 0);
       listener({ matches: true } as MediaQueryListEvent);
       expect(onChange).toHaveBeenCalledWith("dark");
 

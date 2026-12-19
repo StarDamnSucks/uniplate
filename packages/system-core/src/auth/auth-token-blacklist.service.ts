@@ -36,9 +36,9 @@ export class AuthTokenBlacklistService {
    */
   async blacklistAccessToken(accessToken: string): Promise<void> {
     try {
-      const decoded = this.jwtService.decode(accessToken) as {
+      const decoded = this.jwtService.decode<{
         exp?: number;
-      } | null;
+      } | null>(accessToken);
       if (!decoded) return;
 
       // 优先用 Token 自身的剩余寿命：固定上限一旦小于 Access Token 有效期，

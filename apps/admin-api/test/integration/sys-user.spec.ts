@@ -442,6 +442,9 @@ describe("用户管理集成测试", () => {
 
     it("并发删除其中一名用户时应整体回滚并返回 404", async () => {
       const [keptId, deletedId] = await createUsers(2);
+      if (keptId === undefined || deletedId === undefined) {
+        throw new Error("创建用户失败：未返回用户 ID");
+      }
       // 显式置为启用，便于断言失败回滚后状态未被修改
       await prisma.sysUser.updateMany({
         where: { userId: { in: [BigInt(keptId), BigInt(deletedId)] } },

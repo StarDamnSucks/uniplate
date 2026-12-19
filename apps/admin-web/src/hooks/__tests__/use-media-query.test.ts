@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { itemAt } from "@test/array";
 import { useMediaQuery } from "../use-media-query";
 import { useIsMobile } from "../use-mobile";
 
@@ -63,9 +64,9 @@ describe("useMediaQuery", () => {
 
     unmount();
     expect(queryListeners).toHaveLength(1);
-    expect(listeners.get("(min-width: 1024px)")?.has(queryListeners[0])).toBe(
-      false,
-    );
+    expect(
+      listeners.get("(min-width: 1024px)")?.has(itemAt(queryListeners, 0)),
+    ).toBe(false);
   });
 });
 

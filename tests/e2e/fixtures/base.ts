@@ -199,7 +199,7 @@ export const test = baseTest.extend<{
           // 注解写入失败不影响判定
         }
       }
-      const allowByEnv = process.env.E2E_ALLOW_RUNTIME_DIAGNOSTICS === "1";
+      const allowByEnv = process.env["E2E_ALLOW_RUNTIME_DIAGNOSTICS"] === "1";
       if (
         workerInfo.status === "passed" &&
         blockingErrors.length > 0 &&

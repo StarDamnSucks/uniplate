@@ -152,12 +152,7 @@ export class UserQueryService {
       currentUser,
       requestInfo,
     );
-    return {
-      fields: pickSensitiveFields(
-        row as unknown as Record<string, unknown>,
-        fields,
-      ),
-    };
+    return { fields: pickSensitiveFields(row, fields) };
   }
 
   /**

@@ -316,7 +316,8 @@ describe("认证模块集成测试", () => {
       const cookieHeader = [rf!, cs!]
         .map((cookie) => cookie.split(";")[0])
         .join("; ");
-      const csrfToken = cs!.split(";")[0].replace("csrf_token=", "");
+      const csrfToken =
+        cs!.split(";")[0]?.replace("csrf_token=", "") ?? "";
       const r = await request(app.getHttpServer())
         .post("/auth/refresh")
         .set("Cookie", cookieHeader)
@@ -357,10 +358,11 @@ describe("认证模块集成测试", () => {
       expect(typeof tk).toBe("string");
       // Set-Cookie 含 Path/HttpOnly 等属性，Cookie 请求头只能携带 name=value
       const cookieHeader = ck.map((cookie) => cookie.split(";")[0]).join("; ");
-      const csrfToken = ck
-        .find((cookie) => cookie.startsWith("csrf_token="))!
-        .split(";")[0]
-        .replace("csrf_token=", "");
+      const csrfToken =
+        ck
+          .find((cookie) => cookie.startsWith("csrf_token="))!
+          .split(";")[0]
+          ?.replace("csrf_token=", "") ?? "";
 
       const lo = await request(app.getHttpServer())
         .post("/auth/logout")

@@ -160,7 +160,7 @@ export function useCrudSearch<T extends object>({
             ...old,
             pageNum: 1 as T[keyof T] & number,
             status: (value === "All" ? undefined : Number(value)) as T[keyof T],
-          } as T;
+          };
         });
       },
     };
@@ -191,7 +191,9 @@ export function useCrudSearch<T extends object>({
 
     // 一次性重置所有字段和状态，避免共享防抖器只保留最后一次调用
     onParamsChange((old) => {
-      const next = { ...old, pageNum: 1 } as T & { status?: number };
+      const next = { ...old, pageNum: 1 } as T & {
+        status?: number | undefined;
+      };
       for (const field of fieldsRef.current) {
         (next as Record<string, unknown>)[field.key] = undefined;
       }
@@ -201,7 +203,7 @@ export function useCrudSearch<T extends object>({
       if (hasStatusFilter) {
         next.status = undefined;
       }
-      return next as T;
+      return next;
     });
   }, [cancelAllTimers, hasStatusFilter, onParamsChange]);
 

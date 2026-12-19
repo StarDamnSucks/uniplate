@@ -116,7 +116,7 @@ export function deserializeOperationLogPayload(
     return BigInt(value);
   };
 
-  const operationTimeRaw = record.operationTime;
+  const operationTimeRaw = record["operationTime"];
   if (typeof operationTimeRaw !== "string") {
     throw new Error("操作日志 spool 字段 operationTime 必须是时间字符串");
   }
@@ -270,11 +270,11 @@ function errorMessage(error: unknown): string {
 export function createOperationLogSpoolFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): OperationLogSpool | undefined {
-  const configured = env.OPERATION_LOG_SPOOL_DIR?.trim();
+  const configured = env["OPERATION_LOG_SPOOL_DIR"]?.trim();
   if (configured && DISABLED_VALUES.has(configured.toLowerCase())) {
     return undefined;
   }
-  if (!configured && env.NODE_ENV === "test") {
+  if (!configured && env["NODE_ENV"] === "test") {
     return undefined;
   }
   const dir =

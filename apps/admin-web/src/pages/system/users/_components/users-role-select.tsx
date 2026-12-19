@@ -34,7 +34,7 @@ interface UserRoleSelectProps {
   /** 角色选项加载中 */
   loading?: boolean;
   /** 服务端返回的角色相关错误 */
-  error?: string;
+  error?: string | undefined;
   onToggle: (roleId: string) => void;
 }
 

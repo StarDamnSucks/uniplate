@@ -14,8 +14,32 @@
  */
 
 import { Logger } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { requestContextStore } from "../../../common/request-context";
+
+/** Prisma 查询扩展对象类型（用于给通用 $allModels hook 提供上下文类型） */
+type PrismaQueryExtension = NonNullable<
+  Extract<
+    Parameters<PrismaClient["$extends"]>[0],
+    { query?: unknown }
+  >["query"]
+>;
+
+/** create / update / updateMany 的可变参数子集 */
+type AuditDataArgs = {
+  data?: Record<string, unknown>;
+};
+
+/** createMany 的 data 允许单对象或数组 */
+type AuditCreateManyArgs = {
+  data?: Record<string, unknown> | Record<string, unknown>[];
+};
+
+/** upsert 的 create / update 两个写入部分 */
+type AuditUpsertArgs = {
+  create?: Record<string, unknown>;
+  update?: Record<string, unknown>;
+};
 
 const logger = new Logger("AuditFieldsExtension");
 
@@ -69,119 +93,143 @@ function getModelAuditFields(modelName: string): Set<string> {
  * - upsert：创建部分填充 creatorId + createTime，更新部分填充 updaterId + updateTime
  */
 export const auditFieldsExtension = {
-  name: "audit-fields" as const,
+  name: "audit-fields",
   query: {
     $allModels: {
-      async create({ model, args, query }: any) {
+      create({ model, args, query }) {
         const fields = getModelAuditFields(model);
         if (fields.size === 0) return query(args);
         const userId = resolveAuditUserId(model);
         if (userId) {
-          const data = (args.data ?? {}) as Record<string, unknown>;
-          args.data = {
+          const mutableArgs = args as unknown as AuditDataArgs;
+          const data = mutableArgs.data ?? {};
+          mutableArgs.data = {
             ...data,
             ...(fields.has("creatorId")
-              ? { creatorId: (data.creatorId as bigint) ?? BigInt(userId) }
+              ? {
+                  creatorId:
+                    data["creatorId"] ?? BigInt(userId),
+                }
               : {}),
             ...(fields.has("createTime")
-              ? { createTime: (data.createTime as Date) ?? new Date() }
+              ? {
+                  createTime:
+                    data["createTime"] ?? new Date(),
+                }
               : {}),
           };
         }
         return query(args);
       },
 
-      async createMany({ model, args, query }: any) {
+      createMany({ model, args, query }) {
         const fields = getModelAuditFields(model);
         if (fields.size === 0) return query(args);
         const userId = resolveAuditUserId(model);
-        if (userId && args.data) {
+        const mutableArgs = args as unknown as AuditCreateManyArgs;
+        if (userId && mutableArgs.data) {
           // createMany 的 data 允许单对象或数组，统一按数组处理
-          const rows = Array.isArray(args.data) ? args.data : [args.data];
+          const rows = Array.isArray(mutableArgs.data)
+            ? mutableArgs.data
+            : [mutableArgs.data];
           const mapped = rows.map((item: Record<string, unknown>) => ({
             ...item,
             ...(fields.has("creatorId")
-              ? { creatorId: item.creatorId ?? BigInt(userId) }
+              ? { creatorId: item["creatorId"] ?? BigInt(userId) }
               : {}),
             ...(fields.has("createTime")
-              ? { createTime: item.createTime ?? new Date() }
+              ? { createTime: item["createTime"] ?? new Date() }
               : {}),
           }));
-          args.data = Array.isArray(args.data) ? mapped : mapped[0];
+          // rows 至少包含一项（单对象会被包装成单元素数组）
+          mutableArgs.data = Array.isArray(mutableArgs.data)
+            ? mapped
+            : mapped[0]!;
         }
         return query(args);
       },
 
-      async update({ model, args, query }: any) {
+      update({ model, args, query }) {
         const fields = getModelAuditFields(model);
         if (fields.size === 0) return query(args);
         const userId = resolveAuditUserId(model);
         if (userId) {
-          const data = (args.data ?? {}) as Record<string, unknown>;
-          args.data = {
+          const mutableArgs = args as unknown as AuditDataArgs;
+          const data = mutableArgs.data ?? {};
+          mutableArgs.data = {
             ...data,
             ...(fields.has("updaterId")
-              ? { updaterId: data.updaterId ?? BigInt(userId) }
+              ? { updaterId: data["updaterId"] ?? BigInt(userId) }
               : {}),
             ...(fields.has("updateTime")
-              ? { updateTime: data.updateTime ?? new Date() }
+              ? { updateTime: data["updateTime"] ?? new Date() }
               : {}),
           };
         }
         return query(args);
       },
 
-      async updateMany({ model, args, query }: any) {
+      updateMany({ model, args, query }) {
         const fields = getModelAuditFields(model);
         if (fields.size === 0) return query(args);
         const userId = resolveAuditUserId(model);
         if (userId) {
-          const data = (args.data ?? {}) as Record<string, unknown>;
-          args.data = {
+          const mutableArgs = args as unknown as AuditDataArgs;
+          const data = mutableArgs.data ?? {};
+          mutableArgs.data = {
             ...data,
             ...(fields.has("updaterId")
-              ? { updaterId: data.updaterId ?? BigInt(userId) }
+              ? { updaterId: data["updaterId"] ?? BigInt(userId) }
               : {}),
             ...(fields.has("updateTime")
-              ? { updateTime: data.updateTime ?? new Date() }
+              ? { updateTime: data["updateTime"] ?? new Date() }
               : {}),
           };
         }
         return query(args);
       },
 
-      async upsert({ model, args, query }: any) {
+      upsert({ model, args, query }) {
         const fields = getModelAuditFields(model);
         if (fields.size === 0) return query(args);
         const userId = resolveAuditUserId(model);
         if (userId) {
-          const createData = (args.create ?? {}) as Record<string, unknown>;
-          const updateData = (args.update ?? {}) as Record<string, unknown>;
-          args.create = {
+          const mutableArgs = args as unknown as AuditUpsertArgs;
+          const createData = mutableArgs.create ?? {};
+          const updateData = mutableArgs.update ?? {};
+          mutableArgs.create = {
             ...createData,
             ...(fields.has("creatorId")
               ? {
-                  creatorId: (createData.creatorId as bigint) ?? BigInt(userId),
+                  creatorId:
+                    createData["creatorId"] ?? BigInt(userId),
                 }
               : {}),
             ...(fields.has("createTime")
-              ? { createTime: (createData.createTime as Date) ?? new Date() }
+              ? {
+                  createTime:
+                    createData["createTime"] ?? new Date(),
+                }
               : {}),
-          } as typeof args.create;
-          args.update = {
+          };
+          mutableArgs.update = {
             ...updateData,
             ...(fields.has("updaterId")
               ? {
-                  updaterId: (updateData.updaterId as bigint) ?? BigInt(userId),
+                  updaterId:
+                    updateData["updaterId"] ?? BigInt(userId),
                 }
               : {}),
             ...(fields.has("updateTime")
-              ? { updateTime: (updateData.updateTime as Date) ?? new Date() }
+              ? {
+                  updateTime:
+                    updateData["updateTime"] ?? new Date(),
+                }
               : {}),
-          } as typeof args.update;
+          };
         }
         return query(args);
       },
     },
   },
-};
+} satisfies { name: string; query: PrismaQueryExtension };

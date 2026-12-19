@@ -46,14 +46,14 @@ const CSRF_TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 天
  * dotenv.config() 之前，模块初始化时缓存会导致 .env 中的 NODE_ENV 失效。
  */
 export function isSecureRequest(req?: SecureRequest): boolean {
-  const override = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  const override = process.env["COOKIE_SECURE"]?.trim().toLowerCase();
   if (override === "true") return true;
   if (override === "false") return false;
 
   // 生产环境强制 Secure：明文 HTTP 下浏览器会直接丢弃 Secure Cookie，
   // 这正是期望的失败方式（生产必须强制 HTTPS）。需要明文内部部署时必须
   // 显式 COOKIE_SECURE=false，并自行承担会话被截获的风险。
-  if (process.env.NODE_ENV === "production") return true;
+  if (process.env["NODE_ENV"] === "production") return true;
 
   if (!req) return false;
   return req.secure ?? false;

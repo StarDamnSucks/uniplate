@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
+import { itemAt } from "@test/array";
 import { usePaginationChange } from "../use-pagination-change";
 
 describe("usePaginationChange", () => {
@@ -73,7 +74,7 @@ describe("usePaginationChange", () => {
     renderHook(() => usePaginationChange(params, onParamsChange, 10));
 
     expect(onParamsChange).toHaveBeenCalledTimes(1);
-    const updater = onParamsChange.mock.calls[0][0] as (
+    const updater = itemAt(onParamsChange.mock.calls, 0)[0] as (
       old: typeof params,
     ) => typeof params;
     expect(updater(params).pageNum).toBe(1);
@@ -86,7 +87,7 @@ describe("usePaginationChange", () => {
     renderHook(() => usePaginationChange(params, onParamsChange, 0));
 
     expect(onParamsChange).toHaveBeenCalledTimes(1);
-    const updater = onParamsChange.mock.calls[0][0] as (
+    const updater = itemAt(onParamsChange.mock.calls, 0)[0] as (
       old: typeof params,
     ) => typeof params;
     expect(updater(params).pageNum).toBe(1);

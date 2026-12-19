@@ -57,9 +57,9 @@ let network: StartedNetwork;
 
 export async function setup(): Promise<() => Promise<void>> {
   // CI 使用 workflow service 容器：跳过 Testcontainers，复用 migrate:deploy 建好的库
-  if (process.env.INTEGRATION_USE_SERVICE === "1") {
-    const databaseUrl = process.env.DATABASE_URL;
-    const redisUrl = process.env.REDIS_URL;
+  if (process.env["INTEGRATION_USE_SERVICE"] === "1") {
+    const databaseUrl = process.env["DATABASE_URL"];
+    const redisUrl = process.env["REDIS_URL"];
     if (!databaseUrl || !redisUrl) {
       throw new Error(
         "INTEGRATION_USE_SERVICE=1 时必须提供 DATABASE_URL 与 REDIS_URL",
@@ -144,9 +144,9 @@ export async function setup(): Promise<() => Promise<void>> {
     );
 
     // 6. 设置环境变量（当前进程 + 子进程继承）
-    process.env.DATABASE_URL = databaseUrl;
-    process.env.REDIS_URL = redisUrl;
-    process.env.INTEGRATION_TEST = "true";
+    process.env["DATABASE_URL"] = databaseUrl;
+    process.env["REDIS_URL"] = redisUrl;
+    process.env["INTEGRATION_TEST"] = "true";
 
     // 7. 运行 Prisma 迁移
     await runMigrations(databaseUrl);
@@ -162,7 +162,7 @@ export async function setup(): Promise<() => Promise<void>> {
       JSON.stringify({ error: err.message }),
       "utf-8",
     );
-    process.env.INTEGRATION_TEST = "false";
+    process.env["INTEGRATION_TEST"] = "false";
     await pgContainer?.stop().catch(() => undefined);
     await redisContainer?.stop().catch(() => undefined);
     await network?.stop().catch(() => undefined);

@@ -35,7 +35,7 @@ describe("LoginLogWriter", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    delete process.env.IP_GEO_API_URL;
+    delete process.env["IP_GEO_API_URL"];
   });
 
   it("把事件映射为统一的登录日志字段", async () => {
@@ -82,7 +82,7 @@ describe("LoginLogWriter", () => {
     writer.record({ username });
     await writer.onApplicationShutdown();
 
-    expect(create.mock.calls[0][0].data.username).toHaveLength(64);
+    expect(create.mock.calls[0]?.[0].data.username).toHaveLength(64);
   });
 
   it("record 同步返回，不等待数据库写入完成", async () => {
@@ -191,7 +191,7 @@ describe("LoginLogWriter", () => {
   });
 
   it("公网 IP 且配置 Geo API 时异步补全归属地", async () => {
-    process.env.IP_GEO_API_URL = "https://geo.example/{ip}";
+    process.env["IP_GEO_API_URL"] = "https://geo.example/{ip}";
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -223,7 +223,7 @@ describe("LoginLogWriter", () => {
   });
 
   it("内网 IP 不外发查询也不回写", async () => {
-    process.env.IP_GEO_API_URL = "https://geo.example/{ip}";
+    process.env["IP_GEO_API_URL"] = "https://geo.example/{ip}";
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
 

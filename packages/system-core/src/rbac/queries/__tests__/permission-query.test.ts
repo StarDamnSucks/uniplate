@@ -58,7 +58,7 @@ describe("permission-query", () => {
     await findUserPermissions(client, userId);
 
     expect(lastSql()).not.toContain("9007199254740993");
-    expect(mockQueryRaw.mock.calls[0][1]).toBe(userId);
+    expect(mockQueryRaw.mock.calls[0]?.[1]).toBe(userId);
   });
 
   it("userHasPermission 与权限集合共用同一实现", async () => {
@@ -75,8 +75,8 @@ describe("permission-query", () => {
 
     // 两次判断都走 findUserPermissions，不允许另写一份 SQL
     expect(mockQueryRaw).toHaveBeenCalledTimes(2);
-    expect(mockQueryRaw.mock.calls[0][0]).toEqual(
-      mockQueryRaw.mock.calls[1][0],
+    expect(mockQueryRaw.mock.calls[0]?.[0]).toEqual(
+      mockQueryRaw.mock.calls[1]?.[0],
     );
   });
 });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
+import { itemAt } from "@test/array";
 import { server } from "@test/mocks/server";
 import {
   getAllMenus,
@@ -52,7 +53,7 @@ describe("menu service", () => {
     );
     const result = await getMenuTree();
     expect(result).toHaveLength(1);
-    expect(result[0].menuName).toBe("系统管理");
+    expect(itemAt(result, 0).menuName).toBe("系统管理");
   });
 
   it("getAllMenus 应查询管理用全量菜单树", async () => {
@@ -75,8 +76,8 @@ describe("menu service", () => {
     );
     const result = await getAllMenus();
     expect(result).toHaveLength(1);
-    expect(result[0].menuType).toBe(2);
-    expect(result[0].status).toBe(0);
+    expect(itemAt(result, 0).menuType).toBe(2);
+    expect(itemAt(result, 0).status).toBe(0);
   });
 
   it("createMenu 应发送 POST 请求", async () => {
@@ -342,7 +343,7 @@ describe("role service", () => {
       }),
     );
     const result = await getRoleOptions();
-    expect(result[0].roleName).toBe("超级管理员");
+    expect(itemAt(result, 0).roleName).toBe("超级管理员");
   });
 
   beforeEach(() => vi.clearAllMocks());
@@ -364,7 +365,7 @@ describe("role service", () => {
     );
     const result = await getRoles({ pageNum: 1, pageSize: 10 });
     expect(result.rows).toHaveLength(1);
-    expect(result.rows[0].roleName).toBe("管理员");
+    expect(itemAt(result.rows, 0).roleName).toBe("管理员");
   });
 
   it("createRole 应发送 POST 请求并返回创建的角色", async () => {

@@ -165,7 +165,7 @@ describe("buildOperationLogData", () => {
   it("用户名应保留完整的 64 字符，不再截断到 32", () => {
     const log = buildOperationLogData({
       ...base,
-      user: { id: "1", username: "u".repeat(64), deptId: undefined },
+      user: { id: "1", username: "u".repeat(64) },
     });
 
     expect(log.username).toHaveLength(64);

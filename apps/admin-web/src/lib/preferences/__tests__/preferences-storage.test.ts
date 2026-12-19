@@ -21,7 +21,7 @@ import { persistPreference } from "../preferences-storage";
 describe("persistPreference", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.persistence.theme_mode = "client-cookie";
+    mocks.persistence["theme_mode"] = "client-cookie";
   });
 
   it("client-cookie 模式写入 cookie", () => {
@@ -31,14 +31,14 @@ describe("persistPreference", () => {
   });
 
   it("none 模式不持久化", () => {
-    mocks.persistence.theme_mode = "none";
+    mocks.persistence["theme_mode"] = "none";
     persistPreference("theme_mode", "dark");
 
     expect(setClientCookie).not.toHaveBeenCalled();
   });
 
   it("未知模式不执行任何持久化", () => {
-    mocks.persistence.theme_mode = "unknown";
+    mocks.persistence["theme_mode"] = "unknown";
     persistPreference("theme_mode", "dark");
 
     expect(setClientCookie).not.toHaveBeenCalled();

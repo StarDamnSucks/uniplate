@@ -42,7 +42,10 @@ export function hasAnyPermission(
  */
 export function isAllowed(
   permissions: readonly string[],
-  requirement: { permission?: string; anyOf?: readonly string[] },
+  requirement: {
+    permission?: string | undefined;
+    anyOf?: readonly string[] | undefined;
+  },
 ): boolean {
   const { permission, anyOf } = requirement;
   if (!permission && !anyOf?.length) return true;

@@ -11,8 +11,8 @@
 
 /** 获取客户端 IP 所需的最小请求结构 */
 export interface ClientIpRequest {
-  ip?: string;
-  socket?: { remoteAddress?: string | null };
+  ip?: string | undefined;
+  socket?: { remoteAddress?: string | null | undefined } | undefined;
 }
 
 /**

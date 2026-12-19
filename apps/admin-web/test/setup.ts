@@ -4,9 +4,25 @@ import { beforeAll, afterAll, afterEach } from "vitest";
 
 // 抑制测试中已知的控制台噪音（错误路径测试、React act 警告等）
 const originalConsoleError = console.error;
+
+/** 将 console.error 的首个参数安全转为字符串，保留原始错误信息 */
+function formatConsoleArg(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint" ||
+    typeof value === "symbol"
+  ) {
+    return String(value);
+  }
+  return "";
+}
+
 beforeAll(() => {
   console.error = (...args: unknown[]) => {
-    const msg = String(args[0] ?? "");
+    const msg = formatConsoleArg(args[0]);
     // 保留真正的意外错误，抑制已知噪音
     // 注意：抑制的噪音均来自已知的测试场景（如错误路径测试、jsdom 未实现 API），
     // 如果新增测试发现真实验证失败被抑制，请调整匹配范围。

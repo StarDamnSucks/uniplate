@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
+import { itemAt } from "@test/array";
 import { server } from "@test/mocks/server";
 import { http, HttpResponse } from "msw";
 import { mockCurrentUser, renderWithProviders } from "@test/utils";
@@ -158,7 +159,7 @@ describe("Users Page Component", () => {
     );
 
     renderWithProviders(<UsersTable {...defaultProps} />);
-    const createBtn = screen.getAllByText("新建用户")[0];
+    const createBtn = itemAt(screen.getAllByText("新建用户"), 0);
     await userEvent.click(createBtn);
 
     await waitFor(() => {
@@ -177,7 +178,7 @@ describe("Users Page Component", () => {
           code: 0,
           message: "ok",
           data: {
-            userId: Number(params.id),
+            userId: Number(params["id"]),
             username: "user1",
             nickname: "用户1",
             status: 1,
@@ -361,7 +362,7 @@ describe("用户表单易用性", () => {
 
   it("创建表单应标记必填项、关联错误描述并设置密码自动填充策略", async () => {
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     const dialog = await screen.findByRole("dialog", { name: "新建用户" });
 
     const username = screen.getByRole("textbox", { name: /^用户名/ });
@@ -392,7 +393,7 @@ describe("用户表单易用性", () => {
       ),
     );
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     await screen.findByRole("dialog", { name: "新建用户" });
     await userEvent.type(
       screen.getByRole("textbox", { name: /^用户名/ }),
@@ -414,7 +415,7 @@ describe("用户表单易用性", () => {
 
   it("有未保存修改时取消应二次确认", async () => {
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     await screen.findByRole("dialog", { name: "新建用户" });
     await userEvent.type(
       screen.getByRole("textbox", { name: /^用户名/ }),

@@ -25,7 +25,7 @@ let cachedRaw: string | undefined;
 let cachedEntries: string[] = [];
 
 function getAllowlist(): string[] {
-  const raw = process.env.ADMIN_IP_ALLOWLIST?.trim() ?? "";
+  const raw = process.env["ADMIN_IP_ALLOWLIST"]?.trim() ?? "";
   if (raw === cachedRaw) return cachedEntries;
   cachedRaw = raw;
   cachedEntries = raw

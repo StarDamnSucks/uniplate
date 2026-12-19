@@ -18,11 +18,12 @@ import {
 } from "@nestjs/common";
 import { Observable } from "rxjs";
 import { requestContextStore } from "../request-context";
+import type { AuthenticatedRequest } from "../types/authenticated-request";
 
 @Injectable()
 export class RequestContextInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
 
     if (user?.id) {

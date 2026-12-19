@@ -30,7 +30,7 @@ function serializeOperationLogPayload(
   data: OperationLogPayload,
 ): Prisma.InputJsonObject {
   return JSON.parse(
-    JSON.stringify(data, (_key, value) =>
+    JSON.stringify(data, (_key: string, value: unknown) =>
       typeof value === "bigint" ? value.toString() : value,
     ),
   ) as Prisma.InputJsonObject;

@@ -48,7 +48,7 @@ export const roleHandlers = [
     return HttpResponse.json({
       code: 0,
       message: "ok",
-      data: { id: String(params.id), ...body },
+      data: { id: String(params["id"]), ...body },
     });
   }),
 
@@ -73,7 +73,7 @@ export const roleHandlers = [
     return HttpResponse.json({
       code: 0,
       message: "ok",
-      data: { roleId: String(params.id), menuIds: body.menuIds },
+      data: { roleId: String(params["id"]), menuIds: body.menuIds },
     });
   }),
 ];

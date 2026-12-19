@@ -8,13 +8,13 @@ interface FixtureDept {
   deptName: string;
   parentId: string;
   orderNum: number;
-  leader?: string;
-  phone?: string;
-  email?: string;
+  leader?: string | undefined;
+  phone?: string | undefined;
+  email?: string | undefined;
   status: number;
   createTime: string;
   updateTime: string;
-  children?: FixtureDept[];
+  children?: FixtureDept[] | undefined;
 }
 
 /** 将前端 fixture 映射为后端 DeptResponse 字段名 */
@@ -71,7 +71,7 @@ export const deptHandlers = [
     return HttpResponse.json({
       code: 0,
       message: "ok",
-      data: { deptId: String(params.id), ...body },
+      data: { deptId: String(params["id"]), ...body },
     });
   }),
 

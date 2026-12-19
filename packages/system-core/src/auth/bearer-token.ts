@@ -20,11 +20,15 @@ const AUTH_HEADER_PATTERN = /(\S+)\s+(\S+)/;
 export function extractBearerToken(
   req: { headers: HttpHeaders },
 ): string | null {
-  const raw = req.headers.authorization;
+  const raw = req.headers["authorization"];
   // passport-jwt 对非字符串头直接返回 null
   if (typeof raw !== "string") return null;
 
   const matches = raw.match(AUTH_HEADER_PATTERN);
-  if (!matches || matches[1].toLowerCase() !== "bearer") return null;
-  return matches[2];
+  if (!matches || !matches[1] || matches[1].toLowerCase() !== "bearer") {
+    return null;
+  }
+  const token = matches[2];
+  if (!token) return null;
+  return token;
 }

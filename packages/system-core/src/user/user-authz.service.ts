@@ -107,7 +107,8 @@ export class UserAuthzService {
    */
   async findUserOrThrow(id: bigint) {
     return findOrThrow(
-      (args) => this.prisma.sysUser.findUnique(args),
+      (args: Prisma.SysUserFindUniqueArgs) =>
+        this.prisma.sysUser.findUnique(args),
       { userId: id },
       "用户",
       USER_ACCESS_SELECT,

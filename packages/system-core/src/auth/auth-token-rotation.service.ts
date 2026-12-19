@@ -139,10 +139,10 @@ export class AuthTokenRotationService {
    * @param refreshToken - 原始 Refresh Token（从中解码 jti）
    */
   async storeRotationJti(userId: bigint, refreshToken: string): Promise<void> {
-    const rtPayload = this.jwtService.decode(refreshToken) as {
+    const rtPayload = this.jwtService.decode<{
       jti?: string;
       fam?: string;
-    } | null;
+    } | null>(refreshToken);
     if (rtPayload?.jti) {
       try {
         await this.redis.set(

@@ -48,11 +48,13 @@ export interface CrudFiltersProps {
   /** 搜索字段配置 */
   searchFields?: SearchFieldConfig[];
   /** 状态筛选配置 */
-  statusFilter?: {
-    value: string;
-    onValueChange: (value: string) => void;
-    options?: StatusFilterOption[];
-  };
+  statusFilter?:
+    | {
+        value: string;
+        onValueChange: (value: string) => void;
+        options?: StatusFilterOption[] | undefined;
+      }
+    | undefined;
   /** 额外筛选控件（业务类型/公告类型等） */
   extraFilters?: ReactNode;
   /** 清空筛选回调 */
@@ -152,7 +154,7 @@ const CrudSearchInput = memo(function CrudSearchInput({
   fieldKey: string;
   placeholder: string;
   value: string;
-  resetToken?: number;
+  resetToken?: number | undefined;
   onChange: (value: string) => void;
 }) {
   const [localValue, setLocalValue] = useState(value);

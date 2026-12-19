@@ -238,15 +238,23 @@ function parseTimeBound(value: string, fieldName: string): Date {
  * );
  * ```
  */
-export async function paginatedTimeQuery<T>(
-  findManyFn: (args: any) => Promise<T[]>,
-  countFn: (args: any) => Promise<number>,
-  baseWhere: Record<string, unknown>,
+export async function paginatedTimeQuery<
+  T,
+  W extends Record<string, unknown>,
+>(
+  findManyFn: (args: {
+    where: W;
+    skip: number;
+    take: number;
+  }) => Promise<T[]>,
+  countFn: (args: { where: W }) => Promise<number>,
+  baseWhere: W,
   query: TimeRangeQuery,
   timeField: string,
   orderBy: unknown,
 ): Promise<PaginatedResult<T>> {
   const where = { ...baseWhere };
+  const whereRecord = where as unknown as Record<string, unknown>;
   const start = query.startTime
     ? parseTimeBound(query.startTime, "开始时间")
     : undefined;
@@ -258,8 +266,8 @@ export async function paginatedTimeQuery<T>(
   }
   if (start || end) {
     // 与调用方已有条件合并而不是覆盖：旧实现直接赋值 {} 会丢掉 equals/not 等条件
-    const existing = where[timeField];
-    where[timeField] = {
+    const existing = whereRecord[timeField];
+    whereRecord[timeField] = {
       ...(existing && typeof existing === "object" ? existing : {}),
       ...(start ? { gte: start } : {}),
       ...(end ? { lte: end } : {}),
@@ -268,8 +276,10 @@ export async function paginatedTimeQuery<T>(
 
   const { skip, take, pageNum, pageSize } = getPaginationArgs(query);
 
+  // orderBy 在运行时透传给回调，类型上不约束以避免 Prisma 动态排序类型失配
+  const findManyArgs = { where, orderBy, skip, take };
   const [rows, total] = await Promise.all([
-    findManyFn({ where, orderBy, skip, take }),
+    findManyFn(findManyArgs),
     countFn({ where }),
   ]);
 
