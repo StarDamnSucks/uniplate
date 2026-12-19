@@ -103,7 +103,7 @@
 - **连接上限**：PgBouncer 的 `default_pool_size` / `max_db_connections` 才是到 PostgreSQL 的真正上限，应用侧 `DB_CONNECTION_LIMIT` 只是到 PgBouncer 的连接数，两边要一起算。
 - **Prisma**：连接串需加 `?pgbouncer=true` 关闭 prepared statements（PgBouncer 1.21+ 可用 `max_prepared_statements` 支持）；否则复用连接上的同名 prepared statement 会报错。
 - **会话状态**：事务之间不保证保留 `SET`、临时表、`WITH HOLD` 游标等。连接串里的 `options=-c statement_timeout=...` 会落在被复用的 server connection 上，可能影响其他客户端；应改用角色级默认值（`ALTER ROLE ... SET statement_timeout`）或在 PgBouncer 侧统一跟踪。
-- **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。
+- **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。日志归档不使用 advisory lock（见 [日志归档并发控制决策](./log-archive-lock-decision.md)）。
 - **迁移与备份**：`MIGRATOR_DATABASE_URL` 以及备份/恢复工具应直连 PostgreSQL，不要经过 PgBouncer。
 - **监控**：`SHOW POOLS`（`cl_waiting`、`sv_active`、`sv_idle`）与 `SHOW STATS`，配合 API 的 `/metrics` 一起看。
 
@@ -155,7 +155,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行；jti 比较不承担防重放 / 防并发，不可用时跳过。旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证至多一个成功 | PostgreSQL `refresh_token_hash` |
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
 | CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，评估结论为删除，残留 key 自然过期 | Cookie / Header double-submit + Origin + SameSite + `__Host-` |
-| 分布式锁 | `*:lock`、`lock:*` | 短暂失去互斥：缓存击穿回源，日志归档靠数据库事务与冲突指标兜底 | 无 |
+| 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
 | 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
 
 **不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
@@ -181,8 +181,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 
 - `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
 - `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
-  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`lock:*`、`log:*`、`metrics:*`、`throttle:*`
-  八个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
+  七个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
   `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
 - **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
   前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
@@ -223,7 +223,7 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | Token 黑名单（登出） | 写入 / 读取失败只记 error 日志 | 标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT，不依赖黑名单；仅写黑名单、未递增 `auth_version` 的窄路径最长在 Access Token 剩余寿命（≤15 分钟）内可用；Refresh Token 仍受数据库单会话校验拦截 |
 | Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
 | CSRF 增强校验 | 写入失败或读不到存储值时降级为基础 double-submit | 实际防线（double-submit + Origin + SameSite + `__Host-`）不受影响；服务端副本不构成独立防线，评估结论为删除（见 [SECURITY.md](../../SECURITY.md)） |
-| 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
+| 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
 
 #### 排查命令
@@ -370,8 +370,8 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 0.6 是「开始排期」线，不是立即拆分线；0.8 或任意一次 OOM 是「必须在下次增长前
 完成」线。拆分目标：
 
-- **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`lock:*`、
-  `auth:blacklist:*`、`auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
+- **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`auth:blacklist:*`、
+  `auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
   `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
   「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的
@@ -433,7 +433,7 @@ docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
 
 ## 4. 日志保留策略
 
-- 每天 03:00 由 `LogRetentionService` 执行（Redis 锁，多副本只跑一个）。
+- 每天 03:00 由 `LogRetentionService` 执行；多副本并发由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）。
 - 在线日志超过 `LOG_RETENTION_DAYS` → 搬入归档表 → 归档超过 `LOG_ARCHIVE_RETENTION_DAYS` 后清理。
 - 管理端「批量清理」接口复用同一路径；注意它目前同步执行（issue #146）。
 - 保留期最小值 7 天（接口参数校验）。

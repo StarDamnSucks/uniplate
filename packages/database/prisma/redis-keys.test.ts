@@ -14,7 +14,6 @@ const NAMESPACES = new Set([
   "csrf",
   "perm",
   "cache",
-  "lock",
   "log",
   "metrics",
   "throttle",

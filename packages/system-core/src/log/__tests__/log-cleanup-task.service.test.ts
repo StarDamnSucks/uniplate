@@ -138,11 +138,11 @@ describe("LogCleanupTaskService", () => {
     );
   });
 
-  it("归档锁冲突应记录为 failed 并保留可读的失败原因", async () => {
+  it("执行器抛出冲突异常时应记录为 failed 并保留可读的失败原因", async () => {
     const execute = vi.fn(async () => {
       throw new ConflictException({
         code: 16002,
-        message: "日志归档任务正在运行，请稍后重试",
+        message: "日志归档存在冲突，请稍后重试",
       });
     });
 
@@ -154,7 +154,7 @@ describe("LogCleanupTaskService", () => {
     });
     expect(await service.getTask(taskId, owner)).toMatchObject({
       status: "failed",
-      error: "日志归档任务正在运行，请稍后重试",
+      error: "日志归档存在冲突，请稍后重试",
       deleted: 0,
       finishedAt: expect.any(String),
     });

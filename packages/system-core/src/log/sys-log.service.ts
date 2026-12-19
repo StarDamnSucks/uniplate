@@ -430,7 +430,6 @@ export class SysLogService {
         // 直接 deleteMany 会绕过 LOG_RETENTION_DAYS，使 7~180 天的审计日志
         // 既不入归档也不进备份，永久不可恢复。
         const result = await this.retention.archiveBefore(date, {
-          throwOnBusy: true,
           domains: ["operation"],
           scope: scope ? { operation: scope } : undefined,
           onProgress,
@@ -510,7 +509,6 @@ export class SysLogService {
         }
         // 同操作日志：先归档再删除，避免绕过保留策略
         const result = await this.retention.archiveBefore(date, {
-          throwOnBusy: true,
           domains: ["login"],
           scope:
             usernames !== undefined ? { loginUsernames: usernames } : undefined,

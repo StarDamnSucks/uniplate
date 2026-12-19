@@ -165,16 +165,6 @@ describe("validateEnv", () => {
     ).toThrow(/LOG_RETENTION_TIMEZONE/);
   });
 
-  it("解析归档锁严格模式开关", () => {
-    expect(
-      validateEnv({ ...base, LOG_ARCHIVE_REQUIRE_LOCK: "true" })
-        .LOG_ARCHIVE_REQUIRE_LOCK,
-    ).toBe("true");
-    expect(() =>
-      validateEnv({ ...base, LOG_ARCHIVE_REQUIRE_LOCK: "yes" }),
-    ).toThrow(/LOG_ARCHIVE_REQUIRE_LOCK/);
-  });
-
   it("生产环境启用指标但缺少 Token 应拒绝", () => {
     expect(() =>
       validateEnv({
