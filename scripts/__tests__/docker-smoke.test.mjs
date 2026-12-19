@@ -20,6 +20,47 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../docker-smoke.sh", import.meta.url));
 const source = fs.readFileSync(SCRIPT, "utf8");
+const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+/**
+ * 列出 pnpm-workspace.yaml 声明的 workspace 包目录
+ *
+ * 当前仓库只使用 `apps/*` / `packages/*` 形式；出现新形式时直接断言失败，
+ * 避免测试静默漏检。
+ *
+ * @returns {string[]} 相对仓库根的包目录，例如 `packages/contracts`
+ */
+function listWorkspacePackageDirs() {
+  const workspace = fs.readFileSync(
+    path.join(ROOT, "pnpm-workspace.yaml"),
+    "utf8",
+  );
+  const section = workspace.match(/^packages:\n((?:[ \t]+-[ \t]+.*\n)+)/m);
+  assert.ok(section, "pnpm-workspace.yaml 应声明 packages 列表");
+
+  const dirs = [];
+  for (const match of section[1].matchAll(
+    /^[ \t]+-[ \t]+["']?([^"'\s]+)["']?[ \t]*$/gm,
+  )) {
+    const pattern = match[1];
+    assert.ok(
+      pattern.endsWith("/*"),
+      `测试辅助函数仅支持 <dir>/* 形式的 workspace 模式：${pattern}`,
+    );
+    const base = pattern.slice(0, -2);
+    for (const entry of fs.readdirSync(path.join(ROOT, base), {
+      withFileTypes: true,
+    })) {
+      if (
+        entry.isDirectory() &&
+        fs.existsSync(path.join(ROOT, base, entry.name, "package.json"))
+      ) {
+        dirs.push(`${base}/${entry.name}`);
+      }
+    }
+  }
+  return dirs.sort();
+}
 
 test("默认 CORS_ORIGIN 不是回环地址", () => {
   const matched = source.match(
@@ -88,6 +129,43 @@ test("Dockerfile.api 与 Dockerfile.web 都在 install 前拷贝 Prisma schema",
       copyLine < installLine,
       `${file} 的 schema 拷贝必须早于 pnpm install`,
     );
+  }
+});
+
+test("Dockerfile.api 与 Dockerfile.web 在 install 前拷贝全部 workspace 包清单", () => {
+  const packageDirs = listWorkspacePackageDirs();
+  assert.ok(
+    packageDirs.includes("packages/contracts"),
+    "workspace 应包含 packages/contracts",
+  );
+
+  for (const file of ["Dockerfile.api", "Dockerfile.web"]) {
+    const dockerfile = fs.readFileSync(
+      new URL(`../../docker/${file}`, import.meta.url),
+      "utf8",
+    );
+    const lines = dockerfile.split("\n");
+    const installLine = lines.findIndex((line) =>
+      /^RUN\s+pnpm install --frozen-lockfile\s*$/.test(line),
+    );
+    assert.ok(
+      installLine >= 0,
+      `${file} 应执行 pnpm install --frozen-lockfile`,
+    );
+
+    const copied = new Set();
+    for (const line of lines.slice(0, installLine)) {
+      const matched = line.match(
+        /^COPY\s+(\S+)\/package\.json\s+\.\/\1\/package\.json\s*$/,
+      );
+      if (matched) copied.add(matched[1]);
+    }
+    for (const dir of packageDirs) {
+      assert.ok(
+        copied.has(dir),
+        `${file} 必须在 install 前拷贝 ${dir}/package.json`,
+      );
+    }
   }
 });
 
