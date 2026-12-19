@@ -96,6 +96,7 @@ pnpm db:backup     # docker compose exec postgres pg_dump，默认保留 30 天
 ```
 
 - 备份目录权限 700；库名做标识符白名单校验。
+- 备份脚本以 `umask 077` 运行，产物默认为 600；手工导出的 dump、压缩包同样含敏感数据，落盘后请 `chmod 600`。
 - 恢复前必须停 API，并二次确认目标库：
 
 ```bash

@@ -74,8 +74,11 @@ tests/
 pnpm install
 
 # 两个 env 文件均不入库，复制示例后按需修改
-cp apps/admin-api/.env.example apps/admin-api/.env
-cp packages/database/.env.example packages/database/.env
+# install -m 600 直接以仅属主可读写创建，避免先 cp 再 chmod 之间的可读窗口
+install -m 600 apps/admin-api/.env.example apps/admin-api/.env
+install -m 600 packages/database/.env.example packages/database/.env
+# 已存在的 .env 也请收紧权限
+chmod 600 apps/admin-api/.env packages/database/.env
 
 docker compose up -d
 pnpm -F @uniplate/database migrate
@@ -116,7 +119,7 @@ E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每�
 ## 部署
 
 ```bash
-cp .env.prod.example .env.prod   # 修改数据库密码与 JWT_SECRET
+install -m 600 .env.prod.example .env.prod   # 修改数据库密码与 JWT_SECRET
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 # 首次初始化时手动执行 seed（seed 服务属于 seed profile，不随 up 启动）
