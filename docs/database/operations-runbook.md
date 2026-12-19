@@ -117,6 +117,74 @@
 
 日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。
 
+### Redis 运行指标、告警与降级
+
+Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
+`INFO` 与 `SLOWLOG LEN`，转换成 Prometheus Gauge（`METRICS_ENABLED=true` 时）。
+告警规则、Grafana 面板与 80% 水位演练步骤见 `docker/monitoring/`。
+
+| 指标 | 含义 | 建议阈值 |
+| --- | --- | --- |
+| `redis_up` | 能否读到 INFO | `0` 持续 2 分钟 |
+| `redis_memory_used_ratio` | `used_memory / maxmemory` | `> 0.8` 预警，`> 0.95` 严重 |
+| `redis_oom_errors_total` | `errorstat_OOM` 累计数 | 5 分钟内有增量 |
+| `redis_rejected_connections_total` | 达到 maxclients 被拒的连接 | 5 分钟内有增量 |
+| `redis_evicted_keys_total` | 被淘汰的 key | 默认策略下应恒为 0 |
+| `redis_error_replies_total` | 命令错误回复（含 OOM） | 配合 OOM 一起看 |
+| `redis_slowlog_length` | 慢日志条数（上限 128） | 持续增长，详情用 `SLOWLOG GET` |
+| `redis_memory_fragmentation_ratio` | RSS / used_memory | 长期 `> 1.5` |
+| `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 单次 `> 128MB` |
+| `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持续 15 分钟 |
+| `redis_aof_last_write_status` / `redis_rdb_last_bgsave_status` | 持久化状态（1=ok） | 任一为 0 |
+
+为什么要看内存水位而不只看 `/health`：`/health` 对 Redis 只做 `PING`。`noeviction`
+下内存打满时 `PING`、`INFO`、`GET`、`DEL` 仍然成功，只有会分配内存的写命令
+（`SET`、`INCR`、脚本里的写操作等）返回 `OOM command not allowed`，所以健康检查
+不会变红，必须靠上面的指标告警。
+
+生产默认 `maxmemory 256mb` + `noeviction`（容器上限 512m）：`maxmemory` 必须低于
+cgroup 上限，给 AOF rewrite 的 fork/COW、客户端输出缓冲和分配器碎片留余量。
+因此 80% 就要处理，不能等到 100%：`used_memory_rss` 可能先撞 512m 被内核
+OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时丢失）。
+
+#### noeviction 下的降级行为
+
+`noeviction` 保证不静默丢数据，但写满/不可用时各用途的保障会不同程度下降：
+
+| 用途 | 写满或 Redis 不可用时的行为 | 业务影响 |
+| --- | --- | --- |
+| 认证/授权缓存（权限 5 分钟、菜单树/部门树 10 分钟、用户状态 30 秒、数据范围） | 读失败回源数据库；写失败跳过；版本号递增失败时旧值存活到 TTL | 正确性通常保持（回源），但失效窗口内可能短时使用旧权限/旧菜单，数据库压力上升 |
+| 限流（`ThrottlerStorageRedisService`） | `DevSkipThrottlerGuard` 降级为进程内计数（`http_throttler_fallback_active`） | 多副本各自计数，整体阈值变宽，认证接口爆破防护变弱但不会完全放开 |
+| 登录失败锁定 | 进程内计数器兜底 | 只在单实例有效；多副本或重启后计数不共享，暴力破解窗口变宽 |
+| Token 黑名单（登出） | 写入失败只记 error 日志 | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；Refresh Token 仍受数据库单会话校验拦截 |
+| Refresh Token Rotation | 降级跳过 Redis 的 jti 复用检测，只靠数据库 `refresh_token_hash` | 单会话旧 Token 仍会被拒，但重放检测精度下降 |
+| CSRF 增强校验 | 写入失败降级为基础 double-submit；读不到存储值时同样降级 | 退回 Cookie/Header 双提交，XSS 读取 Cookie 后伪造请求的额外防线消失 |
+| 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
+| 归档冲突指标（`metrics:log:archive:conflict`） | `INCR` 失败被忽略 | 只是少一个排查信号，不影响归档 |
+
+#### 排查命令
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec redis sh -c '
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO memory stats persistence errorstats
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CONFIG GET maxmemory maxmemory-policy
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SLOWLOG LEN
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SLOWLOG GET 10
+'
+```
+
+- `INFO memory` 看 `used_memory`、`used_memory_peak`、`used_memory_rss`、
+  `mem_fragmentation_ratio`、`maxmemory`；`INFO errorstats` 看 `errorstat_OOM`。
+- `SLOWLOG GET 10` 能定位具体慢命令；默认阈值是 10ms、最多保留 128 条。
+- 大 key 扫描会遍历 keyspace，只在低峰期做，且先 `MEMORY USAGE <key>` 复核可疑 key
+  （另见 issue #223）。
+- 内存打满后先删可重建的缓存和已过期数据，**不要** `FLUSHALL`：锁和 Token 黑名单
+  也在同一实例。扩容时 `maxmemory` 与容器 `mem_limit` 必须一起调整，保持
+  `maxmemory` 约为上限的一半。
+- 容器被 OOM-kill（exit 137）后先 `dmesg`/`docker inspect` 确认；AOF 是否损坏按
+  Redis 7 多部件 AOF 的流程用 `redis-check-aof` 检查（`--fix` 有数据风险，必须先
+  备份 `/data`）。
+
 ### 索引使用审计
 
 ```bash

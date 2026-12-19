@@ -18,9 +18,15 @@ import {
   OPERATION_LOG_STATS,
   PrismaService,
   type PrismaPoolMetrics,
+  RedisService,
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
 import { LOGIN_LOG_STATS } from "@uniplate/system-core";
+import {
+  buildRedisRuntimeSnapshot,
+  parseRedisInfo,
+  type RedisRuntimeSnapshot,
+} from "./redis-info";
 
 @Injectable()
 export class MetricsService {
@@ -73,6 +79,126 @@ export class MetricsService {
     "db_pool_connections_waiting",
     "等待获取连接的查询数（持续大于 0 表示连接池已打满）",
     () => this.poolMetrics?.waiting ?? 0,
+  );
+
+  /**
+   * Redis 运行指标
+   *
+   * 与连接池相同，在 /metrics 抓取时按需读取 INFO + SLOWLOG LEN；
+   * 读取失败时保留上一次快照，只把 redis_up 置 0，避免短暂的
+   * Redis 抖动让整块序列消失或误报内存归零。
+   */
+  private redisSnapshot: RedisRuntimeSnapshot | null = null;
+
+  /** 当前是否能读到 Redis（1=是）。失败不是「保留旧值」的一部分 */
+  private redisReachable = 0;
+
+  private readonly redisUp = this.createRedisGauge(
+    "redis_up",
+    "Redis 是否可读取（1=是）",
+    () => this.redisReachable,
+  );
+
+  private readonly redisMemoryUsed = this.createRedisGauge(
+    "redis_memory_used_bytes",
+    "Redis 已用内存（字节）",
+    () => this.redisSnapshot?.usedMemoryBytes ?? 0,
+  );
+
+  private readonly redisMemoryRss = this.createRedisGauge(
+    "redis_memory_rss_bytes",
+    "Redis 进程 RSS（字节）",
+    () => this.redisSnapshot?.rssMemoryBytes ?? 0,
+  );
+
+  private readonly redisMemoryPeak = this.createRedisGauge(
+    "redis_memory_peak_bytes",
+    "Redis 历史峰值内存（字节）",
+    () => this.redisSnapshot?.peakMemoryBytes ?? 0,
+  );
+
+  private readonly redisMemoryMax = this.createRedisGauge(
+    "redis_memory_max_bytes",
+    "Redis maxmemory 上限（字节，0=未设置）",
+    () => this.redisSnapshot?.maxMemoryBytes ?? 0,
+  );
+
+  private readonly redisMemoryUsedRatio = this.createRedisGauge(
+    "redis_memory_used_ratio",
+    "Redis 内存水位（used_memory / maxmemory，未设置上限时为 0）",
+    () => this.redisSnapshot?.memoryUsedRatio ?? 0,
+  );
+
+  private readonly redisFragmentationRatio = this.createRedisGauge(
+    "redis_memory_fragmentation_ratio",
+    "Redis 内存碎片率（RSS / used_memory）",
+    () => this.redisSnapshot?.fragmentationRatio ?? 0,
+  );
+
+  private readonly redisConnectedClients = this.createRedisGauge(
+    "redis_connected_clients",
+    "Redis 当前客户端连接数",
+    () => this.redisSnapshot?.connectedClients ?? 0,
+  );
+
+  private readonly redisRejectedConnections = this.createRedisGauge(
+    "redis_rejected_connections_total",
+    "Redis 因 maxclients 拒绝的连接累计数",
+    () => this.redisSnapshot?.rejectedConnections ?? 0,
+  );
+
+  private readonly redisEvictedKeys = this.createRedisGauge(
+    "redis_evicted_keys_total",
+    "Redis 淘汰的 key 累计数（noeviction 下应恒为 0）",
+    () => this.redisSnapshot?.evictedKeys ?? 0,
+  );
+
+  private readonly redisErrorReplies = this.createRedisGauge(
+    "redis_error_replies_total",
+    "Redis 命令错误回复累计数（含 OOM）",
+    () => this.redisSnapshot?.errorReplies ?? 0,
+  );
+
+  private readonly redisOomErrors = this.createRedisGauge(
+    "redis_oom_errors_total",
+    "Redis OOM 错误累计数",
+    () => this.redisSnapshot?.oomErrors ?? 0,
+  );
+
+  private readonly redisSlowlogLength = this.createRedisGauge(
+    "redis_slowlog_length",
+    "Redis 慢日志当前条数（受 slowlog-max-len 截断）",
+    () => this.redisSnapshot?.slowlogLength ?? 0,
+  );
+
+  private readonly redisAofRewriteInProgress = this.createRedisGauge(
+    "redis_aof_rewrite_in_progress",
+    "Redis AOF 重写是否进行中（1=是）",
+    () => this.redisSnapshot?.aofRewriteInProgress ?? 0,
+  );
+
+  private readonly redisAofLastWriteStatus = this.createRedisGauge(
+    "redis_aof_last_write_status",
+    "Redis AOF 最近一次写盘状态（1=ok，0=err）",
+    () => this.redisSnapshot?.aofLastWriteStatus ?? 1,
+  );
+
+  private readonly redisRdbLastBgsaveStatus = this.createRedisGauge(
+    "redis_rdb_last_bgsave_status",
+    "Redis RDB 最近一次 bgsave 状态（1=ok，0=err）",
+    () => this.redisSnapshot?.rdbLastBgsaveStatus ?? 1,
+  );
+
+  private readonly redisRdbLastCowSize = this.createRedisGauge(
+    "redis_rdb_last_cow_size_bytes",
+    "Redis 最近一次 RDB bgsave 的 fork/COW 内存（字节）",
+    () => this.redisSnapshot?.rdbLastCowSizeBytes ?? 0,
+  );
+
+  private readonly redisAofLastCowSize = this.createRedisGauge(
+    "redis_aof_last_cow_size_bytes",
+    "Redis 最近一次 AOF 重写的 fork/COW 内存（字节）",
+    () => this.redisSnapshot?.aofLastCowSizeBytes ?? 0,
   );
 
   /**
@@ -239,7 +365,10 @@ export class MetricsService {
     },
   });
 
-  constructor(@Optional() private readonly prisma?: PrismaService) {
+  constructor(
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {
     collectDefaultMetrics({ register: this.registry });
   }
 
@@ -250,6 +379,22 @@ export class MetricsService {
    * 因此采样统一放在 {@link metrics} 里做一次，三个 Gauge 只读缓存。
    */
   private createPoolGauge(
+    name: string,
+    help: string,
+    read: () => number,
+  ): Gauge {
+    return new Gauge({
+      name,
+      help,
+      registers: [this.registry],
+      collect(this: Gauge): void {
+        this.set(read());
+      },
+    });
+  }
+
+  /** 注册读取 Redis 快照的 Gauge（与连接池同一模式） */
+  private createRedisGauge(
     name: string,
     help: string,
     read: () => number,
@@ -279,6 +424,35 @@ export class MetricsService {
     }
   }
 
+  /**
+   * 刷新 Redis 运行指标。
+   *
+   * 连接未就绪时直接标记不可达，不发命令：ioredis 的离线队列会让
+   * INFO 一直挂起到重连，拖慢整个 /metrics 抓取。命令失败同样只
+   * 标记不可达并保留旧快照，指标端点不能因 Redis 故障而失败。
+   */
+  private async refreshRedisMetrics(): Promise<void> {
+    if (!this.redis) return;
+    try {
+      const client = this.redis.getClient();
+      if (client.status !== "ready") {
+        this.redisReachable = 0;
+        return;
+      }
+      const [info, slowlogLength] = await Promise.all([
+        this.redis.info(),
+        this.redis.slowlogLength(),
+      ]);
+      this.redisSnapshot = buildRedisRuntimeSnapshot(
+        parseRedisInfo(info),
+        slowlogLength,
+      );
+      this.redisReachable = 1;
+    } catch {
+      this.redisReachable = 0;
+    }
+  }
+
   /** 指标端点是否启用 */
   get enabled(): boolean {
     return this.config.METRICS_ENABLED === "true";
@@ -303,7 +477,7 @@ export class MetricsService {
 
   /** 输出 Prometheus 文本格式 */
   async metrics(): Promise<string> {
-    await this.refreshPoolMetrics();
+    await Promise.all([this.refreshPoolMetrics(), this.refreshRedisMetrics()]);
     return this.registry.metrics();
   }
 

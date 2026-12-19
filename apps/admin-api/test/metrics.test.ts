@@ -15,6 +15,45 @@ import {
   isMetricsAuthorized,
   MetricsController,
 } from "@/metrics/metrics.controller";
+import {
+  parseRedisInfo,
+  readRedisErrorCount,
+} from "@/metrics/redis-info";
+
+/** 一段包含各 INFO section 的代表性输出（CRLF，模拟真实 Redis） */
+const REDIS_INFO = [
+  "# Server",
+  "redis_version:7.4.0",
+  "executable:/data/redis-server",
+  "# Memory",
+  "used_memory:1000",
+  "used_memory_rss:1200",
+  "used_memory_peak:1500",
+  "maxmemory:2000",
+  "mem_fragmentation_ratio:1.20",
+  "# Stats",
+  "connected_clients:3",
+  "rejected_connections:4",
+  "evicted_keys:0",
+  "total_error_replies:5",
+  "# Errorstats",
+  "errorstat_OOM:count=2",
+  "# Persistence",
+  "aof_rewrite_in_progress:0",
+  "aof_last_write_status:ok",
+  "rdb_last_bgsave_status:ok",
+  "rdb_last_cow_size:2048",
+  "aof_last_cow_size:4096",
+].join("\r\n");
+
+/** 构造 RedisService 的最小替身 */
+function createRedis(info = REDIS_INFO, slowlogLength = 7) {
+  return {
+    getClient: () => ({ status: "ready" }),
+    info: vi.fn().mockResolvedValue(info),
+    slowlogLength: vi.fn().mockResolvedValue(slowlogLength),
+  };
+}
 
 describe("MetricsService", () => {
   // 启用指标时必须同时配置 Token，否则 env 校验会拒绝
@@ -130,6 +169,58 @@ describe("MetricsService", () => {
     expect(output).toContain("http_requests_total");
   });
 
+  it("抓取时应刷新 Redis 运行指标", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const redis = createRedis();
+    const service = new MetricsService(undefined, redis as never);
+
+    const output = await service.metrics();
+
+    expect(redis.info).toHaveBeenCalledTimes(1);
+    expect(redis.slowlogLength).toHaveBeenCalledTimes(1);
+    expect(output).toContain("redis_up 1");
+    expect(output).toContain("redis_memory_used_bytes 1000");
+    expect(output).toContain("redis_memory_rss_bytes 1200");
+    expect(output).toContain("redis_memory_peak_bytes 1500");
+    expect(output).toContain("redis_memory_max_bytes 2000");
+    expect(output).toContain("redis_memory_used_ratio 0.5");
+    expect(output).toContain("redis_memory_fragmentation_ratio 1.2");
+    expect(output).toContain("redis_connected_clients 3");
+    expect(output).toContain("redis_rejected_connections_total 4");
+    expect(output).toContain("redis_error_replies_total 5");
+    expect(output).toContain("redis_oom_errors_total 2");
+    expect(output).toContain("redis_slowlog_length 7");
+    expect(output).toContain("redis_rdb_last_cow_size_bytes 2048");
+    expect(output).toContain("redis_aof_last_cow_size_bytes 4096");
+  });
+
+  it("Redis 读取失败时标记不可达并保留上次采样", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const redis = createRedis();
+    const service = new MetricsService(undefined, redis as never);
+
+    await service.metrics();
+    redis.info.mockRejectedValueOnce(new Error("redis down"));
+    const output = await service.metrics();
+
+    expect(output).toContain("redis_up 0");
+    // 第一次成功采样的值仍然保留，便于区分「不可达」与「内存归零」
+    expect(output).toContain("redis_memory_used_bytes 1000");
+  });
+
+  it("Redis 连接未就绪时不发命令，避免离线队列拖慢抓取", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const redis = createRedis();
+    redis.getClient = () => ({ status: "reconnecting" });
+    const service = new MetricsService(undefined, redis as never);
+
+    const output = await service.metrics();
+
+    expect(redis.info).not.toHaveBeenCalled();
+    expect(redis.slowlogLength).not.toHaveBeenCalled();
+    expect(output).toContain("redis_up 0");
+  });
+
   it("未启用时不累计任何请求序列", async () => {
     vi.stubEnv("METRICS_ENABLED", "");
     const service = new MetricsService();
@@ -208,6 +299,26 @@ describe("MetricsService", () => {
     expect(normalizeHttpMethod("get")).toBe("GET");
     expect(normalizeHttpMethod("PROPFIND")).toBe("OTHER");
     expect(normalizeHttpMethod(undefined)).toBe("OTHER");
+  });
+});
+
+describe("parseRedisInfo", () => {
+  it("按首个冒号切分，忽略注释与空行", () => {
+    const info = parseRedisInfo(
+      "# Memory\r\nused_memory:42\r\nexecutable:/data/redis-server\r\n\r\n",
+    );
+
+    expect(info.used_memory).toBe("42");
+    expect(info.executable).toBe("/data/redis-server");
+    expect(info["# Memory"]).toBeUndefined();
+  });
+
+  it("从 Errorstats 提取错误计数", () => {
+    const info = parseRedisInfo("errorstat_OOM:count=3\r\nerrorstat_ERR:count=1");
+
+    expect(readRedisErrorCount(info, "OOM")).toBe(3);
+    expect(readRedisErrorCount(info, "ERR")).toBe(1);
+    expect(readRedisErrorCount(info, "MISSING")).toBe(0);
   });
 });
 
