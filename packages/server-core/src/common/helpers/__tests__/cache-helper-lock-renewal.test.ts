@@ -67,7 +67,12 @@ function createLockingRedis() {
     getClient: () => client,
   };
 
-  return { redis, client };
+  /** 模拟锁过期后被其他请求抢到（用于验证锁丢失后的行为） */
+  const loseLock = () => {
+    lock = { value: "other-owner", expiresAt: Date.now() + 60_000 };
+  };
+
+  return { redis, client, loseLock };
 }
 
 describe("缓存锁默认 TTL 与续期窗口", () => {
@@ -125,6 +130,27 @@ describe("缓存锁续期", () => {
       String(script).includes("del"),
     );
     expect(unlockCall?.[0]).toContain('redis.call("get", KEYS[1]) == ARGV[1]');
+  });
+
+  it("锁已丢失（续期返回 0）时应返回结果但不写回缓存", async () => {
+    const { redis, loseLock } = createLockingRedis();
+    const helper = new CacheHelper(redis as any);
+
+    const factory = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 9_000));
+      return { id: 1 };
+    });
+    const running = helper.getOrSet("lost", factory, 60, 10);
+
+    // 4 秒时锁仍归本实例持有（3.3 秒的首次续期成功）
+    await vi.advanceTimersByTimeAsync(4_000);
+    // 模拟锁过期后被其他请求抢到：6.6 秒的续期会返回 0
+    loseLock();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(running).resolves.toEqual({ id: 1 });
+    // 锁已不属于本实例，写回会覆盖新持锁者重建的值
+    expect(redis.set).not.toHaveBeenCalled();
   });
 
   it("锁释放后应停止续期", async () => {

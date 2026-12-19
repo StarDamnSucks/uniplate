@@ -213,12 +213,23 @@ export class CacheHelper {
         .eval(unlockScript, 1, lockKey, lockValue)
         .catch(() => {});
     };
+    /** 锁是否已丢失（续期时发现锁不再属于本实例） */
+    let lockLost = false;
     /** 续期：factory 可能超过锁 TTL（statement_timeout 默认 30s），不续期会失去互斥 */
     const renewLock = async () => {
       try {
-        await this.redis
+        const renewed = await this.redis
           .getClient()
           .eval(RENEW_LOCK_LUA, 1, lockKey, lockValue, String(lockTtl));
+        // 返回 0 表示锁已过期并被其他请求持有，此时不能再认为互斥成立
+        if (Number(renewed) === 0) {
+          if (!lockLost) {
+            this.logger.warn(
+              `分布式锁已丢失（可能已过期被他人持有），本次结果不写回缓存: ${key}`,
+            );
+          }
+          lockLost = true;
+        }
       } catch (err) {
         this.logger.warn(`分布式锁续期失败: ${key}`, (err as Error).message);
       }
@@ -238,7 +249,8 @@ export class CacheHelper {
     /** 执行 factory 并按版本安全回写（undefined 不写缓存） */
     const runFactory = async (): Promise<T> => {
       const value = await factory();
-      if (value !== undefined) {
+      // 锁已丢失时写回会覆盖新持锁者刚重建的值，只返回查询结果
+      if (value !== undefined && !lockLost) {
         try {
           if (versioned) {
             if (version !== undefined) {
