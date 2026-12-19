@@ -40,7 +40,7 @@ function isIpOrCidr(value: string): boolean {
  * 判断来源是否为本地回环
  *
  * 与 CORS 来源解析的 host 判断保持一致：只认 localhost/127.0.0.1/::1。
- * 生产环境的 CORS_ORIGIN 若只有回环地址，登录/刷新会把真实域名的
+ * 生产环境的 CORS_ORIGIN 若只有回环地址，登录/刷新/登出会把真实域名的
  * Origin 判为不可信并直接 403。
  */
 function isLoopbackOrigin(origin: string): boolean {
@@ -330,8 +330,8 @@ const envSchema = z
         message: "CORS_ORIGIN 不能为 *（认证依赖 credentials，浏览器不接受通配符）",
       });
     }
-    // 登录/刷新会把 Origin 与 CORS_ORIGIN 比对（同源也要求命中白名单或回环）。
-    // 生产环境若仍保留 localhost 默认值，浏览器访问真实域名时 login/refresh
+    // 登录/刷新/登出会把 Origin 与 CORS_ORIGIN 比对（同源也要求命中白名单或回环）。
+    // 生产环境若仍保留 localhost 默认值，浏览器访问真实域名时认证接口
     // 一律 403，而启动阶段毫无提示。这里直接 fail-fast，避免「能打开页面但登录不了」。
     if (env.NODE_ENV === "production") {
       const localOnly = env.CORS_ORIGIN.split(",")
@@ -344,7 +344,7 @@ const envSchema = z
           path: ["CORS_ORIGIN"],
           message:
             "生产环境 CORS_ORIGIN 不能只包含 localhost/127.0.0.1：" +
-            "登录与刷新会把浏览器 Origin 与其比对，不一致将直接 403。" +
+            "登录、刷新与登出会把浏览器 Origin 与其比对，不一致将直接 403。" +
             "请填写对外访问的 scheme+host(+port)",
         });
       }

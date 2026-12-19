@@ -89,8 +89,8 @@ PR 讨论，不删库重建；因此 PR 引用会继续存在，属于已接受�
 Token 是否吊销当前会话（当前 family 的旧 Token → 吊销并告警；已被新登录取代的旧
 family → 只拒绝，避免旧 Token 变成踢人工具）。
 
-**CSRF 防护不保存服务端副本。** 使用 Cookie / Header double-submit、登录 / 刷新的
-`Origin` 白名单、`SameSite=Lax` 与生产 `__Host-` Cookie。同源 XSS 本来就能读取非
+**CSRF 防护不保存服务端副本。** 使用 Cookie / Header double-submit、登录 / 刷新 /
+登出的 `Origin` 白名单、`SameSite=Lax` 与生产 `__Host-` Cookie。同源 XSS 本来就能读取非
 HttpOnly 的 CSRF Cookie 并把同样的值放进请求头，服务端副本拦不住它；跨站请求则已被
 `SameSite=Lax`、`Origin` 与 CORS 拦截。曾写入的遗留 `csrf:*` key 自带 7 天 TTL，
 升级后不再读写，自然过期即可，无需迁移。
