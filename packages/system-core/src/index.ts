@@ -40,6 +40,7 @@ export { LogRetentionService } from "./log/log-retention.service";
 export { LogCleanupTaskService } from "./log/log-cleanup-task.service";
 export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
 export { LOGIN_LOG_STATS } from "./log/login-log-writer.service";
+export { RBAC_CACHE_STATS } from "./rbac/rbac-cache.service";
 
 // ── 响应辅助 ──
 export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";
