@@ -67,6 +67,15 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
+      - name: 缓存 Turbo 任务结果
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # 只缓存 unit 作业的构建产物与任务日志；该作业不注入部署密钥。
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
       # 已知 high/critical 依赖漏洞必须阻断合并，同时覆盖生产与开发依赖。
       # 仓库未启用 GitHub Dependency Graph 时 dependency-review-action 会 403，
       # 因此用全量 audit 作为 PR 与主分支共用的等效漏洞门禁。

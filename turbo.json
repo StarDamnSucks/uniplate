@@ -1,11 +1,26 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": ["SOURCEMAP", "NODE_ENV"],
-  "globalDependencies": ["tsconfig.base.json", ".prettierrc.json", ".prettierignore"],
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "eslint.config.mjs",
+    ".prettierrc.json",
+    ".prettierignore"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "env": ["VITE_*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!test/**",
+        "!**/__tests__/**",
+        "!**/*.test.*",
+        "!**/*.spec.*",
+        "!**/vitest*.config.*",
+        "!**/vitest.setup.*",
+        "!**/tsconfig.spec.json"
+      ],
       "outputs": ["dist/**"]
     },
     "dev": {
