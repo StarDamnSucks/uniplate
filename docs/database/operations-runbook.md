@@ -153,7 +153,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行：短暂的并发轮换检测缺失；数据库 `refresh_token_hash` 仍是权威 | PostgreSQL + JWT |
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + PostgreSQL |
 | CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，残留 key 自然过期 | Cookie / JWT |
-| 分布式锁 | `*:lock`、`lock:*` | 短暂失去互斥：缓存击穿回源，日志归档靠数据库事务与冲突指标兜底 | 无 |
+| 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
 | 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
 
 **不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
@@ -179,8 +179,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 
 - `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
 - `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
-  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`lock:*`、`log:*`、`metrics:*`、`throttle:*`
-  八个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
+  七个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
   `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
 - **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
   前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
@@ -368,8 +368,8 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 0.6 是「开始排期」线，不是立即拆分线；0.8 或任意一次 OOM 是「必须在下次增长前
 完成」线。拆分目标：
 
-- **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`lock:*`、
-  `auth:blacklist:*`、`auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
+- **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`auth:blacklist:*`、
+  `auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
   `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
   「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的

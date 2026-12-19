@@ -39,6 +39,7 @@
 
 - 删除 `LogArchiveLockService`，`LogRetentionService` 不再注入/获取全局锁；`archiveBefore`/`purgeArchiveBefore` 去掉 `throwOnBusy` 与锁分支。
 - 删除 `LOG_ARCHIVE_REQUIRE_LOCK` 配置项（含 schema 与测试）及 Redis key 契约 `lock:log:retention`。
+- 同步从 Redis `app` 用户 ACL（`docker/redis-entrypoint.sh`）与运维文档移除已无用的 `lock:*` 顶层前缀。
 - 保留并继续依赖归档 SQL 中的 `FOR UPDATE SKIP LOCKED`、`ON CONFLICT`、内容指纹冲突探测和 `hasPending*` 复探。
 - 行为与安全依据、运维说明已同步到 [operations-runbook.md](./operations-runbook.md) 第 4 节。
 - 归档冲突指标是另一项未读指标问题（#224），不随本决策改动。

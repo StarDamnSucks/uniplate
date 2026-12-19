@@ -91,7 +91,7 @@ umask 077
     #   再显式开放 INFO 与 SLOWLOG LEN 供 /metrics；-@dangerous 最后执行，
     #   因此 FLUSHDB / KEYS / CONFIG / ACL / DEBUG 等仍然不可用。
     # - default 用户保留给运维与健康检查，应用不应持有它的密码。
-    echo "user app on >$redis_app_password resetkeys resetchannels -@all +@read +@write +@connection +eval -@dangerous +info +slowlog|len ~auth:* ~csrf:* ~perm:* ~cache:* ~lock:* ~log:* ~metrics:* ~throttle:*"
+    echo "user app on >$redis_app_password resetkeys resetchannels -@all +@read +@write +@connection +eval -@dangerous +info +slowlog|len ~auth:* ~csrf:* ~perm:* ~cache:* ~log:* ~metrics:* ~throttle:*"
   fi
 } > "$conf"
 

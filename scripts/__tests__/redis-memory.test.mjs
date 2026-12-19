@@ -115,7 +115,6 @@ test("设置 REDIS_APP_PASSWORD 时写入受限 ACL 用户", () => {
     "csrf",
     "perm",
     "cache",
-    "lock",
     "log",
     "metrics",
     "throttle",
