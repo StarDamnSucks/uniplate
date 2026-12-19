@@ -4,6 +4,84 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@axe-core/playwright':
+      specifier: ^4.12.1
+      version: 4.12.1
+    '@faker-js/faker':
+      specifier: ^10.5.0
+      version: 10.5.0
+    '@nestjs/common':
+      specifier: ^11.2.8
+      version: 11.2.8
+    '@nestjs/core':
+      specifier: ^11.2.8
+      version: 11.2.8
+    '@nestjs/schedule':
+      specifier: ^12.0.2
+      version: 12.0.2
+    '@nestjs/swagger':
+      specifier: ^11.4.7
+      version: 11.4.7
+    '@nestjs/testing':
+      specifier: ^11.1.27
+      version: 11.1.27
+    '@nestjs/throttler':
+      specifier: ^6.7.1
+      version: 6.7.1
+    '@prisma/client':
+      specifier: ^6.19.3
+      version: 6.19.3
+    '@types/bcryptjs':
+      specifier: ^2.4.6
+      version: 2.4.6
+    '@types/express':
+      specifier: ^5.0.6
+      version: 5.0.6
+    '@vitest/coverage-v8':
+      specifier: ^4.1.12
+      version: 4.1.12
+    bcryptjs:
+      specifier: ^2.4.3
+      version: 2.4.3
+    class-transformer:
+      specifier: ^0.5.1
+      version: 0.5.1
+    class-validator:
+      specifier: ^0.15.1
+      version: 0.15.1
+    dotenv:
+      specifier: ^16.6.1
+      version: 16.6.1
+    esbuild:
+      specifier: ^0.28.0
+      version: 0.28.2
+    express:
+      specifier: 5.2.1
+      version: 5.2.1
+    ioredis:
+      specifier: ^5.11.1
+      version: 5.11.1
+    reflect-metadata:
+      specifier: ^0.2.2
+      version: 0.2.2
+    rxjs:
+      specifier: ^7.8.2
+      version: 7.8.2
+    ts-node:
+      specifier: ^10.9.2
+      version: 10.9.2
+    typescript:
+      specifier: ^6.0.3
+      version: 6.0.3
+    vitest:
+      specifier: ^4.1.12
+      version: 4.1.12
+    zod:
+      specifier: ^4.6.7
+      version: 4.6.7
+
 overrides:
   multer: ^2.5.0
   deepmerge-ts: ^8.0.0
@@ -21,7 +99,7 @@ importers:
   .:
     devDependencies:
       '@axe-core/playwright':
-        specifier: ^4.12.1
+        specifier: 'catalog:'
         version: 4.12.1(playwright-core@1.61.1)
       '@eslint/js':
         specifier: ^10.0.1
@@ -48,7 +126,7 @@ importers:
         specifier: ^2.9.18
         version: 2.9.18
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
       typescript-eslint:
         specifier: ^8.76.0
@@ -60,25 +138,25 @@ importers:
         specifier: ^1.2.0
         version: 1.2.0(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(@nestjs/throttler@6.7.1(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(reflect-metadata@0.2.2))(ioredis@5.11.1)(reflect-metadata@0.2.2)
       '@nestjs/common':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.8)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/platform-express':
         specifier: ^11.2.8
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)
       '@nestjs/schedule':
-        specifier: ^12.0.2
+        specifier: 'catalog:'
         version: 12.0.2(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)
       '@nestjs/swagger':
-        specifier: ^11.4.7
+        specifier: 'catalog:'
         version: 11.4.7(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)
       '@nestjs/throttler':
-        specifier: ^6.7.1
+        specifier: 'catalog:'
         version: 6.7.1(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(reflect-metadata@0.2.2)
       '@prisma/client':
-        specifier: ^6.19.3
+        specifier: 'catalog:'
         version: 6.19.3(prisma@6.19.3(typescript@6.0.3))(typescript@6.0.3)
       '@uniplate/server-core':
         specifier: workspace:*
@@ -87,10 +165,10 @@ importers:
         specifier: workspace:*
         version: link:../../packages/system-core
       class-transformer:
-        specifier: ^0.5.1
+        specifier: 'catalog:'
         version: 0.5.1
       class-validator:
-        specifier: ^0.15.1
+        specifier: 'catalog:'
         version: 0.15.1
       compression:
         specifier: ^1.8.2
@@ -99,10 +177,10 @@ importers:
         specifier: ^1.4.7
         version: 1.4.7
       dotenv:
-        specifier: ^16.6.1
+        specifier: 'catalog:'
         version: 16.6.1
       express:
-        specifier: 5.2.1
+        specifier: 'catalog:'
         version: 5.2.1
       helmet:
         specifier: ^8.3.0
@@ -120,26 +198,26 @@ importers:
         specifier: ^15.1.3
         version: 15.1.3
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       rxjs:
-        specifier: ^7.8.2
+        specifier: 'catalog:'
         version: 7.8.2
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@faker-js/faker':
-        specifier: ^10.5.0
+        specifier: 'catalog:'
         version: 10.5.0
       '@nestjs/testing':
-        specifier: ^11.1.27
+        specifier: 'catalog:'
         version: 11.1.27(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(@nestjs/platform-express@11.2.8)
       '@swc/core':
         specifier: ^1.16.13
         version: 1.16.18
       '@types/bcryptjs':
-        specifier: ^2.4.6
+        specifier: 'catalog:'
         version: 2.4.6
       '@types/compression':
         specifier: ^1.8.1
@@ -148,7 +226,7 @@ importers:
         specifier: ^1.4.10
         version: 1.4.10(@types/express@5.0.6)
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/node':
         specifier: 26.6.12
@@ -157,13 +235,13 @@ importers:
         specifier: ^7.2.0
         version: 7.2.0
       '@vitest/coverage-v8':
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(vitest@4.1.12)
       bcryptjs:
-        specifier: ^2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       esbuild:
-        specifier: ^0.28.0
+        specifier: 'catalog:'
         version: 0.28.2
       supertest:
         specifier: ^7.2.2
@@ -172,16 +250,16 @@ importers:
         specifier: 12.2.3
         version: 12.2.3(bare-buffer@3.7.4)
       ts-node:
-        specifier: ^10.9.2
+        specifier: 'catalog:'
         version: 10.9.2(@swc/core@1.16.18)(@types/node@26.6.12)(typescript@6.0.3)
       tsconfig-paths:
         specifier: ^4.2.0
         version: 4.2.0
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
       vitest:
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1))
 
   apps/admin-web:
@@ -238,17 +316,17 @@ importers:
         specifier: ^3.7.0
         version: 3.7.0
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
       zustand:
         specifier: ^5.0.16
         version: 5.0.16(@types/react@19.2.17)(immer@11.1.8)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1))
     devDependencies:
       '@axe-core/playwright':
-        specifier: ^4.12.1
+        specifier: 'catalog:'
         version: 4.12.1(playwright-core@1.61.1)
       '@faker-js/faker':
-        specifier: ^10.5.0
+        specifier: 'catalog:'
         version: 10.5.0
       '@tailwindcss/postcss':
         specifier: ^4.3.1
@@ -293,13 +371,13 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
       vite:
         specifier: ^8.4.3
         version: 8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1)
       vitest:
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1))
 
   packages/contracts: {}
@@ -307,114 +385,114 @@ importers:
   packages/database:
     dependencies:
       '@prisma/client':
-        specifier: ^6.19.3
+        specifier: 'catalog:'
         version: 6.19.3(prisma@6.19.3(typescript@6.0.3))(typescript@6.0.3)
       '@uniplate/contracts':
         specifier: workspace:*
         version: link:../contracts
       bcryptjs:
-        specifier: ^2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       dotenv:
-        specifier: ^16.6.1
+        specifier: 'catalog:'
         version: 16.6.1
       ioredis:
-        specifier: ^5.11.1
+        specifier: 'catalog:'
         version: 5.11.1
       prisma:
         specifier: ^6.19.3
         version: 6.19.3(typescript@6.0.3)
       ts-node:
-        specifier: ^10.9.2
+        specifier: 'catalog:'
         version: 10.9.2(@swc/core@1.16.18)(@types/node@26.6.12)(typescript@6.0.3)
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
     devDependencies:
       '@types/bcryptjs':
-        specifier: ^2.4.6
+        specifier: 'catalog:'
         version: 2.4.6
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
       esbuild:
-        specifier: ^0.28.0
+        specifier: 'catalog:'
         version: 0.28.2
       vitest:
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1))
 
   packages/server-core:
     dependencies:
       '@nestjs/common':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.8)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/swagger':
-        specifier: ^11.4.7
+        specifier: 'catalog:'
         version: 11.4.7(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)
       '@nestjs/throttler':
-        specifier: ^6.7.1
+        specifier: 'catalog:'
         version: 6.7.1(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(reflect-metadata@0.2.2)
       '@prisma/client':
-        specifier: ^6.19.3
+        specifier: 'catalog:'
         version: 6.19.3(prisma@6.19.3(typescript@6.0.3))(typescript@6.0.3)
       '@uniplate/contracts':
         specifier: workspace:*
         version: link:../contracts
       class-transformer:
-        specifier: ^0.5.1
+        specifier: 'catalog:'
         version: 0.5.1
       class-validator:
-        specifier: ^0.15.1
+        specifier: 'catalog:'
         version: 0.15.1
       express:
-        specifier: 5.2.1
+        specifier: 'catalog:'
         version: 5.2.1
       ioredis:
-        specifier: ^5.11.1
+        specifier: 'catalog:'
         version: 5.11.1
       ipaddr.js:
         specifier: ^2.5.0
         version: 2.5.0
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       rxjs:
-        specifier: ^7.8.2
+        specifier: 'catalog:'
         version: 7.8.2
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@nestjs/testing':
-        specifier: ^11.1.27
+        specifier: 'catalog:'
         version: 11.1.27(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(@nestjs/platform-express@11.2.8)
       '@types/express':
-        specifier: ^5.0.6
+        specifier: 'catalog:'
         version: 5.0.6
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
       '@vitest/coverage-v8':
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
       vitest:
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1))
 
   packages/system-core:
     dependencies:
       '@nestjs/common':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.8
+        specifier: 'catalog:'
         version: 11.2.8(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.8)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/jwt':
         specifier: ^11.0.2
@@ -423,13 +501,13 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(passport@0.7.0)
       '@nestjs/schedule':
-        specifier: ^12.0.2
+        specifier: 'catalog:'
         version: 12.0.2(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)
       '@nestjs/swagger':
-        specifier: ^11.4.7
+        specifier: 'catalog:'
         version: 11.4.7(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)
       '@prisma/client':
-        specifier: ^6.19.3
+        specifier: 'catalog:'
         version: 6.19.3(prisma@6.19.3(typescript@6.0.3))(typescript@6.0.3)
       '@uniplate/contracts':
         specifier: workspace:*
@@ -438,13 +516,13 @@ importers:
         specifier: workspace:*
         version: link:../server-core
       bcryptjs:
-        specifier: ^2.4.3
+        specifier: 'catalog:'
         version: 2.4.3
       class-transformer:
-        specifier: ^0.5.1
+        specifier: 'catalog:'
         version: 0.5.1
       class-validator:
-        specifier: ^0.15.1
+        specifier: 'catalog:'
         version: 0.15.1
       cron:
         specifier: ^4.4.0
@@ -456,10 +534,10 @@ importers:
         specifier: ^4.0.1
         version: 4.0.1
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       rxjs:
-        specifier: ^7.8.2
+        specifier: 'catalog:'
         version: 7.8.2
       sanitize-html:
         specifier: ^2.18.1
@@ -469,10 +547,10 @@ importers:
         version: 2.0.10
     devDependencies:
       '@nestjs/testing':
-        specifier: ^11.1.27
+        specifier: 'catalog:'
         version: 11.1.27(@nestjs/common@11.2.8(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.8)(@nestjs/platform-express@11.2.8)
       '@types/bcryptjs':
-        specifier: ^2.4.6
+        specifier: 'catalog:'
         version: 2.4.6
       '@types/node':
         specifier: 26.6.12
@@ -484,16 +562,16 @@ importers:
         specifier: ^2.16.1
         version: 2.16.1
       '@vitest/coverage-v8':
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(vitest@4.1.12)
       ts-node:
-        specifier: ^10.9.2
+        specifier: 'catalog:'
         version: 10.9.2(@swc/core@1.16.18)(@types/node@26.6.12)(typescript@6.0.3)
       typescript:
-        specifier: ^6.0.3
+        specifier: 'catalog:'
         version: 6.0.3
       vitest:
-        specifier: ^4.1.12
+        specifier: 'catalog:'
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@4.1.12)(jsdom@29.1.1(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.3(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.0)(yaml@2.9.1))
 
 packages:
