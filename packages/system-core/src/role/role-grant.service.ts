@@ -401,10 +401,14 @@ export class RoleGrantService {
       // 在同一事务内锁定菜单行，防止校验通过后被并发软删产生脏授权
       if (uniqueMenuIds.length > 0) {
         const rows = await tx.$queryRaw<
-          Array<{ menu_id: bigint; permission: string | null }>
+          Array<{
+            menu_id: bigint;
+            permission: string | null;
+            creator_id: bigint | null;
+          }>
         >(
           Prisma.sql`
-            SELECT menu_id, permission
+            SELECT menu_id, permission, creator_id
             FROM sys_menu
             WHERE menu_id IN (${Prisma.join(
               uniqueMenuIds.map((id) => BigInt(id)),
@@ -423,6 +427,26 @@ export class RoleGrantService {
           );
           if (missing.length > 0) {
             throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能授予自身不具备的权限" });
+          }
+
+          // 不能把他人的、自己也看不到的菜单（如未分配入口、隐藏页面）
+          // 分配给可管理的角色：只允许自己创建的菜单或已授权给自身角色的菜单。
+          const notOwned = rows.filter(
+            (row) =>
+              row.creator_id == null ||
+              String(row.creator_id) !== currentUser.id,
+          );
+          if (notOwned.length > 0) {
+            const visibleMenuIds = await this.authz.getVisibleMenuIds(
+              currentUser,
+              notOwned.map((row) => row.menu_id),
+            );
+            const invisible = notOwned.filter(
+              (row) => !visibleMenuIds.has(String(row.menu_id)),
+            );
+            if (invisible.length > 0) {
+              throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配自己未创建或不可见的菜单" });
+            }
           }
         }
       }
