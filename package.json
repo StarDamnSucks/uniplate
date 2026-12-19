@@ -28,6 +28,7 @@
     "test:web:cov": "pnpm -F admin-web test:cov",
     "test:e2e:install": "node scripts/playwright.mjs install chromium",
     "test:e2e": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/e2e/playwright.config.ts",
+    "test:e2e:flaky": "node scripts/e2e-flaky-report.mjs",
     "test:e2e:headed": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/e2e/playwright.config.ts --headed",
     "test:e2e:setup": "bash scripts/e2e-setup.sh",
     "test:e2e:cleanup": "bash scripts/e2e-cleanup.sh",
