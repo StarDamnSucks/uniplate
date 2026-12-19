@@ -1221,6 +1221,91 @@ describe("SysRoleService", () => {
       const shareSql = (shareCall[0] as { strings: string[] }).strings.join(" ");
       expect(shareSql).toMatch(/SELECT\s+menu_id\s*,\s*permission/);
     });
+
+    /**
+     * 为非超管菜单授权用例准备数据库替身
+     *
+     * 目标角色设置为无成员，避免成员层级校验干扰；
+     * 操作者自身角色为 2，可见菜单由 visibleMenus 指定。
+     */
+    function mockNormalUserAssign(
+      menuRows: Array<{
+        menu_id: bigint;
+        permission: string | null;
+        creator_id: bigint | null;
+      }>,
+      visibleMenus: Array<{ menuId: bigint }> = [],
+    ) {
+      mockPrisma.sysRole.findUnique.mockResolvedValue({
+        roleId: BigInt(4),
+        isSystem: false,
+      });
+      mockPrisma.sysUserRole.findMany.mockImplementation(async (args: any) => {
+        const where = args?.where ?? {};
+        // 目标角色无成员：成员层级校验直接通过
+        if (where.roleId === BigInt(4)) return [];
+        // 操作者自身拥有角色 2
+        if (where.userId === BigInt(2)) return [{ roleId: BigInt(2) }];
+        return [];
+      });
+      mockPrisma.sysRoleMenu.findMany.mockResolvedValue(visibleMenus);
+      mockPrisma.$queryRaw.mockImplementation(async (sql: any) => {
+        const text = Array.isArray(sql)
+          ? sql.join(" ")
+          : sql.strings.join(" ");
+        if (text.includes("FROM sys_role")) return [{ role_id: BigInt(4) }];
+        if (text.includes("FOR SHARE")) return menuRows;
+        if (text.includes("DISTINCT m.permission")) return [];
+        return [];
+      });
+      mockPrisma.$transaction.mockImplementation(
+        async (fn: any) => fn(mockPrisma),
+      );
+    }
+
+    it("非超管不能分配他人创建且自身不可见的菜单", async () => {
+      mockNormalUserAssign([
+        { menu_id: BigInt(10), permission: null, creator_id: BigInt(9) },
+      ]);
+
+      await expect(
+        service.assignMenus(BigInt(4), ["10"], normalUser),
+      ).rejects.toThrow("不能分配自己未创建或不可见的菜单");
+      expect(mockPrisma.sysRoleMenu.createMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管可以分配自己创建的菜单", async () => {
+      mockNormalUserAssign([
+        { menu_id: BigInt(10), permission: null, creator_id: BigInt(2) },
+      ]);
+
+      await expect(
+        service.assignMenus(BigInt(4), ["10"], normalUser),
+      ).resolves.toEqual({ success: true });
+      expect(mockPrisma.sysRoleMenu.createMany).toHaveBeenCalledWith({
+        data: [{ roleId: BigInt(4), menuId: BigInt(10) }],
+      });
+    });
+
+    it("非超管可以分配已授权给自身角色的菜单", async () => {
+      mockNormalUserAssign(
+        [
+          { menu_id: BigInt(10), permission: null, creator_id: BigInt(9) },
+        ],
+        [{ menuId: BigInt(10) }],
+      );
+
+      await expect(
+        service.assignMenus(BigInt(4), ["10"], normalUser),
+      ).resolves.toEqual({ success: true });
+      expect(mockPrisma.sysRoleMenu.findMany).toHaveBeenCalledWith({
+        where: {
+          roleId: { in: [BigInt(2)] },
+          menuId: { in: [BigInt(10)] },
+        },
+        select: { menuId: true },
+      });
+    });
   });
 
   describe("assignDepts 授权保护", () => {

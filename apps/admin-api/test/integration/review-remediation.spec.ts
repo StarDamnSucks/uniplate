@@ -436,6 +436,98 @@ describe("审查整改集成测试（真实权限守卫）", () => {
     expect(allowed.status).toBe(200);
   });
 
+  it("menu:add 非超管创建菜单不能设置敏感字段", async () => {
+    const role = await createRoleWithPermissions(
+      `itest_rev_menu_creator_${ts}`,
+      ["system:menu:add"],
+    );
+    const creator = await createUser({
+      username: `itest_rev_menu_creator_user_${ts}`,
+    });
+    await prisma.sysUserRole.create({
+      data: { userId: creator.userId, roleId: role.roleId },
+    });
+    await clearUserCaches(creator.userId);
+    const token = await login(creator.username);
+
+    const forbiddenPayloads = [
+      {
+        menuName: `itest_rev_menu_path_${ts}`,
+        path: "/itest-rev-phish",
+      },
+      {
+        menuName: `itest_rev_menu_type_${ts}`,
+        menuType: 1,
+      },
+      {
+        menuName: `itest_rev_menu_status_${ts}`,
+        status: 0,
+      },
+      {
+        menuName: `itest_rev_menu_meta_${ts}`,
+        metaInfo: '{"icon":"shield"}',
+      },
+    ];
+    for (const payload of forbiddenPayloads) {
+      const denied = await request(app.getHttpServer())
+        .post("/sys-menus")
+        .set("Authorization", `Bearer ${token}`)
+        .send(payload);
+      expect(denied.status).toBe(403);
+    }
+
+    const allowed = await request(app.getHttpServer())
+      .post("/sys-menus")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ menuName: `itest_rev_menu_default_${ts}` });
+    expect(allowed.status).toBe(201);
+  });
+
+  it("非超管不能把自己不可见的菜单分配给可管理角色", async () => {
+    const granterRole = await createRoleWithPermissions(
+      `itest_rev_invisible_granter_${ts}`,
+      ["system:role:grant"],
+    );
+    const granter = await createUser({
+      username: `itest_rev_invisible_granter_${ts}`,
+    });
+    await prisma.sysUserRole.create({
+      data: { userId: granter.userId, roleId: granterRole.roleId },
+    });
+    await clearUserCaches(granter.userId);
+    const token = await login(granter.username);
+
+    const targetRole = await prisma.sysRole.create({
+      data: {
+        roleName: `itest_rev_invisible_target_${ts}`.slice(0, 32),
+        roleKey: `itest_rev_invisible_target_${ts}`,
+        roleSort: 1,
+        dataScope: 5,
+        status: 1,
+      },
+    });
+    const hiddenMenu = await prisma.sysMenu.create({
+      data: {
+        menuName: `itest_rev_hidden_menu_${ts}`,
+        menuType: 0,
+        orderNum: 1,
+        parentId: BigInt(0),
+        status: 1,
+      },
+    });
+
+    const denied = await request(app.getHttpServer())
+      .put(`/sys-roles/${targetRole.roleId}/menus`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ menuIds: [String(hiddenMenu.menuId)] });
+    expect(denied.status).toBe(403);
+    expect(
+      await prisma.sysRoleMenu.count({
+        where: { roleId: targetRole.roleId, menuId: hiddenMenu.menuId },
+      }),
+    ).toBe(0);
+  });
+
   it("dept:edit 不能操作数据范围外部门或移动部门", async () => {
     const deptA = await prisma.sysDept.create({
       data: {

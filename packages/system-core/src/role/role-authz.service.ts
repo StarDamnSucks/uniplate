@@ -18,6 +18,7 @@ import {
   findRoleMemberIds,
   findUserRoleIdSet,
   findUserRoleLinks,
+  findUserRoleIds,
   hasHigherRole,
   toRoleIdSet,
   userHasRole,
@@ -116,6 +117,33 @@ export class RoleAuthzService {
   async getUserPermissions(currentUser: CurrentUser): Promise<Set<string>> {
     if (currentUser.isAdmin) return new Set();
     return findUserPermissions(this.prisma, BigInt(currentUser.id));
+  }
+
+  /**
+   * 查询操作者自身启用角色已获授的菜单 ID 集合
+   *
+   * 菜单授权时用于「创建者或可见性」校验：非超管只能分配自己创建的菜单，
+   * 或已授权给自己启用角色的菜单，避免把他人维护的隐藏菜单授予下级角色。
+   *
+   * @param currentUser - 当前登录用户
+   * @param menuIds - 待校验菜单 ID（用于收窄查询）
+   */
+  async getVisibleMenuIds(
+    currentUser: CurrentUser,
+    menuIds: bigint[],
+  ): Promise<Set<string>> {
+    if (currentUser.isAdmin || menuIds.length === 0) return new Set();
+    const roleIds = await findUserRoleIds(
+      this.prisma,
+      BigInt(currentUser.id),
+      "active",
+    );
+    if (roleIds.length === 0) return new Set();
+    const rows = await this.prisma.sysRoleMenu.findMany({
+      where: { roleId: { in: roleIds }, menuId: { in: menuIds } },
+      select: { menuId: true },
+    });
+    return new Set(rows.map((row) => String(row.menuId)));
   }
 
   /**
