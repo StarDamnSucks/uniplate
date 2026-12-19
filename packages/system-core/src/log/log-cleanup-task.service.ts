@@ -17,6 +17,7 @@ import {
   OnModuleDestroy,
   Optional,
 } from "@nestjs/common";
+import { REDIS_KEYS } from "@uniplate/contracts";
 import { RedisService } from "@uniplate/server-core";
 
 import type {
@@ -68,7 +69,7 @@ export class LogCleanupTaskService implements OnModuleDestroy {
   private readonly logger = new Logger(LogCleanupTaskService.name);
 
   /** Redis 中任务状态的 key 前缀 */
-  static readonly TASK_KEY_PREFIX = "log:cleanup:task:";
+  static readonly TASK_KEY_PREFIX = REDIS_KEYS.LOG_CLEANUP_TASK;
 
   /** 任务状态保留时长（秒） */
   static readonly TASK_TTL_SECONDS = 24 * 60 * 60;

@@ -5,9 +5,11 @@
  */
 
 import { RedisService } from "@uniplate/server-core";
+import { REDIS_KEYS } from "@uniplate/contracts";
 
 /** 归档冲突计数（主键相同但内容不同而跳过的行） */
-export const LOG_ARCHIVE_CONFLICT_METRIC = "metrics:log:archive:conflict";
+export const LOG_ARCHIVE_CONFLICT_METRIC =
+  REDIS_KEYS.METRICS_LOG_ARCHIVE_CONFLICT;
 
 export class LogRetentionMetrics {
   constructor(private readonly redis: RedisService) {}

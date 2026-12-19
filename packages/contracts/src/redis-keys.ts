@@ -8,6 +8,16 @@
 export const REDIS_KEYS = {
   /** Token 黑名单: auth:blacklist:{tokenHash} */
   AUTH_BLACKLIST: "auth:blacklist:",
+  /** Refresh Token 轮换 jti: auth:rt:{userId} */
+  AUTH_REFRESH_JTI: "auth:rt:",
+  /** Refresh Token family: auth:rt:fam:{userId} */
+  AUTH_REFRESH_FAMILY: "auth:rt:fam:",
+  /** 登录失败计数（用户名 + IP）: auth:fail:{username}:{ip} */
+  AUTH_FAIL: "auth:fail:",
+  /** 账号维度登录失败计数: auth:fail:account:{username} */
+  AUTH_FAIL_ACCOUNT: "auth:fail:account:",
+  /** CSRF Token 副本: csrf:{userId}[:{jti}] */
+  AUTH_CSRF: "csrf:",
   /** 用户权限: perm:user:{userId} */
   PERM_USER: "perm:user:",
   /** 用户权限版本号: perm:ver:{userId} */
@@ -36,6 +46,20 @@ export const REDIS_KEYS = {
   USER_STATUS_VERSION: "cache:user:status:ver:",
   /** 部门名称: cache:dept:name:{deptId} */
   CACHE_DEPT_NAME: "cache:dept:name:",
+  /** 日志归档互斥锁: lock:log:retention */
+  LOG_ARCHIVE_LOCK: "lock:log:retention",
+  /** 日志清理任务状态: log:cleanup:task:{taskId} */
+  LOG_CLEANUP_TASK: "log:cleanup:task:",
+  /** 归档冲突指标: metrics:log:archive:conflict */
+  METRICS_LOG_ARCHIVE_CONFLICT: "metrics:log:archive:conflict",
+  /**
+   * 限流 key 前缀: throttle:{tracker}:{throttlerName}:hits|blocked
+   *
+   * `@nest-lab/throttler-storage-redis` 默认直接以客户端 IP 作 tracker，
+   * 多项目共用 Redis 时无法与业务 key 区分；由 admin-api 的限流存储统一
+   * 加上该前缀。
+   */
+  THROTTLE: "throttle:",
 } as const;
 
 /** 缓存版本号 key 的 TTL（秒），必须长于所有业务缓存 TTL */

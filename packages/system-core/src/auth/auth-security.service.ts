@@ -15,7 +15,7 @@ import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 import { RedisService } from "@uniplate/server-core";
-import { ERROR_CODES } from "@uniplate/contracts";
+import { ERROR_CODES, REDIS_KEYS } from "@uniplate/contracts";
 import {
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
@@ -89,7 +89,7 @@ export class AuthSecurityService {
    */
   getFailKey(username: string, ip?: string): string {
     const normalized = username.trim().toLowerCase();
-    return `auth:fail:${normalized}:${ip || "unknown"}`;
+    return `${REDIS_KEYS.AUTH_FAIL}${normalized}:${ip || "unknown"}`;
   }
 
   /**
@@ -98,7 +98,7 @@ export class AuthSecurityService {
    * 与「用户名 + IP」桶并存，用于拦截轮换 IP 的分布式撞库。
    */
   getAccountFailKey(username: string): string {
-    return `auth:fail:account:${username.trim().toLowerCase()}`;
+    return `${REDIS_KEYS.AUTH_FAIL_ACCOUNT}${username.trim().toLowerCase()}`;
   }
 
   /** 读取单个失败计数（Redis 优先，异常时读取内存后备） */
@@ -229,7 +229,10 @@ export class AuthSecurityService {
     try {
       const stream = this.redis
         .getClient()
-        .scanStream({ match: `auth:fail:${escaped}:*`, count: 100 });
+        .scanStream({
+          match: `${REDIS_KEYS.AUTH_FAIL}${escaped}:*`,
+          count: 100,
+        });
       for await (const batch of stream) {
         for (const key of batch as string[]) keys.push(key);
       }
@@ -317,7 +320,9 @@ export class AuthSecurityService {
     jti?: string,
   ): string | null {
     if (!userId) return null;
-    return jti ? `csrf:${userId}:${jti}` : `csrf:${userId}`;
+    return jti
+      ? `${REDIS_KEYS.AUTH_CSRF}${userId}:${jti}`
+      : `${REDIS_KEYS.AUTH_CSRF}${userId}`;
   }
 
   /**
@@ -384,16 +389,16 @@ export class AuthSecurityService {
     jti?: string,
   ): Promise<void> {
     try {
-      await this.redis.del(`csrf:${userId}`);
+      await this.redis.del(`${REDIS_KEYS.AUTH_CSRF}${userId}`);
       if (jti) {
-        await this.redis.del(`csrf:${userId}:${jti}`);
+        await this.redis.del(`${REDIS_KEYS.AUTH_CSRF}${userId}:${jti}`);
         return;
       }
 
       // 未指定会话（改密/缺少 refresh cookie 的登出）时清理该用户全部会话 key
       const client = this.redis.getClient();
       const stream = client.scanStream({
-        match: `csrf:${userId}:*`,
+        match: `${REDIS_KEYS.AUTH_CSRF}${userId}:*`,
         count: 100,
       });
       for await (const keys of stream) {
