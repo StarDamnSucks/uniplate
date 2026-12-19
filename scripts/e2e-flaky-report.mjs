@@ -317,6 +317,37 @@ export function summarizeReports(reports, reportPaths = []) {
   };
 }
 
+/** 将动态文本折叠为单行，避免破坏 Markdown 列表与表格 */
+function markdownSingleLine(value) {
+  return String(value ?? "").replace(/\r\n?|\n/g, " ");
+}
+
+/** 转义表格单元格中的竖线等结构字符 */
+function escapeMarkdownCell(value) {
+  return markdownSingleLine(value).replace(/\|/g, "\\|");
+}
+
+/**
+ * 生成可安全包裹任意反引号内容的行内代码
+ *
+ * @param {string} value - 动态文本
+ * @returns {string}
+ */
+function markdownInlineCode(value) {
+  const text = markdownSingleLine(value);
+  if (!text) return "";
+  const runs = text.match(/`+/g) ?? [];
+  const fence = "`".repeat(Math.max(0, ...runs.map((run) => run.length)) + 1);
+  const pad =
+    text.startsWith("`") ||
+    text.endsWith("`") ||
+    text.startsWith(" ") ||
+    text.endsWith(" ")
+      ? " "
+      : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 /**
  * 渲染便于终端与 GitHub Job Summary 阅读的 Markdown
  *
@@ -343,7 +374,9 @@ export function renderMarkdown(summary) {
     );
     for (const error of summary.reportErrors) {
       const message = error.message.replace(/\s+/g, " ").slice(0, 300);
-      lines.push(`- ${error.report || "（未知报告）"}：${message}`);
+      lines.push(
+        `- ${markdownSingleLine(error.report) || "（未知报告）"}：${message}`,
+      );
     }
     lines.push("");
   }
@@ -373,7 +406,7 @@ export function renderMarkdown(summary) {
   } else {
     for (const item of summary.flakyTests) {
       lines.push(
-        `- \`${item.file}\` › ${item.title}（${item.project || "未知项目"}，重试 ${item.retries} 次）`,
+        `- ${markdownInlineCode(item.file)} › ${markdownSingleLine(item.title)}（${markdownSingleLine(item.project) || "未知项目"}，重试 ${item.retries} 次）`,
       );
     }
   }
@@ -384,7 +417,7 @@ export function renderMarkdown(summary) {
   } else {
     for (const item of summary.failedTests) {
       lines.push(
-        `- \`${item.file}\` › ${item.title}（${item.project || "未知项目"}，重试 ${item.retries} 次）`,
+        `- ${markdownInlineCode(item.file)} › ${markdownSingleLine(item.title)}（${markdownSingleLine(item.project) || "未知项目"}，重试 ${item.retries} 次）`,
       );
     }
   }
@@ -402,7 +435,7 @@ export function renderMarkdown(summary) {
       "| --- | --- |",
     );
     for (const item of summary.loginRetries.byFile) {
-      lines.push(`| ${item.file} | ${item.count} |`);
+      lines.push(`| ${escapeMarkdownCell(item.file)} | ${item.count} |`);
     }
     lines.push(
       "",
@@ -412,7 +445,9 @@ export function renderMarkdown(summary) {
       "| --- | --- | --- |",
     );
     for (const item of summary.loginRetries.byTest) {
-      lines.push(`| ${item.file} | ${item.title} | ${item.count} |`);
+      lines.push(
+        `| ${escapeMarkdownCell(item.file)} | ${escapeMarkdownCell(item.title)} | ${item.count} |`,
+      );
     }
   }
 
@@ -420,7 +455,9 @@ export function renderMarkdown(summary) {
   if (summary.reports.length === 0) {
     lines.push("- （未提供路径）");
   } else {
-    for (const file of summary.reports) lines.push(`- ${file}`);
+    for (const file of summary.reports) {
+      lines.push(`- ${markdownSingleLine(file)}`);
+    }
   }
   lines.push(
     "",

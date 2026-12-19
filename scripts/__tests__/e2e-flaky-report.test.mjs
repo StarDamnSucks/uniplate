@@ -227,6 +227,49 @@ test("Markdown 摘要包含总数、重试、flaky/失败列表与 login-retry �
   assert.match(markdown, /\| tests\/e2e\/mixed\.spec\.ts \| 3 \|/);
 });
 
+test("Markdown 转义含竖线、换行与反引号的用例标题和文件路径", () => {
+  const report = makeReport({ specs: [] });
+  const spec = makeSpec(
+    "标题 | 带竖线\n和换行",
+    makeTest({
+      status: "flaky",
+      results: [
+        makeResult(0, "failed", [
+          { type: "login-retry", description: "登录失败一次" },
+        ]),
+        makeResult(1, "passed"),
+      ],
+    }),
+  );
+  spec.file = "weird | `name`.spec.ts";
+  report.suites[0].specs.push(spec);
+
+  const summary = summarizeReports([report]);
+  const markdown = renderMarkdown(summary);
+
+  const bullet = markdown
+    .split("\n")
+    .find(
+      (line) => line.startsWith("- ") && line.includes("标题 | 带竖线 和换行"),
+    );
+  assert.ok(bullet, "flaky 列表条目应压成单行并保留标题文字");
+  assert.ok(
+    bullet.includes("``tests/e2e/weird | `name`.spec.ts``"),
+    "文件路径含反引号时应使用更长的行内代码围栏",
+  );
+
+  assert.ok(
+    markdown.includes("| tests/e2e/weird \\| `name`.spec.ts | 1 |"),
+    "byFile 表格应转义文件路径中的竖线",
+  );
+  assert.ok(
+    markdown.includes(
+      "| tests/e2e/weird \\| `name`.spec.ts | 标题 \\| 带竖线 和换行 | 1 |",
+    ),
+    "byTest 表格应转义文件和用例标题中的竖线并折叠换行",
+  );
+});
+
 test("全部跳过或零用例时不返回 healthy 且不产生 NaN", () => {
   const report = makeReport({
     specs: [makeSpec("跳过", makeTest({ status: "skipped" }))],

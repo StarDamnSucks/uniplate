@@ -23,6 +23,8 @@ node scripts/e2e-flaky-report.mjs playwright-report/e2e-shard-*/results.json
 
 默认命令只读取本轮标准目录 `playwright-report/e2e/results.json`，不会把旧分片或
 CI 目录的残留报告混入；`--all` 会按用例身份合并多份报告，同一用例只计一次。
+并行分片（`E2E_SHARD_INDEX`）使用 `e2e-shard-N`；若同时以 `E2E_REPORT_DIR`
+指定基础目录，会自动追加 `-shard-N`，避免各 shard 互相覆盖。
 摘要同时输出到终端与 `playwright-report/e2e-flaky-summary.{json,md}`；设置
 `GITHUB_STEP_SUMMARY` 时会追加到 Actions Job Summary。
 
