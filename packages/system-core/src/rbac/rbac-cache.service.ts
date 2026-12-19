@@ -54,12 +54,40 @@ const ROLE_PERMISSION_FIELDS: readonly RoleCacheField[] = [
   "depts",
 ];
 
+/** RBAC 缓存失效补偿的进程内累计统计（进程重启后清零） */
+export interface RbacCacheStats {
+  /** 版本号递增失败次数（含恢复重试中的失败） */
+  bumpFailures: number;
+  /** 恢复后补递增成功的版本号数量 */
+  recoveredKeys: number;
+  /** 重试耗尽后放弃的版本号数量 */
+  abandonedKeys: number;
+}
+
+/**
+ * 全局共享的 RBAC 缓存失效统计
+ *
+ * 服务在 system-core 实例化，指标在 admin-api 读取，因此用模块级
+ * 对象共享（与 LOGIN_LOG_STATS 同一模式）。
+ */
+export const RBAC_CACHE_STATS: RbacCacheStats = {
+  bumpFailures: 0,
+  recoveredKeys: 0,
+  abandonedKeys: 0,
+};
+
 @Injectable()
 export class RbacCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(RbacCacheService.name);
 
-  /** Redis 故障后待恢复的权限失效（版本递增失败时置位） */
-  private pendingPermissionFlush = false;
+  /**
+   * Redis 故障期间递增失败的版本号 key
+   *
+   * 版本号递增是缓存失效的主路径：失败时旧值会存活到各自 TTL
+   * （权限 5 分钟、菜单/部门树 10 分钟）。登记后按指数退避重试，
+   * Redis 恢复即补递增，旧缓存立即不可达而不必等 TTL 自然过期。
+   */
+  private readonly pendingVersionBumps = new Set<string>();
   /** 恢复重试定时器 */
   private flushTimer?: ReturnType<typeof setTimeout>;
   /** 已重试次数（用于指数退避与上限判断） */
@@ -68,8 +96,13 @@ export class RbacCacheService implements OnModuleDestroy {
   private static readonly FLUSH_RETRY_BASE_MS = 15_000;
   /** 恢复重试间隔上限：60 秒 */
   private static readonly FLUSH_RETRY_MAX_MS = 60_000;
-  /** 最大重试次数：约覆盖权限缓存的 5 分钟 TTL 后停止 */
-  private static readonly FLUSH_MAX_ATTEMPTS = 7;
+  /** 最大重试次数：约覆盖最长 10 分钟的菜单/部门树 TTL 后停止 */
+  private static readonly FLUSH_MAX_ATTEMPTS = 12;
+  /** 权限失效补偿涉及的版本号 key */
+  private static readonly PERMISSION_VERSION_KEYS = [
+    REDIS_KEYS.CACHE_DATA_SCOPE_VERSION,
+    REDIS_KEYS.PERM_GLOBAL_VERSION,
+  ] as const;
 
   constructor(
     private readonly redis: RedisService,
@@ -78,7 +111,7 @@ export class RbacCacheService implements OnModuleDestroy {
 
   /** 应用关闭时取消恢复重试，避免测试/热重载后残留定时器 */
   onModuleDestroy(): void {
-    this.cancelPermissionFlush();
+    this.cancelVersionFlush();
   }
 
   /**
@@ -159,28 +192,38 @@ export class RbacCacheService implements OnModuleDestroy {
 
   /** 失效菜单相关缓存：先递增版本号，再删除树/全量缓存 */
   async invalidateMenuCaches(): Promise<void> {
-    try {
-      await this.redis.incr(REDIS_KEYS.CACHE_MENUS_VERSION, CACHE_VERSION_TTL);
-    } catch (err) {
-      this.logger.warn("递增菜单缓存版本失败", (err as Error).message);
-    }
-    await Promise.all([
-      this.safeDel(REDIS_KEYS.CACHE_MENUS_TREE),
-      this.safeDel(REDIS_KEYS.CACHE_MENUS_ALL),
-    ]);
+    await this.invalidateVersionedCaches(
+      REDIS_KEYS.CACHE_MENUS_VERSION,
+      "递增菜单缓存版本失败",
+      [REDIS_KEYS.CACHE_MENUS_TREE, REDIS_KEYS.CACHE_MENUS_ALL],
+    );
   }
 
   /** 失效部门相关缓存：先递增版本号，再删除树/扁平缓存 */
   async invalidateDeptCaches(): Promise<void> {
-    try {
-      await this.redis.incr(REDIS_KEYS.CACHE_DEPTS_VERSION, CACHE_VERSION_TTL);
-    } catch (err) {
-      this.logger.warn("递增部门缓存版本失败", (err as Error).message);
+    await this.invalidateVersionedCaches(
+      REDIS_KEYS.CACHE_DEPTS_VERSION,
+      "递增部门缓存版本失败",
+      [REDIS_KEYS.CACHE_DEPTS_TREE, REDIS_KEYS.CACHE_DEPTS_FLAT],
+    );
+  }
+
+  /**
+   * 版本号驱动的缓存失效
+   *
+   * 版本号递增与 key 删除任一失败都登记补偿：只补递增版本号即可让
+   * 旧缓存不可达，不必记住每个具体 key。
+   */
+  private async invalidateVersionedCaches(
+    versionKey: string,
+    failureMessage: string,
+    cacheKeys: readonly string[],
+  ): Promise<void> {
+    const bumped = await this.bumpVersion(versionKey, failureMessage);
+    const deleted = await Promise.all(cacheKeys.map((key) => this.safeDel(key)));
+    if (!bumped || deleted.includes(false)) {
+      this.scheduleVersionFlush(versionKey);
     }
-    await Promise.all([
-      this.safeDel(REDIS_KEYS.CACHE_DEPTS_TREE),
-      this.safeDel(REDIS_KEYS.CACHE_DEPTS_FLAT),
-    ]);
   }
 
   /**
@@ -192,7 +235,7 @@ export class RbacCacheService implements OnModuleDestroy {
     const client = this.redis.getClient();
 
     if (await this.bumpGlobalPermissionVersions()) {
-      this.cancelPermissionFlush();
+      this.resolveVersionFlush(RbacCacheService.PERMISSION_VERSION_KEYS);
       return;
     }
     // 版本推进失败说明 Redis 仍不可用：旧权限会存活到 5 分钟 TTL。
@@ -216,7 +259,12 @@ export class RbacCacheService implements OnModuleDestroy {
     }
   }
 
-  /** 清除用户状态缓存：先递增版本号，再删除状态缓存 */
+  /**
+   * 清除用户状态缓存：先递增版本号，再删除状态缓存
+   *
+   * 状态缓存 TTL 只有 30 秒，版本递增失败时不做恢复补偿：旧值会在
+   * 一个 TTL 内自然过期，且状态变更不涉及权限收紧。
+   */
   async clearUserStatusCache(userId: number | string): Promise<void> {
     try {
       await this.redis.incr(
@@ -339,6 +387,7 @@ export class RbacCacheService implements OnModuleDestroy {
       await this.redis.incr(key, CACHE_VERSION_TTL);
       return true;
     } catch (error) {
+      RBAC_CACHE_STATS.bumpFailures += 1;
       this.logger.warn(failureMessage, (error as Error).message);
       return false;
     }
@@ -364,14 +413,21 @@ export class RbacCacheService implements OnModuleDestroy {
     return dataScopeVersionOk && permissionVersionOk;
   }
 
-  /**
-   * 安排 Redis 恢复后的权限失效重试
-   *
-   * 只在故障期间生效：成功一次即取消；重试到上限（约覆盖 5 分钟
-   * 权限缓存 TTL）后放弃，此时旧值也已自然过期。
-   */
+  /** 权限失效补偿：Redis 恢复后补递增两个全局权限版本号 */
   private schedulePermissionFlush(): void {
-    this.pendingPermissionFlush = true;
+    for (const key of RbacCacheService.PERMISSION_VERSION_KEYS) {
+      this.scheduleVersionFlush(key);
+    }
+  }
+
+  /** 登记一个需要在 Redis 恢复后补递增的版本号 */
+  private scheduleVersionFlush(key: string): void {
+    this.pendingVersionBumps.add(key);
+    this.armFlushTimer();
+  }
+
+  /** 安排重试定时器（已有定时器时复用，退避按累计次数计算） */
+  private armFlushTimer(): void {
     if (this.flushTimer) return;
     const delay = Math.min(
       RbacCacheService.FLUSH_RETRY_BASE_MS * 2 ** this.flushAttempts,
@@ -379,34 +435,50 @@ export class RbacCacheService implements OnModuleDestroy {
     );
     this.flushTimer = setTimeout(() => {
       this.flushTimer = undefined;
-      void this.retryPermissionFlush();
+      void this.retryVersionFlush();
     }, delay);
     // 不阻止进程退出
     this.flushTimer.unref?.();
   }
 
-  /** 恢复重试：Redis 可用后主动递增全局版本 */
-  private async retryPermissionFlush(): Promise<void> {
-    if (!this.pendingPermissionFlush) return;
+  /** 恢复重试：逐个补递增失败过的版本号，全部成功即停止 */
+  private async retryVersionFlush(): Promise<void> {
+    if (this.pendingVersionBumps.size === 0) return;
     this.flushAttempts += 1;
 
-    if (await this.bumpGlobalPermissionVersions()) {
-      this.logger.log("Redis 已恢复，已主动失效旧权限缓存");
-      this.cancelPermissionFlush();
-      return;
+    for (const key of [...this.pendingVersionBumps]) {
+      if (await this.bumpVersion(key, `补递增缓存版本失败: ${key}`)) {
+        this.pendingVersionBumps.delete(key);
+        RBAC_CACHE_STATS.recoveredKeys += 1;
+      }
     }
 
-    if (this.flushAttempts >= RbacCacheService.FLUSH_MAX_ATTEMPTS) {
-      // 已超过权限缓存 TTL，旧值自然过期，停止重试
-      this.cancelPermissionFlush();
+    if (this.pendingVersionBumps.size === 0) {
+      this.logger.log("Redis 已恢复，已补做失败的缓存失效");
+      this.cancelVersionFlush();
       return;
     }
-    this.schedulePermissionFlush();
+    if (this.flushAttempts >= RbacCacheService.FLUSH_MAX_ATTEMPTS) {
+      // 已覆盖最长缓存 TTL，旧值自然过期，停止重试
+      RBAC_CACHE_STATS.abandonedKeys += this.pendingVersionBumps.size;
+      this.logger.warn(
+        `${this.pendingVersionBumps.size} 个缓存版本号补递增重试耗尽，旧缓存将自然过期`,
+      );
+      this.cancelVersionFlush();
+      return;
+    }
+    this.armFlushTimer();
   }
 
-  /** 取消待恢复的权限失效与重试定时器 */
-  private cancelPermissionFlush(): void {
-    this.pendingPermissionFlush = false;
+  /** 移除已完成的版本号；集合为空时取消重试 */
+  private resolveVersionFlush(keys: readonly string[]): void {
+    for (const key of keys) this.pendingVersionBumps.delete(key);
+    if (this.pendingVersionBumps.size === 0) this.cancelVersionFlush();
+  }
+
+  /** 取消全部待补失效与重试定时器 */
+  private cancelVersionFlush(): void {
+    this.pendingVersionBumps.clear();
     this.flushAttempts = 0;
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
@@ -414,11 +486,13 @@ export class RbacCacheService implements OnModuleDestroy {
     }
   }
 
-  private async safeDel(key: string): Promise<void> {
+  private async safeDel(key: string): Promise<boolean> {
     try {
       await this.redis.del(key);
+      return true;
     } catch (err) {
       this.logger.warn(`Redis 删除失败: ${key}`, (err as Error).message);
+      return false;
     }
   }
 }

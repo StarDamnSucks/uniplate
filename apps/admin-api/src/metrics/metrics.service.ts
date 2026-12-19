@@ -21,7 +21,7 @@ import {
   RedisService,
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
-import { LOGIN_LOG_STATS } from "@uniplate/system-core";
+import { LOGIN_LOG_STATS, RBAC_CACHE_STATS } from "@uniplate/system-core";
 import {
   buildRedisRuntimeSnapshot,
   parseRedisInfo,
@@ -326,6 +326,39 @@ export class MetricsService {
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(LOGIN_LOG_STATS.pending);
+    },
+  });
+
+  /**
+   * RBAC 缓存失效补偿指标
+   *
+   * 版本号递增失败意味着失效没生效，旧权限/菜单/部门树会存活到 TTL；
+   * recovered 是 Redis 恢复后补失效成功的 key 数，abandoned 是重试耗尽的。
+   */
+  private readonly rbacCacheBumpFailures = new Gauge({
+    name: "rbac_cache_version_bump_failures_total",
+    help: "RBAC 缓存版本号递增失败的累计次数",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(RBAC_CACHE_STATS.bumpFailures);
+    },
+  });
+
+  private readonly rbacCacheRecovered = new Gauge({
+    name: "rbac_cache_version_recovered_total",
+    help: "Redis 恢复后补递增成功的 RBAC 缓存版本号数量",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(RBAC_CACHE_STATS.recoveredKeys);
+    },
+  });
+
+  private readonly rbacCacheAbandoned = new Gauge({
+    name: "rbac_cache_version_abandoned_total",
+    help: "重试耗尽后放弃的 RBAC 缓存版本号数量（旧缓存将自然过期）",
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(RBAC_CACHE_STATS.abandonedKeys);
     },
   });
 
