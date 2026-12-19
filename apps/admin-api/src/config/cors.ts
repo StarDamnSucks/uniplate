@@ -1,7 +1,7 @@
 /**
  * @file CORS 来源解析
  *
- * `main.ts` 的 CORS 配置与 `AuthController` 的登录/刷新来源校验都必须基于
+ * `main.ts` 的 CORS 配置与 `AuthController` 的登录/刷新/登出来源校验都必须基于
  * 同一份来源列表。此前控制器直接读 `process.env.CORS_ORIGIN`，而 env.ts 的
  * 默认值只作用于校验后的对象、不回写 process.env —— 未显式设置该变量时
  * `allowed.length === 0` 会让来源校验静默关闭。这里把默认值集中到一处。

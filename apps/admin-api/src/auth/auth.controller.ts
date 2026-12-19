@@ -56,11 +56,12 @@ export class AuthController {
   ) {}
 
   /**
-   * 校验浏览器来源（登录 CSRF 防护）
+   * 校验浏览器来源（登录/刷新/登出 CSRF 防护）
    *
    * 登录/刷新是 @Public 接口，没有 CSRF token；攻击者页面可自动提交表单
-   * 把受害者登录进攻击者账号。浏览器跨站 POST 会带 Origin，这里要求它
-   * 必须命中 CORS_ORIGIN；非浏览器客户端（无 Origin）不受影响。
+   * 把受害者登录进攻击者账号。登出同样拒绝跨站强制登出。浏览器跨站 POST
+   * 会带 Origin，这里要求它必须命中 CORS_ORIGIN；非浏览器客户端（无 Origin）
+   * 不受影响。
    */
   private assertTrustedOrigin(req: Request): void {
     const origin = req.headers.origin;
@@ -259,7 +260,7 @@ export class AuthController {
   /**
    * 用户登出接口
    *
-   * 清除数据库中的 Refresh Token 和相关 Cookie。
+   * 校验受信 Origin 后清除数据库中的 Refresh Token 和相关 Cookie。
    *
    * @param req - Express 请求对象，包含 Authorization 头与 refresh cookie
    * @param res - Express 响应对象
@@ -275,6 +276,8 @@ export class AuthController {
   @ApiOperation({ summary: "登出" })
   @ApiOkResponse({ type: SuccessResponseDto })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // 不要求 CSRF token，但与登录/刷新共用 Origin 校验，拒绝跨站强制登出
+    this.assertTrustedOrigin(req);
     const { accessToken, refreshToken } =
       this.authHttp.extractLogoutParams(req);
     try {
