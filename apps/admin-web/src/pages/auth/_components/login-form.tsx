@@ -23,7 +23,8 @@ import { useSubmitGuard } from "@/hooks/use-submit-guard";
 
 const formSchema = z.object({
   username: z.string().min(1, { message: "请输入用户名" }),
-  password: z.string().min(6, { message: "密码至少6个字符" }),
+  // 登录不套用密码策略：历史短口令仍应能提交，是否匹配由后端认证服务判断
+  password: z.string().min(1, { message: "请输入密码" }),
 });
 
 export function LoginForm() {
