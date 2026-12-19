@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
 import { OPERATION_LOG_STATS } from "@uniplate/server-core";
-import { LOGIN_LOG_STATS } from "@uniplate/system-core";
+import { LOGIN_LOG_STATS, RBAC_CACHE_STATS } from "@uniplate/system-core";
 import { MetricsService } from "@/metrics/metrics.service";
 import {
   MetricsMiddleware,
@@ -101,6 +101,26 @@ describe("MetricsService", () => {
       expect(output).toContain("login_log_pending 3");
     } finally {
       Object.assign(LOGIN_LOG_STATS, previous);
+    }
+  });
+
+  it("RBAC 缓存失效补偿指标应读取共享统计", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const previous = { ...RBAC_CACHE_STATS };
+    Object.assign(RBAC_CACHE_STATS, {
+      bumpFailures: 6,
+      recoveredKeys: 4,
+      abandonedKeys: 2,
+    });
+
+    try {
+      const output = await new MetricsService().metrics();
+
+      expect(output).toContain("rbac_cache_version_bump_failures_total 6");
+      expect(output).toContain("rbac_cache_version_recovered_total 4");
+      expect(output).toContain("rbac_cache_version_abandoned_total 2");
+    } finally {
+      Object.assign(RBAC_CACHE_STATS, previous);
     }
   });
 
