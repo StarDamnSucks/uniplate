@@ -32,6 +32,53 @@ describe("buildOperationLogData", () => {
     expect(log.errorStack!.length).toBeLessThanOrEqual(4000);
   });
 
+  it("错误信息落库前应脱敏表名、源码路径与敏感键值", () => {
+    const log = buildOperationLogData({
+      ...base,
+      error: new Error(
+        "Invalid `prisma.sysUser.create()` invocation in /app/src/user.service.ts:12 " +
+          "password=secret123 token: abc.def",
+      ),
+    });
+
+    expect(log.errorStack).toContain("Error:");
+    expect(log.errorStack).toContain("<identifier>");
+    expect(log.errorStack).toContain("<path>");
+    expect(log.errorStack).toContain("password=***");
+    expect(log.errorStack).toContain("token=***");
+    expect(log.errorStack).not.toContain("sysUser");
+    expect(log.errorStack).not.toContain("/app/src");
+    expect(log.errorStack).not.toContain("secret123");
+    expect(log.errorStack).not.toContain("abc.def");
+  });
+
+  it("非 Error 异常落库前也应脱敏且保持单行", () => {
+    const log = buildOperationLogData({
+      ...base,
+      error: {
+        detail: "connect /var/lib/postgresql/data failed\npassword=secret123",
+      },
+    });
+
+    expect(log.errorStack).not.toContain("/var/lib");
+    expect(log.errorStack).not.toContain("secret123");
+    expect(log.errorStack).not.toContain("\n");
+    expect(log.errorStack).toContain("<path>");
+    expect(log.errorStack).toContain("password=***");
+  });
+
+  it("超长错误信息脱敏后仍应截断到最大长度", () => {
+    const log = buildOperationLogData({
+      ...base,
+      error: new Error(
+        `${"z".repeat(10_000)} /app/src/user.ts password=secret123`,
+      ),
+    });
+
+    expect(log.errorStack!.length).toBeLessThanOrEqual(4000);
+    expect(log.errorStack).not.toContain("secret123");
+  });
+
   it("超长 URL 应截断到数据库列长度", () => {
     const log = buildOperationLogData({
       ...base,
