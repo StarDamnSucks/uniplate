@@ -3,7 +3,8 @@
  */
 
 import { Logger } from "@nestjs/common";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { CACHE_TTL } from "@uniplate/server-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthTokenBlacklistService } from "../auth-token-blacklist.service";
 
 function createRedis() {
@@ -18,29 +19,52 @@ function createService(decode: (token: string) => unknown) {
 }
 
 describe("AuthTokenBlacklistService", () => {
+  const NOW = 1_700_000_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("应只存 SHA-256 哈希并以 Token 剩余有效期作为 TTL", async () => {
-    const exp = Math.floor(Date.now() / 1000) + 300;
-    const { service, redis } = createService(() => ({ exp }));
+  it("应只存 SHA-256 哈希并以 Token 剩余有效期作为 TTL（精确、无抖动）", async () => {
+    const { service, redis } = createService(() => ({ exp: NOW + 300 }));
 
     await service.blacklistAccessToken("raw-token");
 
     expect(redis.set).toHaveBeenCalledWith(
       expect.stringMatching(/^auth:blacklist:[0-9a-f]{64}$/),
       "1",
-      expect.any(Number),
+      300,
     );
-    const ttl = redis.set.mock.calls[0][2] as number;
-    expect(ttl).toBeGreaterThan(0);
-    expect(ttl).toBeLessThanOrEqual(300);
+  });
+
+  it("Token 剩余寿命超过兜底上限时不应截断 TTL", async () => {
+    // 黑名单必须覆盖 Token 仍可被验证的全部时间：一旦调大 Access Token 有效期，
+    // 按 CACHE_TTL.TOKEN_BLACKLIST 截断会让登出的 Token 提前恢复可用。
+    const remaining = CACHE_TTL.TOKEN_BLACKLIST + 3600;
+    const { service, redis } = createService(() => ({ exp: NOW + remaining }));
+
+    await service.blacklistAccessToken("raw-token");
+
+    expect(redis.set.mock.calls[0][2]).toBe(remaining);
+  });
+
+  it("无法解析 exp 时使用兜底 TTL", async () => {
+    const { service, redis } = createService(() => ({}));
+
+    await service.blacklistAccessToken("raw-token");
+
+    expect(redis.set.mock.calls[0][2]).toBe(CACHE_TTL.TOKEN_BLACKLIST);
   });
 
   it("已过期或无法解析的 Token 不应写入黑名单", async () => {
     const expired = createService(() => ({
-      exp: Math.floor(Date.now() / 1000) - 10,
+      exp: NOW - 10,
     }));
     await expired.service.blacklistAccessToken("expired");
     expect(expired.redis.set).not.toHaveBeenCalled();
@@ -53,7 +77,7 @@ describe("AuthTokenBlacklistService", () => {
   it("Redis 写入失败应告警但不抛出", async () => {
     const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
     const { service, redis } = createService(() => ({
-      exp: Math.floor(Date.now() / 1000) + 300,
+      exp: NOW + 300,
     }));
     redis.set.mockRejectedValue(new Error("redis down"));
 
