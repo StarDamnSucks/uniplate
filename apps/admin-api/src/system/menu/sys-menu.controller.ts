@@ -53,10 +53,11 @@ export class SysMenuController {
    * 获取管理用全量菜单树
    *
    * 返回包含已停用菜单和按钮类型在内的完整菜单树，
-   * 用于菜单管理页以及角色授权弹窗。
+   * 用于菜单管理页以及角色授权弹窗。必须持有菜单查看或角色授权权限，
+   * 仅持有 `system:role:list` 不能读取全量权限码。
    */
   @Get()
-  @RequireAnyPermissions("system:menu:list", "system:role:list")
+  @RequireAnyPermissions("system:menu:list", "system:role:grant")
   @ApiOperation({ summary: "查询全部菜单（管理用，含按钮与停用项）" })
   @ApiOkResponse({ type: [MenuResponseDto] })
   async listAll(): Promise<MenuResponseDto[]> {

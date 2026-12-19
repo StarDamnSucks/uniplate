@@ -76,6 +76,11 @@ describe("角色管理模块 (controller)", () => {
           expect(res.body.code).toBe(0);
           expect(res.body.data).toHaveLength(1);
           expectSwaggerShape("RoleOptionDto", res.body.data[0]);
+        })
+        .then(() => {
+          expect(mockSysRoleService.listOptions).toHaveBeenCalledWith(
+            expect.objectContaining({ id: "1", isAdmin: true }),
+          );
         });
     });
   });

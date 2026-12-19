@@ -723,4 +723,58 @@ describe("审查整改集成测试（真实权限守卫）", () => {
 
     expect(response.status).toBe(400);
   });
+
+  it("非超管角色选项仅返回其可授予的启用角色", async () => {
+    const operator = await createUser({
+      username: `itest_rev_options_${ts}`,
+    });
+    const ownRole = await createRoleWithPermissions(
+      `itest_rev_own_${ts}`,
+      ["system:user:add"],
+    );
+    const otherRole = await createRoleWithPermissions(
+      `itest_rev_other_${ts}`,
+      [],
+    );
+    const disabledOwnRole = await prisma.sysRole.create({
+      data: {
+        roleName: `itest_rev_disabled_${ts}`.slice(0, 32),
+        roleKey: `itest_rev_disabled_${ts}`,
+        roleSort: 99,
+        dataScope: 1,
+        status: 0,
+      },
+    });
+    const systemRole = await prisma.sysRole.create({
+      data: {
+        roleName: `itest_rev_system_${ts}`.slice(0, 32),
+        roleKey: `itest_rev_system_${ts}`,
+        roleSort: 100,
+        dataScope: 1,
+        status: 1,
+        isSystem: true,
+      },
+    });
+    await prisma.sysUserRole.createMany({
+      data: [
+        { userId: operator.userId, roleId: ownRole.roleId },
+        { userId: operator.userId, roleId: disabledOwnRole.roleId },
+      ],
+    });
+    await clearUserCaches(operator.userId);
+    const token = await login(operator.username);
+
+    const response = await request(app.getHttpServer())
+      .get("/sys-roles/options")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(200);
+    const returnedIds = (
+      response.body.data as Array<{ roleId: string }>
+    ).map((role) => String(role.roleId));
+    expect(returnedIds).toContain(String(ownRole.roleId));
+    expect(returnedIds).not.toContain(String(otherRole.roleId));
+    expect(returnedIds).not.toContain(String(disabledOwnRole.roleId));
+    expect(returnedIds).not.toContain(String(systemRole.roleId));
+  });
 });

@@ -33,6 +33,7 @@ import type {
 } from "./dto/role-response.dto";
 import { RoleAuthzService } from "./role-authz.service";
 import { RoleGrantService } from "./role-grant.service";
+import { findUserRoleIds } from "../rbac/queries/role-membership-query";
 
 /** 角色响应字段（排除生成列 roleKeySearch） */
 const ROLE_SELECT = {
@@ -81,10 +82,31 @@ export class SysRoleService {
     private readonly roleAuthzService: RoleAuthzService,
   ) {}
 
-  /** 获取表单选项用的启用角色列表 */
-  async listOptions() {
+  /**
+   * 获取表单选项用的启用角色列表
+   *
+   * 非超管只能授予自己已持有的角色（与用户域的 `assertCanAssignRoles`
+   * 同口径），因此只返回数据库实时关联中启用且未删除的角色，
+   * 避免低权账号通过选项接口枚举全部角色元数据。
+   *
+   * @param currentUser - 当前登录用户（可授予范围过滤，必填）
+   */
+  async listOptions(currentUser: CurrentUser) {
+    let grantableRoleIds: bigint[] | undefined;
+    if (!currentUser.isAdmin) {
+      grantableRoleIds = await findUserRoleIds(
+        this.prisma,
+        BigInt(currentUser.id),
+        "active",
+      );
+      if (grantableRoleIds.length === 0) return [];
+    }
+
     return this.prisma.sysRole.findMany({
-      where: { status: 1 },
+      where: {
+        status: 1,
+        ...(grantableRoleIds ? { roleId: { in: grantableRoleIds } } : {}),
+      },
       select: ROLE_OPTION_SELECT,
       orderBy: [{ roleSort: "asc" }, { roleId: "asc" }],
     });
