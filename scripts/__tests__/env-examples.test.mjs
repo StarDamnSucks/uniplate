@@ -48,6 +48,65 @@ test("packages/database/.env.example 应包含 Prisma CLI 所需的键", () => {
   assert.equal(keys.get("NODE_ENV"), "development");
 });
 
+test("staging 模板复用生产 compose 变量并显式开启 Swagger", () => {
+  const prod = readKeys(".env.prod.example");
+  const staging = readKeys(".env.staging.example");
+
+  assert.equal(staging.get("NODE_ENV"), "production");
+  assert.equal(staging.get("SWAGGER_ENABLED"), "true");
+
+  // 生产模板的每个变量都必须在 staging 模板中有对应项，避免后续新增接线时漏同步；
+  // staging 只允许多出用于说明独立部署的 NODE_ENV。
+  for (const key of prod.keys()) {
+    assert.ok(staging.has(key), `.env.staging.example 缺少 ${key}`);
+  }
+  const stagingOnly = [...staging.keys()].filter((key) => !prod.has(key));
+  assert.deepEqual(stagingOnly, ["NODE_ENV"]);
+});
+
+test(".gitignore 允许提交 staging 模板但仍忽略真实 .env.staging", () => {
+  const ignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
+  assert.match(ignore, /^!\.env\.staging\.example$/m);
+  assert.doesNotMatch(ignore, /^!\.env\.staging$/m);
+});
+
+test("staging 文档与代码定义一致并给出可复现的启动步骤", () => {
+  const envSource = fs.readFileSync(
+    path.join(ROOT, "apps/admin-api/src/config/env.ts"),
+    "utf8",
+  );
+  // 方案 A 的定义依赖 NODE_ENV 枚举不包含 staging；若未来改为方案 B，需同步重写
+  // 本测试与 staging 文档，避免文档声称“没有 staging 枚举”而代码已支持。
+  assert.match(
+    envSource,
+    /NODE_ENV:\s*z\.enum\(\["development",\s*"test",\s*"production"\]\)/,
+  );
+
+  for (const doc of [
+    "README.md",
+    "docs/database/operations-runbook.md",
+    "docs/database/staging-runbook.md",
+  ]) {
+    const content = fs.readFileSync(path.join(ROOT, doc), "utf8");
+    assert.match(content, /NODE_ENV=production/, `${doc} 未说明 staging 的 NODE_ENV`);
+    assert.match(content, /SWAGGER_ENABLED=true/, `${doc} 未说明 staging 开启 Swagger`);
+  }
+
+  const runbook = fs.readFileSync(
+    path.join(ROOT, "docs/database/staging-runbook.md"),
+    "utf8",
+  );
+  for (const step of [
+    "install -m 600 .env.staging.example .env.staging",
+    "docker compose -f docker-compose.prod.yml --env-file .env.staging up -d --build",
+    "docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed",
+    "scripts/setup-db-roles.sql",
+    "https://staging-admin.example.com/api/swagger/",
+  ]) {
+    assert.ok(runbook.includes(step), `staging-runbook.md 缺少启动/验收步骤：${step}`);
+  }
+});
+
 test("文档中的 seed 命令必须显式带上 NODE_ENV=development", () => {
   for (const doc of ["README.md", "CONTRIBUTING.md"]) {
     const content = fs.readFileSync(path.join(ROOT, doc), "utf8");

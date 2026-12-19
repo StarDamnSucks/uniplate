@@ -29,7 +29,7 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`。独立部署（docker/k8s/pm2）必须显式设置 |
+| `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`（没有 `staging` 枚举）。独立部署（docker/k8s/pm2）必须显式设置；staging 按 `production` 运行并额外设置 `SWAGGER_ENABLED=true`，见 [staging-runbook.md](./staging-runbook.md) |
 | `PORT` | 否 | 默认 8080 |
 | `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` | 本地开发必填 | pgAdmin 登录邮箱与口令（根目录 `.env`）；compose 无默认值，未设置或为空拒绝启动 |
 | `DATABASE_URL` / `APP_DATABASE_URL` | 是 | API 运行账号连接串（含 `DB_CONNECTION_LIMIT`、`DB_POOL_TIMEOUT`、`DB_STATEMENT_TIMEOUT_MS` 相关参数） |
@@ -43,7 +43,7 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | `METRICS_ENABLED` / `METRICS_TOKEN` | 否/生产必填 | `/metrics` 开关与 Bearer 保护（常量时间比较） |
 | `ADMIN_IP_ALLOWLIST` | 否 | 逗号分隔 IP/CIDR；需配合正确的 `TRUST_PROXY` |
 | `IP_GEO_API_URL` | 否 | 登录日志归属地查询，`{ip}` 占位；默认不外发 |
-| `SWAGGER_ENABLED` | 否 | 生产默认关闭 |
+| `SWAGGER_ENABLED` | 否 | 生产与 staging 默认关闭；staging 显式设为 `true` 开启 `/swagger` |
 | `LOG_RETENTION_DAYS` | 否 | 在线日志保留天数，默认 180，`0` 关闭整套保留任务 |
 | `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
 | `LOG_ARCHIVE_BATCH_SIZE` / `LOG_ARCHIVE_MAX_BATCHES` | 否 | 归档批量，默认 5000 / 100 |
@@ -51,6 +51,8 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | `POSTGRES_WAL_ARCHIVE_DIR` | 否 | WAL 归档宿主目录（bind mount），默认 `./backups/wal-archive`；内容等同数据库，见第 5.2 节 |
 
 完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
+
+Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SWAGGER_ENABLED=true`，复用生产校验与 `docker-compose.prod.yml`，变量模板见 [`.env.staging.example`](../../.env.staging.example)，隔离、首次启动与验收步骤见 [staging-runbook.md](./staging-runbook.md)。
 
 ### 2.1 连接池容量规划
 
