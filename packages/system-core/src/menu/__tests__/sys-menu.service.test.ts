@@ -399,6 +399,37 @@ describe("SysMenuService", () => {
       ).rejects.toThrow(ForbiddenException);
       expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
     });
+
+    it("非超管创建菜单时不能设置路由路径、菜单类型、状态或元信息", async () => {
+      const forbiddenPayloads = [
+        { menuName: "越权路径", path: "/evil" },
+        { menuName: "越权类型", menuType: 1 },
+        { menuName: "越权状态", status: 0 },
+        { menuName: "越权元信息", metaInfo: '{"icon":"shield"}' },
+      ];
+      for (const payload of forbiddenPayloads) {
+        await expect(service.create(payload, normalUser)).rejects.toThrow(
+          ForbiddenException,
+        );
+      }
+      expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管可以创建仅含默认值的目录菜单", async () => {
+      mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 2 });
+      await service.create(
+        {
+          menuName: "普通目录",
+          menuType: 0,
+          status: 1,
+          path: null,
+          metaInfo: "{}",
+          parentId: "0",
+        },
+        normalUser,
+      );
+      expect(mockPrisma.sysMenu.create).toHaveBeenCalled();
+    });
   });
 
   describe("update", () => {
@@ -615,6 +646,27 @@ describe("SysMenuService", () => {
       await expect(
         service.update(BigInt(1), { path: "/evil" }, normalUser),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it("非超管不能修改菜单元信息", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(2),
+        permission: null,
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+        metaInfo: '{"icon":"old"}',
+      });
+
+      await expect(
+        service.update(
+          BigInt(1),
+          { metaInfo: '{"icon":"shield"}' },
+          normalUser,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
     });
 
     it("非超管可以维护名称等展示字段", async () => {
