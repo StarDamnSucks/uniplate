@@ -41,26 +41,78 @@ describe("buildOperationLogData", () => {
     expect(log.requestUrl!.length).toBeLessThanOrEqual(512);
   });
 
-  it("URL 查询串中的敏感参数应打码，其余参数保持原样", () => {
+  it("URL 查询串中的敏感参数应打码，其余参数也只保留参数名", () => {
     const log = buildOperationLogData({
       ...base,
       url: "/auth/login?username=admin&password=p%40ss&csrf_token=abc&page=2",
     });
 
     expect(log.requestUrl).toBe(
-      "/auth/login?username=admin&password=***&csrf_token=***&page=2",
+      "/auth/login?username=***&password=***&csrf_token=***&page=***",
     );
   });
 
-  it("URL 查询串中的敏感键名应解码后再匹配", () => {
+  it("URL 查询串中的编码键名应保持原样，参数值应打码", () => {
     const log = buildOperationLogData({
       ...base,
       url: "/auth/login?pass%77ord=secret&email=a%40b.com",
     });
 
+    expect(log.requestUrl).toBe("/auth/login?pass%77ord=***&email=***");
+  });
+
+  it("URL 查询串中的 PII 参数值不得以明文落库", () => {
+    const log = buildOperationLogData({
+      ...base,
+      url:
+        "/sys-users?email=alice%40example.com&phone=13800138000" +
+        "&mobile=13900139000&idCard=110101199001011234" +
+        "&username=alice&page=2",
+    });
+
     expect(log.requestUrl).toBe(
-      "/auth/login?pass%77ord=***&email=a%40b.com",
+      "/sys-users?email=***&phone=***&mobile=***&idCard=***&username=***&page=***",
     );
+    expect(log.requestUrl).not.toContain("alice");
+    expect(log.requestUrl).not.toContain("13800138000");
+    expect(log.requestUrl).not.toContain("13900139000");
+    expect(log.requestUrl).not.toContain("110101199001011234");
+  });
+
+  it("URL 查询串中重复参数、多等号值与无值参数应正确处理", () => {
+    const log = buildOperationLogData({
+      ...base,
+      url:
+        "/search?q=email%3Dalice%40example.com&tag=a&tag=b&flag" +
+        "&token=x=y&next=/a?email=z&empty=",
+    });
+
+    expect(log.requestUrl).toBe(
+      "/search?q=***&tag=***&tag=***&flag&token=***&next=***&empty=***",
+    );
+    expect(log.requestUrl).not.toContain("alice");
+  });
+
+  it("超长 URL 应先打码查询串再截断，截断后不得泄露 PII", () => {
+    const log = buildOperationLogData({
+      ...base,
+      url:
+        `/sys-users?filter=${"a".repeat(400)}` +
+        "&email=alice%40example.com&phone=13800138000",
+    });
+
+    expect(log.requestUrl!.length).toBeLessThanOrEqual(512);
+    expect(log.requestUrl).toContain("&email=***");
+    expect(log.requestUrl).not.toContain("alice");
+    expect(log.requestUrl).not.toContain("13800138000");
+  });
+
+  it("无查询串的 URL 应保持原样", () => {
+    for (const url of ["/sys-users", "/sys-users?"]) {
+      const log = buildOperationLogData({ ...base, url });
+
+      expect(log.requestUrl).toBe(url);
+    }
   });
 
   it("用户名应保留完整的 64 字符，不再截断到 32", () => {

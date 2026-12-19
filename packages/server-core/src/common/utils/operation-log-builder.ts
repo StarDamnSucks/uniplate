@@ -11,7 +11,6 @@
  */
 
 import { maskSensitiveFields, safeStringify } from "./mask-sensitive-field";
-import { isSensitiveKey } from "../constants/sensitive-keys";
 import type { OperationLogPayload } from "../interfaces/operation-log-writer";
 
 /** 操作日志保存参数 */
@@ -54,15 +53,15 @@ function truncate(value: string, max: number): string {
 }
 
 /**
- * 对 URL 查询串中的敏感参数打码
+ * 对 URL 查询串中的全部参数值打码
  *
- * 操作日志会原样保存请求 URL，`?token=...&password=...` 这类查询参数
- * 一旦落库就等同泄露凭据。这里按 {@link isSensitiveKey} 的同一份敏感键
- * 清单逐项打码，同时保留其余参数与非敏感值的原始编码（不重新序列化，
- * 避免 `%20` 被改写成 `+` 之类的无意义漂移）。
+ * 操作日志会保存请求 URL，查询串既可能带凭据，也可能带邮箱、手机号、
+ * 证件号、用户名等 PII；仅按敏感键清单匹配会漏掉不断新增的业务字段。
+ * 因此统一只保留原始参数名、参数顺序与分隔结构，所有参数值替换为 `***`
+ * （不重新序列化，避免 `%20` 被改写成 `+` 之类的无意义漂移）。
  *
  * @param url - 原始请求 URL
- * @returns 敏感查询参数值替换为 `***` 的 URL
+ * @returns 查询参数值替换为 `***` 的 URL
  */
 function maskUrlQuery(url: string): string {
   const queryIndex = url.indexOf("?");
@@ -74,15 +73,9 @@ function maskUrlQuery(url: string): string {
 
   const masked = query.split("&").map((pair) => {
     const equalsIndex = pair.indexOf("=");
-    const rawKey = equalsIndex === -1 ? pair : pair.slice(0, equalsIndex);
-    let key = rawKey;
-    try {
-      key = decodeURIComponent(rawKey);
-    } catch {
-      // 非法百分号编码：按原始键名匹配，不能让日志构建抛错
-    }
-    if (!isSensitiveKey(key)) return pair;
-    return `${rawKey}=***`;
+    // 无值参数没有内容可泄露，保持原样；带值参数只保留原始参数名
+    if (equalsIndex === -1) return pair;
+    return `${pair.slice(0, equalsIndex)}=***`;
   });
 
   return `${path}?${masked.join("&")}`;
@@ -177,8 +170,7 @@ export function buildOperationLogData(
     operationResult: safeStringify(maskSensitiveFields(data)),
     status,
     errorStack: error ? serializeError(error) : "",
-    costTime:
-      params.costTime ?? Math.max(0, Date.now() - params.startTime),
+    costTime: params.costTime ?? Math.max(0, Date.now() - params.startTime),
     operationTime: new Date(),
   };
 }
