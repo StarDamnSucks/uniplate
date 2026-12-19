@@ -22,6 +22,7 @@ import * as crypto from "crypto";
 import { CurrentUser } from "@uniplate/server-core";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
+import { RedisDegradedLogger } from "@uniplate/server-core";
 import {
   CACHE_TTL,
   REDIS_KEYS,
@@ -67,6 +68,8 @@ interface JwtPayload {
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   private readonly logger = new Logger(JwtStrategy.name);
+  /** Redis 故障期间的降级日志节流器 */
+  private readonly redisLog = new RedisDegradedLogger(this.logger);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -117,6 +120,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         const isBlacklisted = await this.redis.get(
           `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
         );
+        this.redisLog.success();
         if (isBlacklisted) {
           throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "令牌已失效" });
         }
@@ -125,9 +129,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       // 如果是 UnauthorizedException 则直接抛出
       if (error instanceof UnauthorizedException) throw error;
       // Redis 不可用时放行（Access Token 有效期仅 15 分钟，自然过期即可）
-      // 但记录警告日志以便监控
-      this.logger.warn(
+      // 日志由节流器合并，避免故障期间每个请求刷屏
+      this.redisLog.failure(
         "Redis 不可用，JWT 黑名单检查跳过（Access Token 将在 15 分钟内自然过期）",
+        error,
       );
     }
 
@@ -147,6 +152,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     try {
       statusVersion = (await this.redis.get(statusVersionKey)) ?? "0";
       const cachedStatus = await this.redis.get(statusKey);
+      this.redisLog.success();
       if (cachedStatus !== null) {
         const parsed = JSON.parse(cachedStatus) as {
           status?: number;
@@ -166,9 +172,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         }
         // 兼容旧版本缓存的纯数字值：视为未命中，重新查库
       }
-    } catch {
+    } catch (error) {
       // Redis 不可用或缓存格式异常时回退数据库，且跳过回写
       statusVersion = null;
+      this.redisLog.failure("Redis 用户状态缓存读取失败，回退数据库", error);
     }
 
     if (!authState) {
@@ -202,8 +209,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             JSON.stringify({ ...authState, v: statusVersion }),
             String(withTtlJitter(CACHE_TTL.USER_STATUS)),
           );
-        } catch {
+          this.redisLog.success();
+        } catch (error) {
           // 缓存写入失败不影响认证结果
+          this.redisLog.failure("Redis 用户状态缓存回写失败", error);
         }
       }
     }

@@ -11,6 +11,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { RedisService } from "../../infrastructure/redis/redis.service";
 import { withTtlJitter } from "../../infrastructure/redis/redis.constants";
+import { RedisDegradedLogger } from "../../infrastructure/redis/redis-degraded-logger";
 
 /** BigInt 安全的 JSON 序列化 */
 function safeStringify(value: unknown): string {
@@ -99,6 +100,8 @@ const RENEW_LOCK_LUA = `
 @Injectable()
 export class CacheHelper {
   private readonly logger = new Logger(CacheHelper.name);
+  /** Redis 故障期间的降级日志节流器 */
+  private readonly redisLog = new RedisDegradedLogger(this.logger);
 
   constructor(private readonly redis: RedisService) {}
 
@@ -176,17 +179,16 @@ export class CacheHelper {
             versioned.versionKey,
           );
           version = snapshot.version;
+          this.redisLog.success();
           return snapshot.value;
         }
         const cached = await this.redis.get(key);
+        this.redisLog.success();
         if (cached === null) return undefined;
         return JSON.parse(cached) as T;
       } catch (err) {
         if (versioned) version = undefined;
-        this.logger.warn(
-          `Redis 读取失败，降级查询: ${key}`,
-          (err as Error).message,
-        );
+        this.redisLog.failure(`Redis 读取失败，降级查询: ${key}`, err);
         return undefined;
       }
     };
@@ -211,7 +213,9 @@ export class CacheHelper {
       await this.redis
         .getClient()
         .eval(unlockScript, 1, lockKey, lockValue)
-        .catch(() => {});
+        .catch((err: unknown) => {
+          this.redisLog.failure(`分布式锁释放失败: ${key}`, err);
+        });
     };
     /** 锁是否已丢失（续期时发现锁不再属于本实例） */
     let lockLost = false;
@@ -221,6 +225,7 @@ export class CacheHelper {
         const renewed = await this.redis
           .getClient()
           .eval(RENEW_LOCK_LUA, 1, lockKey, lockValue, String(lockTtl));
+        this.redisLog.success();
         // 返回 0 表示锁已过期并被其他请求持有，此时不能再认为互斥成立
         if (Number(renewed) === 0) {
           if (!lockLost) {
@@ -231,7 +236,7 @@ export class CacheHelper {
           lockLost = true;
         }
       } catch (err) {
-        this.logger.warn(`分布式锁续期失败: ${key}`, (err as Error).message);
+        this.redisLog.failure(`分布式锁续期失败: ${key}`, err);
       }
     };
 
@@ -242,9 +247,10 @@ export class CacheHelper {
         .getClient()
         .set(lockKey, lockValue, "EX", lockTtl, "NX");
     } catch (err) {
-      this.logger.warn(`分布式锁获取失败: ${key}`, (err as Error).message);
+      this.redisLog.failure(`分布式锁获取失败: ${key}`, err);
       return await factory();
     }
+    this.redisLog.success();
 
     /** 执行 factory 并按版本安全回写（undefined 不写缓存） */
     const runFactory = async (): Promise<T> => {
@@ -269,8 +275,9 @@ export class CacheHelper {
               withTtlJitter(ttl),
             );
           }
+          this.redisLog.success();
         } catch (err) {
-          this.logger.warn(`Redis 写入失败: ${key}`, (err as Error).message);
+          this.redisLog.failure(`Redis 写入失败: ${key}`, err);
         }
       }
       return value;

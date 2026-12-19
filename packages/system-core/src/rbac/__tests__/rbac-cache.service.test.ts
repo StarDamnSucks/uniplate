@@ -51,6 +51,43 @@ describe("RbacCacheService", () => {
       expect(calls).toContain("del:cache:depts:tree");
       expect(calls).toContain("del:cache:depts:flat");
     });
+
+    it("Redis 持续故障时合并告警，恢复后记录一条恢复日志", async () => {
+      const warn = vi
+        .spyOn(Logger.prototype, "warn")
+        .mockImplementation(() => {});
+      const log = vi
+        .spyOn(Logger.prototype, "log")
+        .mockImplementation(() => {});
+      warn.mockClear();
+      log.mockClear();
+
+      const connectionError = () => {
+        const error: NodeJS.ErrnoException = new Error(
+          "connect ECONNREFUSED 127.0.0.1:6379",
+        );
+        error.code = "ECONNREFUSED";
+        return error;
+      };
+      mockRedis.incr.mockRejectedValue(connectionError());
+      mockRedis.del.mockRejectedValue(connectionError());
+
+      for (let i = 0; i < 100; i++) {
+        await service.invalidateDeptCaches();
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // Redis 恢复：下一次成功操作应输出一条恢复日志
+      mockRedis.incr.mockResolvedValue(1);
+      mockRedis.del.mockResolvedValue(1);
+      await service.invalidateDeptCaches();
+
+      const recovered = log.mock.calls.filter(([message]) =>
+        String(message).includes("Redis 连接已恢复"),
+      );
+      expect(recovered).toHaveLength(1);
+    });
   });
 
   describe("clearUserPermissionCache", () => {
