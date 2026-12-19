@@ -2,6 +2,10 @@ packages:
   - "apps/*"
   - "packages/*"
 
+# 只允许在 .nvmrc 已验证的 Node 主版本上安装依赖；
+# 与根 package.json 的 engines.node 上下限保持一致，避免仅告警后仍然安装。
+engineStrict: true
+
 # 供应链策略（#249）：
 # - 新发布的版本冷却 3 天（4320 分钟）再安装，留出投毒版本被发现和撤下的窗口；
 #   确实需要立刻用某个版本时，把包名加进 minimumReleaseAgeExclude。
