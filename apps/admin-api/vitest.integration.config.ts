@@ -39,7 +39,8 @@ export default defineConfig({
       LOG_RETENTION_DAYS: "7",
     },
     pool: "forks",
-    singleFork: true,
+    // Vitest 4 移除了旧的单 fork 选项，用 maxWorkers 限制为单个 worker。
+    maxWorkers: 1,
     // 多个 spec 共享同一个 Testcontainers 数据库，必须串行执行，
     // 否则 fixtures 的 resetDatabase 会与其它文件互相清库/抢 ID。
     fileParallelism: false,
