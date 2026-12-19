@@ -84,6 +84,8 @@ export function maskValue(
 ): string {
   const text = value?.trim();
   if (!text) return EMPTY_PLACEHOLDER;
+  // 服务端已掩码的值保持不变，避免兜底掩码二次变形
+  if (text.includes("*")) return text;
 
   switch (kind) {
     case "phone":

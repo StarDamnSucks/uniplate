@@ -15,6 +15,8 @@ import type {
   DtoConforms,
   Expect,
 } from "@uniplate/server-core";
+import type { SensitiveAccessRequestInfo } from "../log/sensitive-access-audit.service";
+import type { SensitiveFieldsResponseDto } from "../log/dto/sensitive-access.dto";
 import type {
   UserDetailResponseDto,
   UserListItemResponseDto,
@@ -38,6 +40,21 @@ export class SysUserService {
   /** 查询用户列表 */
   list(query: ListUserDto, currentUser: CurrentUser) {
     return this.query.list(query, currentUser);
+  }
+
+  /** 查看用户敏感字段（带数据范围校验与服务端审计） */
+  revealSensitiveFields(
+    id: bigint,
+    field: string | undefined,
+    currentUser: CurrentUser,
+    requestInfo: SensitiveAccessRequestInfo,
+  ): Promise<SensitiveFieldsResponseDto> {
+    return this.query.revealSensitiveFields(
+      id,
+      field,
+      currentUser,
+      requestInfo,
+    );
   }
 
   /** 创建用户 */

@@ -8,10 +8,11 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { buildTree } from "@uniplate/server-core";
+import { buildTree, maskPii } from "@uniplate/server-core";
 import type {
   DtoConforms,
   Expect,
+  PiiKind,
   Serialized,
   TreeNode,
 } from "@uniplate/server-core";
@@ -51,6 +52,64 @@ type _DeptTreeMatchesDto = Expect<DtoConforms<DeptTreeNode, DeptResponseDto>>;
 
 /** 祖先节点不下发的 PII 字段 */
 type DeptPiiField = "leaderName" | "phone" | "email";
+
+/**
+ * 部门响应中需要掩码的 PII 字段
+ *
+ * 部门树、增删改响应一律下发掩码值；完整值只能通过带审计的
+ * `GET /sys-depts/:id/sensitive` 获取。
+ *
+ * 负责人姓名不下发掩码：它是列表的主要可读信息，且现有 UI 一直明文展示；
+ * 电话与邮箱才是需要隐藏的联系方式。
+ */
+export const DEPT_PII_FIELDS = {
+  phone: "phone",
+  email: "email",
+} as const satisfies Partial<Record<DeptPiiField, PiiKind>>;
+
+/** 部门可显式查看的敏感字段名 */
+export const DEPT_SENSITIVE_FIELDS = Object.keys(
+  DEPT_PII_FIELDS,
+) as (keyof typeof DEPT_PII_FIELDS)[];
+
+/** 含 PII 字段的任意部门行（树节点、创建/更新响应等） */
+interface DeptPiiCarrier {
+  leaderName: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+/**
+ * 掩码部门行中的 PII
+ *
+ * 泛型保留调用方的行结构，只替换联系方式字段的值；
+ * 字段值已掩码时保持不变（maskPii 幂等）。
+ *
+ * @param row - 部门行
+ * @returns 掩码后的同一结构
+ */
+export function maskDeptPii<T extends DeptPiiCarrier>(row: T): T {
+  const masked = {
+    ...row,
+    phone: maskPii(row.phone, DEPT_PII_FIELDS.phone) ?? null,
+    email: maskPii(row.email, DEPT_PII_FIELDS.email) ?? null,
+  };
+  // 展开泛型 T 后 TypeScript 无法证明仍是 T；字段类型本身未被改变
+  return masked as T;
+}
+
+/**
+ * 递归掩码部门树
+ *
+ * @param nodes - 部门树节点
+ * @returns 掩码后的部门树
+ */
+export function maskDeptTree(nodes: DeptTreeNode[]): DeptTreeNode[] {
+  return nodes.map((node) => ({
+    ...maskDeptPii(node),
+    children: maskDeptTree(node.children),
+  }));
+}
 
 /**
  * 对外响应节点

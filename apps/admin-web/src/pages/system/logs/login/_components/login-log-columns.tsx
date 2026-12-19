@@ -39,7 +39,7 @@ export function createLoginLogColumns({
           value={row.original.ipaddr}
           kind="ip"
           scene="login-log"
-          field="ipaddr"
+          field="ipAddress"
           targetId={row.original.id}
           permission={PERMISSIONS.monitorLogininforList}
           className="font-mono text-sm"

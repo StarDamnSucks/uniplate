@@ -8,6 +8,7 @@
 import { Module } from "@nestjs/common";
 import { ServerCoreModule } from "@uniplate/server-core";
 import { RbacModule } from "../rbac/rbac.module";
+import { SysLogModule } from "../log/sys-log.module";
 import { SysUserService } from "./sys-user.service";
 import { UserRoleService } from "./user-role.service";
 import { UserAuthzService } from "./user-authz.service";
@@ -15,7 +16,7 @@ import { UserQueryService } from "./user-query.service";
 import { UserWriteService } from "./user-write.service";
 
 @Module({
-  imports: [ServerCoreModule, RbacModule],
+  imports: [ServerCoreModule, RbacModule, SysLogModule],
   providers: [
     SysUserService,
     UserRoleService,

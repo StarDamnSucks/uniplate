@@ -9,7 +9,7 @@
  */
 
 import type { CurrentUser } from "@uniplate/server-core";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { SysUserService } from "../sys-user.service";
 import { UserAuthzService } from "../user-authz.service";
 import { UserQueryService } from "../user-query.service";
@@ -91,6 +91,10 @@ const mockCacheHelper = {
   clearAllPermissionCache: vi.fn(),
 };
 
+const mockSensitiveAudit = {
+  record: vi.fn().mockResolvedValue(undefined),
+};
+
 const mockUserRoleService = {
   assignRoles: vi.fn().mockResolvedValue(undefined),
   removeByUserIds: vi.fn().mockResolvedValue(0),
@@ -133,7 +137,11 @@ describe("SysUserService", () => {
       mockCacheHelper as any,
     );
     service = new SysUserService(
-      new UserQueryService(mockPrisma as any, mockCacheHelper as any),
+      new UserQueryService(
+        mockPrisma as any,
+        mockCacheHelper as any,
+        mockSensitiveAudit as any,
+      ),
       new UserWriteService(
         mockPrisma as any,
         mockCacheHelper as any,
@@ -1610,6 +1618,58 @@ describe("SysUserService", () => {
       await expect(
         service.list({ pageNum: -1, pageSize: -10 }, adminUser),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe("revealSensitiveFields", () => {
+    const requestInfo = {
+      method: "GET",
+      url: "/sys-users/1/sensitive",
+      ip: "127.0.0.1",
+    };
+
+    it("应在数据范围内返回字段并写审计", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        email: "a@b.com",
+        phoneNumber: "13800138000",
+        loginIp: "10.0.0.1",
+      });
+
+      const result = await service.revealSensitiveFields(
+        1n,
+        "email",
+        adminUser,
+        requestInfo,
+      );
+
+      expect(result).toEqual({ fields: { email: "a@b.com" } });
+      expect(mockSensitiveAudit.record).toHaveBeenCalledWith(
+        { scene: "user-list", targetId: "1", fields: ["email"] },
+        adminUser,
+        requestInfo,
+      );
+    });
+
+    it("范围外或不存在时返回 404 且不写审计", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.revealSensitiveFields(1n, undefined, adminUser, requestInfo),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
+    });
+
+    it("拒绝白名单外字段", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        email: null,
+        phoneNumber: null,
+        loginIp: null,
+      });
+
+      await expect(
+        service.revealSensitiveFields(1n, "password", adminUser, requestInfo),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });
 });
