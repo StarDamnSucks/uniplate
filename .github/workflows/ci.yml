@@ -67,10 +67,11 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
-      # 生产依赖的已知 high/critical 漏洞必须阻断合并；
-      # 开发链漏洞由 PR 的 dependency-review 与依赖升级单独治理。
-      - name: 生产依赖漏洞扫描
-        run: pnpm audit --prod --audit-level high
+      # 已知 high/critical 依赖漏洞必须阻断合并，同时覆盖生产与开发依赖。
+      # 仓库未启用 GitHub Dependency Graph 时 dependency-review-action 会 403，
+      # 因此用全量 audit 作为 PR 与主分支共用的等效漏洞门禁。
+      - name: 依赖漏洞扫描
+        run: pnpm audit --audit-level high
 
       - name: 准备 env 文件
         run: |
@@ -137,25 +138,6 @@ jobs:
 
       - name: 覆盖率门禁
         run: pnpm check:coverage
-
-  dependency-review:
-    name: dependency-review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # 与 unit 的 pnpm audit 互补：只审查 PR 新增/升级的依赖，
-      # 同时覆盖运行时与开发依赖，避免新增高危依赖悄悄进入锁文件。
-      - name: 依赖漏洞审查
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
-          fail-on-scopes: runtime, development
 
   integration:
     name: integration
