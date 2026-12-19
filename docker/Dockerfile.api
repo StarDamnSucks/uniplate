@@ -25,20 +25,77 @@ COPY . .
 
 RUN pnpm -F @uniplate/database generate
 RUN pnpm -F admin-api build
-# 生产依赖裁剪：移除 devDependencies，保留 migrate 所需的 Prisma CLI
-RUN CI=true pnpm install --prod --frozen-lockfile
-# 重新生成 Prisma Client，确保裁剪后仍包含运行时引擎
-RUN pnpm -F @uniplate/database generate
+# 打包 seed 入口（esbuild）：运行时不再需要 ts-node / typescript / Prisma CLI。
+RUN pnpm -F @uniplate/database build
 
-# seed 专用入口：复用 builder 的依赖树执行 prisma/seed.ts，
-# api 运行镜像不再承担 seed 职责（也不再需要 ts-node 入口）。
-FROM builder AS seed
+# 组装最小运行目录：API 与 seed 的业务 JS 已由 esbuild 全部打进 bundle，
+# 运行时只需要 Prisma 客户端入口与当前平台的查询引擎。
+# 不整体复制 @prisma/client/runtime（约 73MB，几乎全是 wasm/edge/类型声明）
+# 与 pnpm 虚拟 store（数百 MB，含其他 workspace 与 devDependencies）。
+RUN set -eu; \
+    PRISMA_MODULES="$(node -e "console.log(require('path').dirname(require('path').dirname(require('fs').realpathSync('apps/admin-api/node_modules/@prisma/client'))))")"; \
+    mkdir -p /runtime/node_modules/@prisma/client/runtime \
+             /runtime/node_modules/.prisma/client \
+             /runtime/apps/admin-api \
+             /runtime/packages/database/dist; \
+    cp "$PRISMA_MODULES/@prisma/client/package.json" \
+       "$PRISMA_MODULES/@prisma/client/default.js" \
+       "$PRISMA_MODULES/@prisma/client/index.js" \
+       /runtime/node_modules/@prisma/client/; \
+    cp "$PRISMA_MODULES/@prisma/client/runtime/library.js" \
+       /runtime/node_modules/@prisma/client/runtime/; \
+    cp "$PRISMA_MODULES/.prisma/client/package.json" \
+       "$PRISMA_MODULES/.prisma/client/default.js" \
+       "$PRISMA_MODULES/.prisma/client/index.js" \
+       "$PRISMA_MODULES/.prisma/client/query_engine_bg.js" \
+       "$PRISMA_MODULES/.prisma/client/schema.prisma" \
+       /runtime/node_modules/.prisma/client/; \
+    cp "$PRISMA_MODULES/.prisma/client/"libquery_engine-*.so.node \
+       /runtime/node_modules/.prisma/client/; \
+    cp -a apps/admin-api/dist /runtime/apps/admin-api/dist; \
+    cp apps/admin-api/package.json /runtime/apps/admin-api/package.json; \
+    cp packages/database/dist/seed.js /runtime/packages/database/dist/seed.js
+# 构建期自检：最小 Prisma 运行目录至少能被 require 并导出 PrismaClient
+RUN node -e "const { PrismaClient } = require('/runtime/node_modules/@prisma/client'); if (typeof PrismaClient !== 'function') process.exit(1);"
+
+# 一次性迁移镜像：只包含 database 包、Prisma CLI 与迁移脚本/迁移文件。
+# 生产 compose 的 migrate 服务用 `target: migrate`；API 运行镜像不再携带 Prisma CLI。
+# pnpm v10+ 默认要求注入式 workspace，这里用 --legacy 生成自包含目录。
+RUN pnpm deploy --filter @uniplate/database --prod --legacy /migrate \
+    && cd /migrate \
+    && node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma
+
+# seed 专用镜像：node + 最小 Prisma 运行目录 + 单文件 seed bundle。
+# 直接基于 node 基础镜像，不再继承 builder 的完整依赖层。
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS seed
 
 RUN addgroup -S app && adduser -S app -G app
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+COPY --from=builder /runtime/node_modules ./node_modules
+COPY --from=builder /runtime/packages/database/dist/seed.js ./packages/database/dist/seed.js
+
 USER app
 
-CMD ["packages/database/node_modules/.bin/ts-node", "packages/database/prisma/seed.ts"]
+CMD ["node", "packages/database/dist/seed.js"]
 
+# 迁移专用镜像：保留 packages/database 布局，migrate.mjs 的路径解析不变。
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS migrate
+
+RUN addgroup -S app && adduser -S app -G app
+
+WORKDIR /app
+
+COPY --from=builder /migrate /app/packages/database
+
+USER app
+
+CMD ["node", "packages/database/scripts/migrate.mjs"]
+
+# API 运行镜像（默认 target，必须是最后一个 stage）：只包含 dist 与最小 Prisma 运行目录。
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 
 RUN addgroup -S app && adduser -S app -G app
@@ -47,26 +104,8 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
-COPY --from=builder /app/tsconfig.base.json ./tsconfig.base.json
-COPY --from=builder /app/apps/admin-api/package.json ./apps/admin-api/package.json
-COPY --from=builder /app/apps/admin-api/node_modules ./apps/admin-api/node_modules
-# main.js 已由 esbuild 全量 bundle；移除无用的 workspace symlink，避免
-# require.resolve 探针命中指向不存在源码的悬空链接。
-RUN rm -rf /app/apps/admin-api/node_modules/@uniplate \
-    /app/node_modules/.pnpm/node_modules/@uniplate \
-    /app/node_modules/.pnpm/node_modules/admin-web
-COPY --from=builder /app/apps/admin-api/dist ./apps/admin-api/dist
-COPY --from=builder /app/packages/server-core/package.json ./packages/server-core/package.json
-COPY --from=builder /app/packages/server-core/node_modules ./packages/server-core/node_modules
-COPY --from=builder /app/packages/database/package.json ./packages/database/package.json
-COPY --from=builder /app/packages/database/tsconfig.json ./packages/database/tsconfig.json
-COPY --from=builder /app/packages/database/node_modules ./packages/database/node_modules
-COPY --from=builder /app/packages/database/prisma ./packages/database/prisma
-COPY --from=builder /app/packages/database/scripts ./packages/database/scripts
-COPY --from=builder /app/packages/contracts ./packages/contracts
+COPY --from=builder /runtime/node_modules ./node_modules
+COPY --from=builder /runtime/apps/admin-api ./apps/admin-api
 
 # 操作日志持久化 spool 目录：预创建并归属运行用户，命名卷初始化时继承该属主
 RUN mkdir -p /var/lib/uniplate/operation-log-spool \
