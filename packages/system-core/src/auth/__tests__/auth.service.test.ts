@@ -64,8 +64,6 @@ describe("AuthService", () => {
     clearLoginFailures: vi.fn(),
     clearAccountFailures: vi.fn(),
     generateCsrfToken: vi.fn(),
-    validateRefreshCsrf: vi.fn(),
-    clearCsrfToken: vi.fn(),
     unlockAccount: vi.fn(),
   };
 
@@ -123,8 +121,6 @@ describe("AuthService", () => {
     );
     mockAuthSecurity.clearLoginFailures.mockResolvedValue(undefined);
     mockAuthSecurity.clearAccountFailures.mockResolvedValue(undefined);
-    mockAuthSecurity.validateRefreshCsrf.mockResolvedValue(undefined);
-    mockAuthSecurity.clearCsrfToken.mockResolvedValue(undefined);
     mockAuthSecurity.unlockAccount.mockResolvedValue(2);
     mockAuthUser.getUserRoleIds.mockResolvedValue(["1"]);
     mockAuthUser.updatePassword.mockResolvedValue(undefined);
@@ -239,7 +235,7 @@ describe("AuthService", () => {
         accessToken: "mock-at",
         refreshToken: "mock-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("mock-csrf");
 
       await authService.login("admin", "admin123");
 
@@ -257,7 +253,7 @@ describe("AuthService", () => {
         accessToken: "mock-at",
         refreshToken: "mock-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("mock-csrf");
 
       const result = await authService.login("admin", "admin123");
 
@@ -272,6 +268,7 @@ describe("AuthService", () => {
         undefined,
         undefined,
       );
+      expect(mockAuthSecurity.generateCsrfToken).toHaveBeenCalledWith();
     });
 
     it("登录成功时应清除失败计数", async () => {
@@ -281,7 +278,7 @@ describe("AuthService", () => {
         accessToken: "mock-at",
         refreshToken: "mock-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("mock-csrf");
 
       await authService.login("admin", "admin123");
 
@@ -321,7 +318,7 @@ describe("AuthService", () => {
         accessToken: "mock-at",
         refreshToken: "mock-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("mock-csrf");
 
       await authService.login("admin", "admin123");
 
@@ -342,7 +339,7 @@ describe("AuthService", () => {
         accessToken: "mock-at",
         refreshToken: "mock-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("mock-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("mock-csrf");
 
       await authService.login("admin", "admin123");
 
@@ -537,7 +534,6 @@ describe("AuthService", () => {
       expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(
         BigInt(1),
       );
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(BigInt(1));
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
         id: BigInt(1),
@@ -573,7 +569,6 @@ describe("AuthService", () => {
 
       expect(mockAuthToken.revokeSessionByHash).not.toHaveBeenCalled();
       expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
-      expect(mockAuthSecurity.clearCsrfToken).not.toHaveBeenCalled();
       expect(mockLoginLogWriter.record).not.toHaveBeenCalled();
     });
 
@@ -612,7 +607,7 @@ describe("AuthService", () => {
         accessToken: "new-at",
         refreshToken: "new-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("new-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("new-csrf");
 
       const result = await authService.refresh({
         refreshToken: "rt",
@@ -626,6 +621,7 @@ describe("AuthService", () => {
         csrfToken: "new-csrf",
         mustChangePassword: false,
       });
+      expect(mockAuthSecurity.generateCsrfToken).toHaveBeenCalledWith();
     });
 
     it("刷新成功时用旧哈希条件更新新 RT", async () => {
@@ -641,7 +637,7 @@ describe("AuthService", () => {
         accessToken: "new-at",
         refreshToken: "new-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("new-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("new-csrf");
 
       await authService.refresh({
         refreshToken: "rt",
@@ -662,10 +658,6 @@ describe("AuthService", () => {
       expect(mockAuthTokenRotation.storeRotationJti).toHaveBeenCalledWith(
         BigInt(1),
         "new-rt",
-      );
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(
-        BigInt(1),
-        "jti-1",
       );
     });
   });
@@ -756,16 +748,12 @@ describe("AuthService", () => {
   });
 
   describe("logout", () => {
-    it("未携带 RT 时应撤销全部会话并清理 Rotation/Csrf key", async () => {
+    it("未携带 RT 时应撤销全部会话并清理 Rotation key", async () => {
       const result = await authService.logout(1);
 
       expect(result).toEqual({ success: true });
       expect(mockAuthToken.revokeAllSessions).toHaveBeenCalledWith(BigInt(1));
       expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(1);
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(
-        1,
-        undefined,
-      );
     });
 
     it("登出应递增 authVersion 并清除用户状态缓存", async () => {
@@ -779,7 +767,7 @@ describe("AuthService", () => {
       });
     });
 
-    it("携带 refreshToken 时应按会话撤销并清除 CSRF key", async () => {
+    it("携带 refreshToken 时应按会话撤销并清除 Rotation key", async () => {
       mockAuthToken.verifyRefreshToken.mockReturnValue({
         sub: "1",
         jti: "session-1",
@@ -791,10 +779,7 @@ describe("AuthService", () => {
         BigInt(1),
         "rt",
       );
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(
-        1,
-        "session-1",
-      );
+      expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(1);
     });
 
     it("旧 RT 已不是当前会话时不得递增 authVersion（防旧 RT 踢人）", async () => {
@@ -809,10 +794,6 @@ describe("AuthService", () => {
       expect(result).toEqual({ success: true });
       expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
       expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(
-        1,
-        "stale-session",
-      );
     });
 
     it("未传入 accessToken 时应跳过黑名单操作", async () => {
@@ -909,7 +890,7 @@ describe("AuthService", () => {
         accessToken: "new-at",
         refreshToken: "new-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("new-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("new-csrf");
 
       let storeCallCount = 0;
       mockAuthToken.storeRefreshToken.mockImplementation(async () => {
@@ -954,7 +935,7 @@ describe("AuthService", () => {
         accessToken: "new-at",
         refreshToken: "new-rt",
       });
-      mockAuthSecurity.generateCsrfToken.mockResolvedValue("new-csrf");
+      mockAuthSecurity.generateCsrfToken.mockReturnValue("new-csrf");
 
       const result1 = await authService.refresh({
         refreshToken: "rt",
@@ -1009,24 +990,6 @@ describe("AuthService", () => {
       ).rejects.toThrow("CSRF 校验失败");
     });
 
-    it("CSRF 增强校验失败时应拒绝刷新", async () => {
-      mockAuthToken.verifyRefreshToken.mockReturnValue({
-        sub: "1",
-        jti: "jti-1",
-        iat: 100,
-      });
-      mockAuthSecurity.validateRefreshCsrf.mockRejectedValue(
-        new UnauthorizedException("CSRF 校验失败"),
-      );
-
-      await expect(
-        authService.refresh({
-          refreshToken: "rt",
-          csrfToken: "csrf",
-          csrfHeader: "csrf",
-        }),
-      ).rejects.toThrow("CSRF 校验失败");
-    });
   });
 
   // ──────────────────────────────────────────────
@@ -1094,7 +1057,6 @@ describe("AuthService", () => {
       expect(mockAuthTokenRotation.clearRotationKey).toHaveBeenCalledWith(
         BigInt(7),
       );
-      expect(mockAuthSecurity.clearCsrfToken).toHaveBeenCalledWith(BigInt(7));
       expect(
         mockAuthTokenBlacklist.blacklistAccessToken,
       ).toHaveBeenCalledWith("access-token");

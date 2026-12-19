@@ -11,7 +11,6 @@ import { REDIS_KEYS, REDIS_KEY_PATTERNS } from "@uniplate/contracts";
 /** 允许的顶层命名空间（新增域时同步扩展） */
 const NAMESPACES = new Set([
   "auth",
-  "csrf",
   "perm",
   "cache",
   "log",
@@ -46,5 +45,12 @@ describe("REDIS_KEYS 契约", () => {
         `${name}: ${pattern}`,
       ).toBe(true);
     }
+  });
+
+  it("不再声明 CSRF 服务端副本 key", () => {
+    expect(Object.keys(REDIS_KEYS)).not.toContain("AUTH_CSRF");
+    expect(Object.values(REDIS_KEYS).some((key) => key.startsWith("csrf:"))).toBe(
+      false,
+    );
   });
 });

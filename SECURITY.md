@@ -48,7 +48,6 @@
 | `auth:blacklist:{sha256(AT)}` | 登出后立即拒绝 Access Token（纵深防御） | 跳过检查并告警；标准登出 / 改密仍由数据库 `auth_version` 拒绝旧 AT | 标准路径只剩状态缓存失效失败时的 ≤30 秒旧值；仅写黑名单、未递增 `auth_version` 的窄路径 ≤ Access Token 剩余寿命（≤15 分钟） |
 | `auth:rt:{userId}` | 当前 Refresh Token 的 `jti` 记账（Rotation 快路径 / 漂移重建，不是安全必需） | 缺失按当前 `jti` 重建；漂移时回查数据库后重建或拒绝；不可用跳过 | 无凭据接受窗口：旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证只有一个成功 |
 | `auth:rt:fam:{userId}` | 当前 token family，用于对「JWT 合法但 hash 不匹配」的旧 Token 做复用归因 | 缺失或读取失败按复用处理（fail-closed） | 无安全缺口；最坏是一次误吊销 / 强制重新登录 |
-| `csrf:{userId}:{jti}` | 服务端 CSRF Token 副本（纵深防御） | 缺失或不可用时退回 Cookie / Header double-submit | 无独立防线缺口（见下） |
 
 单会话策略下，数据库哈希已经能拒绝旧 Refresh Token；并发刷新由「仅当旧 hash 仍匹配才
 更新」的条件 UPDATE 串行化，至多一个请求成功。`auth:rt` 的 `jti` 比较不承担防重放 /
@@ -56,12 +55,11 @@
 Token 是否吊销当前会话（当前 family 的旧 Token → 吊销并告警；已被新登录取代的旧
 family → 只拒绝，避免旧 Token 变成踢人工具）。
 
-**结论：删除 `csrf:*` 服务端副本。** 保留 Cookie / Header double-submit、登录 / 刷新的
+**CSRF 防护不保存服务端副本。** 使用 Cookie / Header double-submit、登录 / 刷新的
 `Origin` 白名单、`SameSite=Lax` 与生产 `__Host-` Cookie。同源 XSS 本来就能读取非
 HttpOnly 的 CSRF Cookie 并把同样的值放进请求头，服务端副本拦不住它；跨站请求则已被
-`SameSite=Lax`、`Origin` 与 CORS 拦截。该副本在 Redis 缺失 / 不可用时还会直接放行，
-不是可依赖的强制校验，却为每次刷新增加 Redis 往返、7 天 TTL key 与清理路径。实际
-移除与遗留 key 的自然过期（≤7 天）另行跟踪；在代码清理前行为保持不变。
+`SameSite=Lax`、`Origin` 与 CORS 拦截。曾写入的遗留 `csrf:*` key 自带 7 天 TTL，
+升级后不再读写，自然过期即可，无需迁移。
 
 ## 范围说明
 

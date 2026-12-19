@@ -112,7 +112,6 @@ test("设置 REDIS_APP_PASSWORD 时写入受限 ACL 用户", () => {
   // key 前缀必须覆盖 packages/contracts 的全部顶层命名空间
   for (const prefix of [
     "auth",
-    "csrf",
     "perm",
     "cache",
     "log",
@@ -121,6 +120,7 @@ test("设置 REDIS_APP_PASSWORD 时写入受限 ACL 用户", () => {
   ]) {
     assert.match(stdout, new RegExp(`~${prefix}:\\*`), `缺少 ~${prefix}:*`);
   }
+  assert.doesNotMatch(stdout, /~csrf:\*/, "不应再授权已删除的 csrf:* 前缀");
   // 危险命令必须被移除，/metrics 需要的命令显式保留
   assert.match(stdout, /-@dangerous/);
   assert.match(stdout, /\+info/);

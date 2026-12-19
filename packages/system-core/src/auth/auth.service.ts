@@ -5,7 +5,7 @@
  * - AuthTokenService：JWT 签发、存储、验证与全会话撤销
  * - AuthTokenBlacklistService：Access Token 黑名单
  * - AuthTokenRotationService：Refresh Token Rotation 与复用检测
- * - AuthSecurityService：登录锁定、CSRF Token 管理
+ * - AuthSecurityService：登录锁定、CSRF Token 生成
  * - AuthUserService：用户查询、凭据更新、自助注销与数据导出
  *
  * 职责分离：本服务仅负责流程编排（login/refresh/logout/改密/注销），
@@ -175,7 +175,7 @@ export class AuthService {
       authVersion: user.authVersion ?? 0,
     };
 
-    const { accessToken, refreshToken, refreshJti } =
+    const { accessToken, refreshToken } =
       await this.authToken.generateTokens(userInfo);
     const stored = await this.authToken.storeRefreshToken(
       user.userId,
@@ -201,13 +201,7 @@ export class AuthService {
     await this.authSecurity.clearLoginFailures(failKey);
     await this.authSecurity.clearAccountFailures(accountFailKey);
 
-    // 单会话策略：登录前清掉该用户旧的 CSRF key，避免每次登录遗留
-    // 7 天的无效 key（只影响缓存，不影响当前会话）。
-    await this.authSecurity.clearCsrfToken(user.userId);
-    const csrfToken = await this.authSecurity.generateCsrfToken(
-      user.userId,
-      refreshJti,
-    );
+    const csrfToken = this.authSecurity.generateCsrfToken();
 
     this.loginLog.record({ username, ip, status: 1, userAgent });
     await this.authUser.updateLoginInfo(user.userId, ip);
@@ -225,7 +219,7 @@ export class AuthService {
   /**
    * 刷新令牌
    *
-   * 编排流程：参数校验 → CSRF 基础校验 → JWT 验证 → CSRF 增强校验
+   * 编排流程：参数校验 → CSRF double-submit 校验 → JWT 验证
    *   → 查用户 → 比对 RT 哈希 → Rotation 检测 → 查角色 → 签新令牌 → 存新 RT → 新 CSRF
    *
    * @param params - 刷新令牌所需参数（refreshToken / csrfToken / csrfHeader）
@@ -243,15 +237,6 @@ export class AuthService {
 
     // ---- 解密 Payload，获取用户标识 ----
     const payload = this.authToken.verifyRefreshToken(refreshToken);
-
-    // ---- CSRF 增强校验（Redis 存储值比对） ----
-    if (payload.sub) {
-      await this.authSecurity.validateRefreshCsrf(
-        String(payload.sub),
-        csrfToken,
-        payload.jti,
-      );
-    }
 
     // ---- 查询用户 ----
     const user = await this.authUser.findById(payload.sub);
@@ -325,15 +310,7 @@ export class AuthService {
       tokens.refreshToken,
     );
 
-    const newCsrfToken = await this.authSecurity.generateCsrfToken(
-      user.userId,
-      tokens.refreshJti,
-    );
-
-    // 删除旧会话的 CSRF key，避免每次刷新遗留一个 7 天 TTL 的 key
-    if (payload.jti) {
-      await this.authSecurity.clearCsrfToken(user.userId, payload.jti);
-    }
+    const newCsrfToken = this.authSecurity.generateCsrfToken();
 
     return {
       accessToken: tokens.accessToken,
@@ -385,7 +362,6 @@ export class AuthService {
       fields: ["status"],
     });
     await this.authTokenRotation.clearRotationKey(userId);
-    await this.authSecurity.clearCsrfToken(userId);
     if (accessToken) {
       await this.authTokenBlacklist.blacklistAccessToken(accessToken);
     }
@@ -396,7 +372,7 @@ export class AuthService {
   /**
    * 用户登出
    *
-   * 清除 Refresh Token 哈希 + Rotation key + CSRF Token，
+   * 清除 Refresh Token 哈希 + Rotation key，
    * 并将 Access Token 加入黑名单（纵深防御）。
    * Cookie 清除由控制器负责。
    *
@@ -409,15 +385,6 @@ export class AuthService {
     accessToken?: string,
     refreshToken?: string,
   ) {
-    let refreshJti: string | undefined;
-    if (refreshToken) {
-      try {
-        refreshJti = this.authToken.verifyRefreshToken(refreshToken).jti;
-      } catch {
-        // Refresh Token 无效或已过期时仍允许登出
-      }
-    }
-
     // 撤销语义：
     // - 携带 RT：只有它仍是数据库中的当前会话才撤销。已轮换/改密撤销的
     //   旧 RT 不得再推进 authVersion，否则泄露过的旧 RT 可在 7 天内反复
@@ -449,8 +416,6 @@ export class AuthService {
       });
       await this.authTokenRotation.clearRotationKey(userId);
     }
-    // 仅清理该 RT 对应会话的 CSRF key；旧 RT 不应影响新会话的 key
-    await this.authSecurity.clearCsrfToken(userId, refreshJti);
 
     if (accessToken) {
       await this.authTokenBlacklist.blacklistAccessToken(accessToken);
@@ -524,7 +489,7 @@ export class AuthService {
    *
    * 仅在确认是当前 token family 的旧 Token 被重放时吊销会话：
    * 清空 Refresh Token 哈希、递增 authVersion（旧 Access Token 立即失效）、
-   * 清理 Rotation/CSRF 状态并写入安全告警日志。
+   * 清理 Rotation 状态并写入安全告警日志。
    *
    * 条件更新锁定请求开始时读到的哈希：若期间用户重新登录，不会误伤新会话。
    *
@@ -578,7 +543,6 @@ export class AuthService {
       fields: ["status"],
     });
     await this.authTokenRotation.clearRotationKey(user.userId);
-    await this.authSecurity.clearCsrfToken(user.userId);
     this.logger.error(
       `检测到 Refresh Token 复用，已吊销会话（用户 ${user.userId}）`,
     );
@@ -682,7 +646,6 @@ export class AuthService {
       fields: ["status", "permissions"],
     });
     await this.authTokenRotation.clearRotationKey(id);
-    await this.authSecurity.clearCsrfToken(id);
     if (accessToken) {
       await this.authTokenBlacklist.blacklistAccessToken(accessToken);
     }

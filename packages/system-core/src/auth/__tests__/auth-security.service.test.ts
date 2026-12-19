@@ -57,77 +57,31 @@ describe("AuthSecurityService 登录失败计数 key", () => {
   });
 });
 
-describe("AuthSecurityService CSRF 会话隔离", () => {
-  it("同一用户的不同刷新会话应使用独立的 CSRF key", async () => {
-    const { redis, store } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
-
-    const token1 = await service.generateCsrfToken(1, "session-1");
-    const token2 = await service.generateCsrfToken(1, "session-2");
-
-    expect(store.get("csrf:1:session-1")).toBe(token1);
-    expect(store.get("csrf:1:session-2")).toBe(token2);
-  });
-
-  it("旧会话的 Cookie/Header 不应被新会话的 CSRF Token 影响", async () => {
+describe("AuthSecurityService CSRF Token 生成", () => {
+  it("应生成每次不同的 64 位十六进制随机 Token", () => {
     const { redis } = createRedisMock();
     const service = new AuthSecurityService(redis as any);
 
-    const token1 = await service.generateCsrfToken(1, "session-1");
-    await service.generateCsrfToken(1, "session-2");
+    const tokens = new Set(
+      Array.from({ length: 16 }, () => service.generateCsrfToken()),
+    );
 
-    await expect(
-      service.validateRefreshCsrf("1", token1, "session-1"),
-    ).resolves.toBeUndefined();
+    expect(tokens.size).toBe(16);
+    for (const token of tokens) {
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
-  it("登出时应清除指定会话的 CSRF key", async () => {
-    const { redis, store } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
-
-    await service.generateCsrfToken(1, "session-1");
-
-    await service.clearCsrfToken(1, "session-1");
-
-    expect(store.has("csrf:1:session-1")).toBe(false);
-  });
-
-  it("未指定会话时登出应清理该用户全部 CSRF key", async () => {
-    const { redis, store } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
-
-    await service.generateCsrfToken(1, "session-1");
-    await service.generateCsrfToken(1, "session-2");
-    await service.generateCsrfToken(2, "session-3");
-
-    await service.clearCsrfToken(1);
-
-    expect(store.has("csrf:1:session-1")).toBe(false);
-    expect(store.has("csrf:1:session-2")).toBe(false);
-    expect(store.has("csrf:2:session-3")).toBe(true);
-  });
-
-  it("Redis 无 CSRF 记录时只读放行且不回写客户端值", async () => {
-    const { redis, store } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
-
-    await expect(
-      service.validateRefreshCsrf("1", "client-token", "session-1"),
-    ).resolves.toBeUndefined();
-
-    expect(store.has("csrf:1:session-1")).toBe(false);
-  });
-
-  it("使用其他会话的 CSRF Token 时应拒绝", async () => {
+  it("生成 Token 不应读写 Redis", () => {
     const { redis } = createRedisMock();
     const service = new AuthSecurityService(redis as any);
 
-    const token1 = await service.generateCsrfToken(1, "session-1");
-    await service.generateCsrfToken(1, "session-2");
+    service.generateCsrfToken();
 
-    await expect(
-      service.validateRefreshCsrf("1", token1, "session-2"),
-    ).rejects.toThrow("CSRF");
+    expect(redis.get).not.toHaveBeenCalled();
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(redis.del).not.toHaveBeenCalled();
+    expect(redis.getClient).not.toHaveBeenCalled();
   });
 });
 
