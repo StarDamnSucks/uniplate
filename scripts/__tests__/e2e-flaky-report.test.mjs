@@ -1,0 +1,338 @@
+/**
+ * @file E2E flaky 摘要脚本单测
+ *
+ * 覆盖 issue #328 的核心口径：用例总数、Playwright 重试、flaky/失败列表、
+ * 跨 attempt 的 login-retry 注解、多报告聚合与 CLI 产物。
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  discoverReportFiles,
+  renderMarkdown,
+  summarizeReports,
+} from "../e2e-flaky-report.mjs";
+
+const SCRIPT = fileURLToPath(
+  new URL("../e2e-flaky-report.mjs", import.meta.url),
+);
+
+/** 构造一个完整形状的 Playwright JSON 测试结果 */
+function makeResult(retry, status, annotations = []) {
+  return {
+    workerIndex: 0,
+    parallelIndex: 0,
+    status,
+    duration: 10,
+    error: status === "failed" ? { message: "boom" } : undefined,
+    errors: [],
+    stdout: [],
+    stderr: [],
+    retry,
+    startTime: "2026-12-20T00:00:00.000Z",
+    attachments: [],
+    annotations,
+  };
+}
+
+/** 构造一个 Playwright JSON test 对象 */
+function makeTest({ status, results = [], annotations = [] }) {
+  return {
+    timeout: 30_000,
+    annotations,
+    expectedStatus: status === "skipped" ? "skipped" : "passed",
+    projectName: "chromium",
+    projectId: "chromium",
+    results,
+    status,
+  };
+}
+
+/** 构造一个 Playwright JSON spec 对象 */
+function makeSpec(title, testCase, id = title) {
+  return {
+    tags: [],
+    title,
+    ok: testCase.status === "expected" || testCase.status === "flaky",
+    tests: [testCase],
+    id,
+    file: "mixed.spec.ts",
+    line: 1,
+    column: 1,
+  };
+}
+
+/** 构造包含一个项目、一个文件与可嵌套 describe 的报告 */
+function makeReport(fileSuites) {
+  return {
+    config: {
+      rootDir: join(
+        fileURLToPath(new URL("../../", import.meta.url)),
+        "tests/e2e",
+      ),
+    },
+    suites: [
+      {
+        title: "mixed.spec.ts",
+        file: "mixed.spec.ts",
+        column: 1,
+        line: 1,
+        specs: fileSuites.specs ?? [],
+        suites: fileSuites.suites,
+      },
+    ],
+    errors: [],
+    stats: {
+      startTime: "2026-12-20T00:00:00.000Z",
+      duration: 100,
+      expected: 0,
+      unexpected: 0,
+      flaky: 0,
+      skipped: 0,
+    },
+  };
+}
+
+/** 混合状态夹具：覆盖首轮通过、重试后通过、重试仍失败与跳过 */
+function makeMixedReport() {
+  const flaky = makeSpec(
+    "重试后通过",
+    makeTest({
+      status: "flaky",
+      results: [
+        makeResult(0, "failed", [
+          { type: "login-retry", description: "第 1 次登录失败" },
+        ]),
+        makeResult(1, "passed"),
+      ],
+      // 模拟 Playwright 用最后一次 attempt 的注解覆盖测试级注解
+      annotations: [],
+    }),
+  );
+  const failed = makeSpec(
+    "再次失败",
+    makeTest({
+      status: "unexpected",
+      results: [
+        makeResult(0, "failed", [
+          { type: "login-retry", description: "第 1 次登录失败" },
+        ]),
+        makeResult(1, "failed", [
+          { type: "login-retry", description: "第 2 次登录失败" },
+        ]),
+      ],
+      // 测试级注解与最后一次 attempt 重复，不能再次计入
+      annotations: [{ type: "login-retry", description: "重复显示" }],
+    }),
+  );
+
+  return makeReport({
+    specs: [
+      makeSpec(
+        "普通通过",
+        makeTest({ status: "expected", results: [makeResult(0, "passed")] }),
+      ),
+      makeSpec("跳过", makeTest({ status: "skipped" })),
+    ],
+    suites: [
+      {
+        title: "登录",
+        file: "mixed.spec.ts",
+        column: 1,
+        line: 1,
+        specs: [flaky, failed],
+      },
+    ],
+  });
+}
+
+test("汇总混合状态、Playwright 重试与 attempt 级 login-retry 分布", () => {
+  const summary = summarizeReports(
+    [makeMixedReport()],
+    ["playwright-report/e2e/results.json"],
+  );
+
+  assert.equal(summary.reports.length, 1);
+  assert.equal(summary.total, 4);
+  assert.equal(summary.expected, 1);
+  assert.equal(summary.flaky, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.executed, 3);
+  assert.equal(summary.playwrightRetries, 2);
+  assert.equal(summary.retriedTests, 2);
+  assert.equal(summary.flakyRate, 1 / 3);
+  assert.equal(summary.status, "unhealthy");
+
+  assert.deepEqual(summary.flakyTests, [
+    {
+      file: "tests/e2e/mixed.spec.ts",
+      title: "登录 › 重试后通过",
+      project: "chromium",
+      retries: 1,
+    },
+  ]);
+  assert.deepEqual(summary.failedTests, [
+    {
+      file: "tests/e2e/mixed.spec.ts",
+      title: "登录 › 再次失败",
+      project: "chromium",
+      retries: 1,
+    },
+  ]);
+
+  assert.equal(summary.loginRetries.count, 3);
+  assert.deepEqual(summary.loginRetries.byFile, [
+    { file: "tests/e2e/mixed.spec.ts", count: 3 },
+  ]);
+  assert.deepEqual(summary.loginRetries.byTest, [
+    {
+      file: "tests/e2e/mixed.spec.ts",
+      title: "登录 › 再次失败",
+      project: "chromium",
+      count: 2,
+    },
+    {
+      file: "tests/e2e/mixed.spec.ts",
+      title: "登录 › 重试后通过",
+      project: "chromium",
+      count: 1,
+    },
+  ]);
+});
+
+test("Markdown 摘要包含总数、重试、flaky/失败列表与 login-retry 分布", () => {
+  const summary = summarizeReports([makeMixedReport()]);
+  const markdown = renderMarkdown(summary);
+
+  assert.match(markdown, /E2E flaky 摘要/);
+  assert.match(markdown, /\| 用例总数 \| 4 \|/);
+  assert.match(markdown, /\| flaky 率 \| 33\.33% \|/);
+  assert.match(markdown, /登录 › 重试后通过/);
+  assert.match(markdown, /登录 › 再次失败/);
+  assert.match(markdown, /login-retry/);
+  assert.match(markdown, /\| tests\/e2e\/mixed\.spec\.ts \| 3 \|/);
+});
+
+test("全部跳过时 flaky 率为 0 且不产生 NaN", () => {
+  const report = makeReport({
+    specs: [makeSpec("跳过", makeTest({ status: "skipped" }))],
+  });
+  const summary = summarizeReports([report]);
+
+  assert.equal(summary.total, 1);
+  assert.equal(summary.executed, 0);
+  assert.equal(summary.flakyRate, 0);
+  assert.equal(summary.status, "healthy");
+  assert.doesNotMatch(renderMarkdown(summary), /NaN/);
+});
+
+test("多份报告聚合且仅 login-retry 警告不判为 unhealthy", () => {
+  const expected = makeReport({
+    specs: [
+      makeSpec(
+        "带登录重试的通过用例",
+        makeTest({
+          status: "expected",
+          results: [
+            makeResult(0, "passed", [
+              { type: "login-retry", description: "登录失败一次" },
+            ]),
+          ],
+        }),
+      ),
+    ],
+  });
+  const flaky = makeReport({
+    specs: [
+      makeSpec(
+        "分片中的 flaky",
+        makeTest({
+          status: "flaky",
+          results: [makeResult(0, "failed"), makeResult(1, "passed")],
+        }),
+      ),
+    ],
+  });
+
+  const summary = summarizeReports([expected, flaky], ["a.json", "b.json"]);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.expected, 1);
+  assert.equal(summary.flaky, 1);
+  assert.equal(summary.loginRetries.count, 1);
+  assert.equal(summary.status, "unhealthy");
+
+  const warning = summarizeReports([expected], ["a.json"]);
+  assert.equal(warning.status, "warning");
+  assert.equal(warning.flakyRate, 0);
+});
+
+test("discoverReportFiles 只发现 e2e* 目录下完整的 results.json", () => {
+  const root = mkdtempSync(join(tmpdir(), "uniplate-flaky-discover-"));
+  const reportRoot = join(root, "playwright-report");
+  try {
+    for (const dir of ["e2e", "e2e-shard-2", "other"]) {
+      mkdirSync(join(reportRoot, dir), { recursive: true });
+      writeFileSync(join(reportRoot, dir, "results.json"), "{}");
+    }
+    mkdirSync(join(reportRoot, "e2e-shard-1"), { recursive: true });
+    mkdirSync(join(reportRoot, "e2e-empty"), { recursive: true });
+
+    assert.deepEqual(discoverReportFiles(reportRoot), [
+      join(reportRoot, "e2e", "results.json"),
+      join(reportRoot, "e2e-shard-2", "results.json"),
+    ]);
+    assert.deepEqual(discoverReportFiles(join(root, "missing")), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("CLI 读取报告、写出摘要文件并追加 GITHUB_STEP_SUMMARY", () => {
+  const root = mkdtempSync(join(tmpdir(), "uniplate-flaky-cli-"));
+  try {
+    const reportFile = join(root, "results.json");
+    const outputDir = join(root, "out");
+    const githubSummary = join(root, "step-summary.md");
+    writeFileSync(reportFile, JSON.stringify(makeMixedReport()));
+
+    const result = spawnSync(
+      process.execPath,
+      [SCRIPT, reportFile, "--output-dir", outputDir],
+      {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_STEP_SUMMARY: githubSummary },
+      },
+    );
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /E2E flaky 摘要/);
+    assert.match(result.stdout, /登录 › 重试后通过/);
+
+    assert.equal(existsSync(join(outputDir, "e2e-flaky-summary.json")), true);
+    assert.equal(existsSync(join(outputDir, "e2e-flaky-summary.md")), true);
+    const written = JSON.parse(
+      readFileSync(join(outputDir, "e2e-flaky-summary.json"), "utf8"),
+    );
+    assert.equal(written.total, 4);
+    assert.equal(written.loginRetries.count, 3);
+    assert.match(
+      readFileSync(githubSummary, "utf8"),
+      /E2E flaky 摘要[\s\S]*登录 › 重试后通过/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
