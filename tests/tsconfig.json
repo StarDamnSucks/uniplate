@@ -1,20 +1,9 @@
 {
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
     "module": "ESNext",
-    "target": "ESNext",
     "moduleResolution": "bundler",
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "strict": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "noPropertyAccessFromIndexSignature": true,
-    "noImplicitOverride": true,
-    "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "noImplicitAny": true,
     "noEmit": true
   },
   "include": ["**/*.ts"]

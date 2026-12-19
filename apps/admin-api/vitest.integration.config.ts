@@ -13,7 +13,7 @@
  */
 
 import { defineConfig } from "vitest/config";
-import path from "path";
+import { loadTsconfigAliases } from "../../scripts/lib/tsconfig-aliases.mjs";
 
 export default defineConfig({
   // Vite 8.1+ 默认用 Oxc 转换，默认 target 会保留 legacy 装饰器语法，
@@ -45,8 +45,6 @@ export default defineConfig({
     fileParallelism: false,
   },
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "src"),
-    },
+    alias: loadTsconfigAliases(new URL("./tsconfig.json", import.meta.url)),
   },
 });
