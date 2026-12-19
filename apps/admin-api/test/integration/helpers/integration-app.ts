@@ -39,6 +39,7 @@ import {
   buildCoreGuardProviders,
 } from "@uniplate/system-core";
 import { MockJwtGuard } from "../../helpers/mock-jwt-guard";
+import { openApiResponseContractMiddleware } from "../../helpers/openapi-response-contract";
 
 /** 创建集成测试 App 的选项 */
 export interface CreateIntegrationAppOptions {
@@ -138,6 +139,10 @@ export async function createIntegrationApp(
 
   // cookie-parser: AuthModule refresh/logout 需要读取 Cookie
   app.use(cookieParser());
+  // 运行时 OpenAPI 响应契约（#326）：每个真实 HTTP 响应都按 api-swagger.json
+  // 校验状态码与响应体；违规由 test/integration/helpers/openapi-contract-setup.ts
+  // 的 afterEach 钩子统一断言。
+  app.use(openApiResponseContractMiddleware);
 
   // 固定监听生命周期：避免 supertest 在每次请求时启停同一 HTTP server，
   // 导致 keep-alive 连接复用已关闭 socket（偶发 ECONNRESET/407）。

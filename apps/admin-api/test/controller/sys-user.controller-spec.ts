@@ -17,7 +17,7 @@ import {
   type UserListItemResponseDto,
 } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
-import { expectSwaggerShape } from "./helpers/swagger-contract";
+import { expectSwaggerShape } from "../helpers/swagger-contract";
 
 /** 模拟用户服务 */
 const mockSysUserService = {
