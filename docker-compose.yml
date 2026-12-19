@@ -58,19 +58,23 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
+    # 与生产共用同一个入口脚本：数据等级是可丢弃缓存，显式关闭 AOF/RDB，
+    # /data 用 tmpfs，重启即冷启动（见 docs/database/operations-runbook.md）。
+    command: ["sh", "/usr/local/bin/redis-entrypoint.sh"]
     volumes:
-      - redis_data:/data
+      - ./docker/redis-entrypoint.sh:/usr/local/bin/redis-entrypoint.sh:ro
+    # 数据目录不落盘：Redis 里只有缓存、限流、锁和短期认证状态
+    tmpfs:
+      - /data
     environment:
-      # 可选：设置后 Redis 启用密码认证；同时需要把 REDIS_URL 改为带密码的连接串
+      # 可选：设置后 Redis 启用密码认证；同时需要把 REDIS_URL 改为带密码的连接串。
+      # 本地默认不启用 ACL（E2E 需要 default 用户执行 FLUSHDB/SCAN）；
+      # 想本地验证生产 ACL 时再设置 REDIS_APP_PASSWORD。
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-    command:
-      - sh
-      - -c
-      - |
-        if [ -n "$$REDIS_PASSWORD" ]; then
-          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
-        fi
-        exec redis-server --appendonly yes
+      REDIS_APP_PASSWORD: ${REDIS_APP_PASSWORD:-}
+      # 与生产对齐（开发可用更小值）；noeviction 避免静默淘汰锁与黑名单
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-128mb}
+      REDIS_MAXMEMORY_POLICY: ${REDIS_MAXMEMORY_POLICY:-noeviction}
     healthcheck:
       test:
         [
@@ -84,4 +88,3 @@ services:
 volumes:
   postgres_data:
   pgadmin_data:
-  redis_data:
