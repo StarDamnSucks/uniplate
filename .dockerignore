@@ -18,6 +18,7 @@ docs
 **/.env
 **/.env.*
 .env.prod.example
+**/.envrc*
 
 # 本地数据库备份/导出物绝不进入构建上下文
 backups/
@@ -31,3 +32,5 @@ data/
 # 本地工具目录
 .agents/
 .superpowers/
+.dsh-worktrees
+.mnemon
