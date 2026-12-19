@@ -92,7 +92,7 @@ pnpm dev:web   # http://localhost:8081
 | 服务 | 地址 | 默认凭据 |
 | --- | --- | --- |
 | PostgreSQL 16 | `localhost:5432` | `user` / `password`，库 `uniplate` |
-| Redis 7 | `localhost:6379` | 无认证（生产必须设置密码） |
+| Redis 7 | `localhost:6379` | 无认证（生产强制密码 + 应用 ACL 用户，见运维 Runbook） |
 | pgAdmin 4 | `localhost:5050` | `admin@uniplate.com` / `admin123` |
 
 ## 测试与质量门禁
