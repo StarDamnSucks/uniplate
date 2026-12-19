@@ -84,10 +84,7 @@ export class UserWriteService {
     await this.authz.assertCanAssignRoles(currentUser, data.roleIds);
     await this.authz.assertCanAssignDept(data.deptId, currentUser);
 
-    const hashedPassword = await bcrypt.hash(
-      data.password,
-      BCRYPT_SALT_ROUNDS,
-    );
+    const hashedPassword = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -110,11 +107,7 @@ export class UserWriteService {
         });
 
         if (data.roleIds?.length) {
-          await this.userRoleService.assignRoles(
-            tx,
-            user.userId,
-            data.roleIds,
-          );
+          await this.userRoleService.assignRoles(tx, user.userId, data.roleIds);
         }
 
         // 响应与列表口径一致：PII 只下发掩码值
@@ -147,12 +140,7 @@ export class UserWriteService {
     }
 
     const existing = await this.authz.findUserInScopeOrThrow(id, currentUser);
-    await this.authz.assertUpdateAllowed(
-      id,
-      data,
-      existing,
-      currentUser,
-    );
+    await this.authz.assertUpdateAllowed(id, data, existing, currentUser);
 
     if (data.username && data.username !== existing.username) {
       const duplicate = await this.prisma.sysUser.findFirst({
@@ -168,6 +156,9 @@ export class UserWriteService {
     }
 
     const plan = buildUserUpdatePlan(data, existing.deptId);
+    // 复用与前置检查相同的主键 + 数据范围谓词：检查通过后目标被并发
+    // 移出数据范围或删除时，事务内的 updateMany 会命中 0 行。
+    const scopedWhere = await this.authz.buildInScopeWhere(id, currentUser);
     let rolesChanged = false;
 
     try {
@@ -177,17 +168,37 @@ export class UserWriteService {
           await this.authz.lockDeptForWrite(tx, BigInt(data.deptId));
         }
 
-        const user = await tx.sysUser.update({
-          where: { userId: id },
+        const updated = await tx.sysUser.updateMany({
+          where: scopedWhere,
           data: plan.updateData,
-          select: USER_SELECT,
         });
+        if (updated.count === 0) {
+          throw new NotFoundException({
+            code: ERROR_CODES.USER_NOT_FOUND,
+            message: "用户不存在或无权操作",
+          });
+        }
+
+        // 目标行已被本事务锁定：此时复查角色层级，关闭「检查通过后
+        // 目标被并发提升角色」的窗口（角色变更事务都会先写用户行）。
+        await this.authz.assertCanManageTargetRoles(id, currentUser);
 
         if (data.roleIds !== undefined) {
           await this.userRoleService.assignRoles(tx, id, data.roleIds);
           rolesChanged = true;
         }
 
+        const user = await tx.sysUser.findFirst({
+          where: { userId: id },
+          select: USER_SELECT,
+        });
+        if (!user) {
+          throw new NotFoundException({
+            code: ERROR_CODES.USER_NOT_FOUND,
+            message: "用户不存在或无权操作",
+          });
+        }
+        // 响应与列表口径一致：PII 只下发掩码值
         return maskUserPii(user);
       });
 
@@ -244,10 +255,13 @@ export class UserWriteService {
     await this.authz.assertCanManageTargetRoles(id, currentUser);
 
     const password = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
+    // 与前置检查共用同一谓词：事务内按「主键 + 数据范围」写入，
+    // 检查后被移出范围或并发删除时命中 0 行，不能静默成功。
+    const scopedWhere = await this.authz.buildInScopeWhere(id, currentUser);
 
-    try {
-      await this.prisma.sysUser.update({
-        where: { userId: id },
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.sysUser.updateMany({
+        where: scopedWhere,
         data: {
           password,
           refreshTokenHash: null,
@@ -255,10 +269,16 @@ export class UserWriteService {
           authVersion: { increment: 1 },
         },
       });
-    } catch (e: unknown) {
-      // 并发删除时 update 会抛 P2025：显式映射为 404，避免落到通用错误
-      handlePrismaError(e, { notFoundMessage: "用户不存在" });
-    }
+      if (updated.count === 0) {
+        throw new NotFoundException({
+          code: ERROR_CODES.USER_NOT_FOUND,
+          message: "用户不存在或无权操作",
+        });
+      }
+
+      // 目标行已被本事务锁定：复查角色层级，关闭检查后被并发提升角色的窗口。
+      await this.authz.assertCanManageTargetRoles(id, currentUser);
+    });
 
     await this.invalidateUserStatusCache(id);
 
@@ -365,10 +385,7 @@ export class UserWriteService {
       });
     }
 
-    await this.authz.assertCanManageTargetRolesMany(
-      bigintIds,
-      currentUser,
-    );
+    await this.authz.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     // 满批量最多执行 100 次 updateMany 加关联删除，Prisma 默认 5s 事务超时
     // 在高负载下会抛 P2028；与 statement_timeout（30s）/ pool_timeout（10s）
@@ -456,10 +473,7 @@ export class UserWriteService {
       });
     }
 
-    await this.authz.assertCanManageTargetRolesMany(
-      bigintIds,
-      currentUser,
-    );
+    await this.authz.assertCanManageTargetRolesMany(bigintIds, currentUser);
 
     // 写入与命中校验放在同一事务内：并发删除或数据范围变化时，
     // 若部分行已更新而命中数不足，抛出异常即可整体回滚，

@@ -66,8 +66,8 @@ export class SysRoleController {
   )
   @ApiOperation({ summary: "获取角色选项" })
   @ApiOkResponse({ type: [RoleOptionDto] })
-  async listOptions() {
-    return this.sysRoleService.listOptions();
+  async listOptions(@Req() req: AuthenticatedRequest) {
+    return this.sysRoleService.listOptions(req.user!);
   }
 
   /** 获取角色列表 */

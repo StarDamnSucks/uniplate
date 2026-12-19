@@ -14,8 +14,9 @@
 
    ```bash
    pnpm install
-   cp apps/admin-api/.env.example apps/admin-api/.env
-   cp packages/database/.env.example packages/database/.env
+   install -m 600 apps/admin-api/.env.example apps/admin-api/.env
+   install -m 600 packages/database/.env.example packages/database/.env
+   chmod 600 apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
    docker compose up -d
    pnpm -F @uniplate/database migrate
    NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed

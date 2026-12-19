@@ -72,7 +72,13 @@ export function getSelfUpdateForbiddenMessage(
 
 /** 更新计划：部门变更信息 + 交给 Prisma 的字段 */
 export interface UserUpdatePlan extends DeptChange {
-  updateData: Prisma.SysUserUpdateInput;
+  /**
+   * updateMany 可接受的字段集合
+   *
+   * 写操作必须在事务内按「主键 + 数据范围」谓词执行 updateMany，
+   * 而 updateMany 不支持关系字段，因此部门用标量 deptId 表达。
+   */
+  updateData: Prisma.SysUserUncheckedUpdateManyInput;
 }
 
 /**
@@ -84,7 +90,7 @@ export interface UserUpdatePlan extends DeptChange {
  *
  * @param data - 更新 DTO
  * @param existingDeptId - 数据库中的当前部门
- * @returns 部门变更信息与 Prisma UpdateInput
+ * @returns 部门变更信息与 Prisma updateMany 数据
  */
 export function buildUserUpdatePlan(
   data: UpdateUserDto,
@@ -98,12 +104,10 @@ export function buildUserUpdatePlan(
     "email",
     "phoneNumber",
     "status",
-  ]) as Prisma.SysUserUpdateInput;
+  ]) as Prisma.SysUserUncheckedUpdateManyInput;
 
   if (data.deptId !== undefined) {
-    updateData.dept = data.deptId
-      ? { connect: { deptId: BigInt(data.deptId) } }
-      : { disconnect: true };
+    updateData.deptId = data.deptId ? BigInt(data.deptId) : null;
   }
   // 与批量停用保持一致：停用用户时撤销 Refresh Token 并使旧 Token 失效
   if (data.status === 0) {

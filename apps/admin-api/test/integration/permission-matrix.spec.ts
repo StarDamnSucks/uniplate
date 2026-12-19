@@ -332,11 +332,11 @@ const CASES: MatrixCase[] = [
     body: { username: "itest_matrix_nobody" },
   },
   {
-    name: "菜单列表（role:list 分支）",
+    name: "菜单列表（role:grant 分支）",
     method: "get",
     path: "/sys-menus",
-    permission: "system:role:list",
-    wrongPermission: "system:menu:remove",
+    permission: "system:role:grant",
+    wrongPermission: "system:role:list",
     anyOfAlternatives: ["system:menu:list"],
   },
 ];

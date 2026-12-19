@@ -68,6 +68,25 @@ test("文档中的 seed 命令必须显式带上 NODE_ENV=development", () => {
   }
 });
 
+test("文档复制 .env 时必须直接以 600 权限创建", () => {
+  // .env 里是真实密钥：先 cp 再 chmod 会留下一个全局可读的窗口，
+  // 所以统一用 install -m 600；已存在的文件由随后的 chmod 收紧。
+  for (const doc of ["README.md", "CONTRIBUTING.md"]) {
+    const lines = fs.readFileSync(path.join(ROOT, doc), "utf8").split("\n");
+    const copies = lines.filter((line) =>
+      /^\s*(?:cp|install)\s+.*\.env(?:\.example)?\b/.test(line),
+    );
+    assert.ok(copies.length > 0, `${doc} 未给出 .env 初始化命令`);
+    for (const line of copies) {
+      assert.match(
+        line,
+        /^\s*install -m 600 /,
+        `${doc} 的 .env 初始化必须使用 install -m 600：${line.trim()}`,
+      );
+    }
+  }
+});
+
 test("server-core 不应保留会误导人的 .env.example", () => {
   // server-core 不加载 .env：示例放在这里只会让人以为改了它就能生效
   assert.equal(

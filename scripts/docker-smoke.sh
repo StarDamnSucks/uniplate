@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 本地镜像启动冒烟：证明「生产镜像能起来、/health 真的可达」。
+# 本地镜像启动冒烟：证明「生产镜像能起来、API /health 与 web 首页真的可达」。
 #
 # 背景：这件事原本由 CI 的 docker-build 作业负责，但它用
 # `NODE_ENV=production` + `CORS_ORIGIN=http://localhost:8080` 起容器，而
@@ -16,12 +16,14 @@
 # 只用于改 Dockerfile / 环境变量 / 发布前，不进默认门禁。
 #
 # 用法：
-#   bash scripts/docker-smoke.sh             # 构建 + 起容器 + 校验 /health
+#   bash scripts/docker-smoke.sh             # 构建两个镜像 + 起容器 + 校验 API 与 web
 #   bash scripts/docker-smoke.sh --no-build  # 复用本地镜像，只跑启动与校验
 #
 # 环境变量：
-#   SMOKE_IMAGE          镜像 tag（默认 uniplate-admin-api:smoke）
-#   SMOKE_PORT           宿主机端口（默认 18080，只绑 127.0.0.1）
+#   SMOKE_IMAGE          API 镜像 tag（默认 uniplate-admin-api:smoke）
+#   SMOKE_WEB_IMAGE      web 镜像 tag（默认 uniplate-admin-web:smoke）
+#   SMOKE_PORT           API 宿主机端口（默认 18080，只绑 127.0.0.1）
+#   SMOKE_WEB_PORT       web 宿主机端口（默认 18081，只绑 127.0.0.1）
 #   SMOKE_CORS_ORIGIN    生产模式下必须是非回环的 scheme+host
 #   SMOKE_JWT_SECRET     至少 32 位
 #   SMOKE_HEALTH_TIMEOUT /health 等待上限（秒，默认 40）
@@ -31,6 +33,8 @@ cd "$(dirname "$0")/.."
 
 IMAGE="${SMOKE_IMAGE:-uniplate-admin-api:smoke}"
 PORT="${SMOKE_PORT:-18080}"
+WEB_TAG="${SMOKE_WEB_IMAGE:-uniplate-admin-web:smoke}"
+WEB_PORT="${SMOKE_WEB_PORT:-18081}"
 CORS_ORIGIN="${SMOKE_CORS_ORIGIN:-https://admin.example.com}"
 JWT_SECRET="${SMOKE_JWT_SECRET:-0123456789abcdef0123456789abcdef}"
 DB_PASSWORD="${SMOKE_DB_PASSWORD:-smoke-db-pass-9f2c7e}"
@@ -40,6 +44,7 @@ NETWORK="uniplate-smoke-net"
 PG_NAME="uniplate-smoke-pg"
 REDIS_NAME="uniplate-smoke-redis"
 API_NAME="uniplate-smoke-api"
+WEB_NAME="uniplate-smoke-web"
 
 # 依赖服务镜像：与 docker-compose.yml 保持同一 tag，固定 digest 防 tag 被上游重指向
 PG_IMAGE="postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6"
@@ -53,7 +58,7 @@ fail() { printf '\033[31m[smoke] %s\033[0m\n' "$*" >&2; }
 
 # 无论成功失败都把容器与网络清掉，避免占用端口和磁盘
 cleanup() {
-  docker rm -f "$API_NAME" "$PG_NAME" "$REDIS_NAME" >/dev/null 2>&1 || true
+  docker rm -f "$API_NAME" "$WEB_NAME" "$PG_NAME" "$REDIS_NAME" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -78,16 +83,22 @@ skip_build=0
 # 上上次被 Ctrl-C 打断时可能留下同名资源
 cleanup
 
-# --- 1. 构建镜像 ---------------------------------------------------------
+# --- 1. 构建镜像（API + web）---------------------------------------------
 if [ "$skip_build" -eq 1 ]; then
   docker image inspect "$IMAGE" >/dev/null 2>&1 || {
     fail "本地没有镜像 $IMAGE，去掉 --no-build 先构建一次"
     exit 1
   }
-  log "复用本地镜像 $IMAGE"
+  docker image inspect "$WEB_TAG" >/dev/null 2>&1 || {
+    fail "本地没有镜像 $WEB_TAG，去掉 --no-build 先构建一次"
+    exit 1
+  }
+  log "复用本地镜像 $IMAGE / $WEB_TAG"
 else
-  log "构建镜像 $IMAGE（首次约 3-5 分钟）"
+  log "构建 API 镜像 $IMAGE（首次约 3-5 分钟）"
   docker build -f docker/Dockerfile.api -t "$IMAGE" .
+  log "构建 web 镜像 $WEB_TAG"
+  docker build -f docker/Dockerfile.web -t "$WEB_TAG" .
 fi
 
 # --- 2. 起依赖服务 -------------------------------------------------------
@@ -124,7 +135,7 @@ docker run --rm --network "$NETWORK" \
 
 # --- 4. 起 API -----------------------------------------------------------
 log "启动 API 容器（NODE_ENV=production, CORS_ORIGIN=$CORS_ORIGIN）"
-docker run -d --name "$API_NAME" --network "$NETWORK" \
+docker run -d --name "$API_NAME" --network "$NETWORK" --network-alias api \
   -p "127.0.0.1:${PORT}:8080" \
   -e NODE_ENV=production \
   -e DATABASE_URL="$DATABASE_URL" \
@@ -138,6 +149,7 @@ docker run -d --name "$API_NAME" --network "$NETWORK" \
 # 不该让调用方干等满 40 秒超时。
 log "等待 http://127.0.0.1:${PORT}/health（上限 ${HEALTH_TIMEOUT}s）"
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+api_ready=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
   if [ "$(docker inspect -f '{{.State.Running}}' "$API_NAME" 2>/dev/null)" != "true" ]; then
     fail "API 容器已退出，日志："
@@ -146,13 +158,51 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   fi
   if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
     log "✔ /health 通过"
-    curl -fsS "http://127.0.0.1:${PORT}/health"
-    printf '\n'
-    exit 0
+    api_ready=1
+    break
   fi
   sleep 1
 done
 
-fail "/health 在 ${HEALTH_TIMEOUT}s 内未通过，日志："
-docker logs "$API_NAME" 2>&1 | tail -40
-exit 1
+if [ "$api_ready" -ne 1 ]; then
+  fail "/health 在 ${HEALTH_TIMEOUT}s 内未通过，日志："
+  docker logs "$API_NAME" 2>&1 | tail -40
+  exit 1
+fi
+curl -fsS "http://127.0.0.1:${PORT}/health"
+printf '\n'
+
+# --- 6. 起 web 并校验首页 ------------------------------------------------
+# nginx 启动时就会解析 proxy_pass 的 upstream `api`，所以 web 必须和带 api
+# 网络别名的 API 容器在同一网络；同时确认镜像真的能吐出入口页，覆盖
+# Dockerfile.web 未拷 schema 导致依赖层安装失败的回归。
+log "启动 web 容器（127.0.0.1:${WEB_PORT}）"
+docker run -d --name "$WEB_NAME" --network "$NETWORK" \
+  -p "127.0.0.1:${WEB_PORT}:8080" \
+  "$WEB_TAG" >/dev/null
+
+log "等待 http://127.0.0.1:${WEB_PORT}/（上限 ${HEALTH_TIMEOUT}s）"
+web_deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+web_ready=0
+while [ "$(date +%s)" -lt "$web_deadline" ]; do
+  if [ "$(docker inspect -f '{{.State.Running}}' "$WEB_NAME" 2>/dev/null)" != "true" ]; then
+    fail "web 容器已退出，日志："
+    docker logs "$WEB_NAME" 2>&1 | tail -40
+    exit 1
+  fi
+  web_body="$(curl -fsS "http://127.0.0.1:${WEB_PORT}/" 2>/dev/null || true)"
+  if printf '%s' "$web_body" | grep -q '<div id="root"></div>'; then
+    log "✔ web 首页通过"
+    web_ready=1
+    break
+  fi
+  sleep 1
+done
+
+if [ "$web_ready" -ne 1 ]; then
+  fail "web 首页在 ${HEALTH_TIMEOUT}s 内未通过，日志："
+  docker logs "$WEB_NAME" 2>&1 | tail -40
+  exit 1
+fi
+
+log "✔ 冒烟通过：API /health 与 web 首页均可达"

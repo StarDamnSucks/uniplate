@@ -433,19 +433,60 @@ describe("SysRoleService", () => {
   });
 
   describe("list", () => {
-    it("listOptions 应仅返回启用角色选项", async () => {
+    it("超管 listOptions 应返回全部启用角色选项", async () => {
       mockPrisma.sysRole.findMany.mockResolvedValue([
         { roleId: BigInt(1), roleName: "管理员", roleKey: "admin" },
       ]);
 
-      const result = await service.listOptions();
+      const result = await service.listOptions(adminUser);
 
       expect(result).toHaveLength(1);
+      expect(mockPrisma.sysUserRole.findMany).not.toHaveBeenCalled();
       expect(mockPrisma.sysRole.findMany).toHaveBeenCalledWith({
         where: { status: 1 },
         select: { roleId: true, roleName: true, roleKey: true },
         orderBy: [{ roleSort: "asc" }, { roleId: "asc" }],
       });
+    });
+
+    it("非超管 listOptions 仅返回数据库实时关联的启用角色", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(7) },
+      ]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(7), roleName: "普通角色", roleKey: "normal" },
+      ]);
+
+      const result = await service.listOptions({
+        ...normalUser,
+        // JWT 中的旧角色不应参与可授予范围判定
+        roleIds: ["999"],
+      });
+
+      expect(mockPrisma.sysUserRole.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: BigInt(2),
+          role: { status: 1, deletedAt: null },
+        },
+        select: { roleId: true },
+      });
+      expect(mockPrisma.sysRole.findMany).toHaveBeenCalledWith({
+        where: { status: 1, roleId: { in: [BigInt(7)] } },
+        select: { roleId: true, roleName: true, roleKey: true },
+        orderBy: [{ roleSort: "asc" }, { roleId: "asc" }],
+      });
+      expect(result).toEqual([
+        { roleId: BigInt(7), roleName: "普通角色", roleKey: "normal" },
+      ]);
+    });
+
+    it("非超管没有任何启用角色时 listOptions 返回空数组", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([]);
+
+      const result = await service.listOptions(normalUser);
+
+      expect(result).toEqual([]);
+      expect(mockPrisma.sysRole.findMany).not.toHaveBeenCalled();
     });
 
     it("应使用 roleId 作为稳定排序", async () => {
@@ -583,6 +624,26 @@ describe("SysRoleService", () => {
       ).rejects.toThrow("system:role:grant");
       expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
     });
+
+    it.each([3, 4])(
+      "非超管无 role:grant 不能创建 dataScope=%i 的角色",
+      async (dataScope) => {
+        mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+        mockPrisma.$queryRaw.mockResolvedValue([]);
+
+        await expect(
+          service.create(
+            {
+              roleName: `范围${dataScope}`,
+              roleKey: `scope_${dataScope}`,
+              dataScope,
+            },
+            normalUser,
+          ),
+        ).rejects.toThrow("system:role:grant");
+        expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("remove", () => {
