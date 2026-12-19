@@ -75,6 +75,10 @@ jobs:
       - name: 门禁脚本单测
         run: pnpm test:scripts
 
+      # 可变 tag 可被上游重新指向；Actions 必须固定 commit SHA、镜像必须固定 digest。
+      - name: 供应链引用固定检查
+        run: pnpm check:pinning
+
       - name: 数据库 seed 单测
         run: pnpm -F @uniplate/database test
 
