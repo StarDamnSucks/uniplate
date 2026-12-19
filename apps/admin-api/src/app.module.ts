@@ -14,6 +14,7 @@ import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis"
 import { LoggerModule } from "nestjs-pino";
 import {
   CORE_GLOBAL_PROVIDERS,
+  NamespacedThrottlerStorage,
   OperationLogInterceptor,
   RedisService,
   RequestIdMiddleware,
@@ -54,7 +55,9 @@ import { createPinoHttpOptions } from "@/config/logger";
             limit: 100, // 每个窗口最大请求数
           },
         ],
-        storage: new ThrottlerStorageRedisService(redis.getClient()),
+        storage: new NamespacedThrottlerStorage(
+          new ThrottlerStorageRedisService(redis.getClient()),
+        ),
       }),
     }),
   ],

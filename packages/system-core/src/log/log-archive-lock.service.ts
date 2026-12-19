@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ConflictException, Logger } from "@nestjs/common";
-import { ERROR_CODES } from "@uniplate/contracts";
+import { ERROR_CODES, REDIS_KEYS } from "@uniplate/contracts";
 import { getLogEnv, RedisService } from "@uniplate/server-core";
 
 /** 归档锁的持有凭证：只暴露释放方法，续期由锁服务内部管理 */
@@ -30,7 +30,7 @@ export class LogArchiveLockService {
   private readonly logger = new Logger(LogArchiveLockService.name);
 
   /** 归档互斥锁 key（多副本共享） */
-  static readonly LOCK_KEY = "lock:log:retention";
+  static readonly LOCK_KEY = REDIS_KEYS.LOG_ARCHIVE_LOCK;
 
   /** 锁的基础 TTL（秒），实际 TTL 按批量估算后取更大值 */
   static readonly LOCK_TTL_SECONDS = 600;

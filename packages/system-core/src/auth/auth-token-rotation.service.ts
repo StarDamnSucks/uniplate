@@ -11,6 +11,7 @@ import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
+import { REDIS_KEYS } from "@uniplate/contracts";
 import { REFRESH_TOKEN_TTL } from "./auth.constants";
 
 @Injectable()
@@ -46,7 +47,7 @@ export class AuthTokenRotationService {
     payloadJti?: string,
     expectedHash?: string,
   ): Promise<{ valid: boolean; reason?: string }> {
-    const rotationKey = `auth:rt:${userId}`;
+    const rotationKey = `${REDIS_KEYS.AUTH_REFRESH_JTI}${userId}`;
     try {
       const luaScript = `
         local storedJti = redis.call('GET', KEYS[1])
@@ -145,13 +146,13 @@ export class AuthTokenRotationService {
     if (rtPayload?.jti) {
       try {
         await this.redis.set(
-          `auth:rt:${userId}`,
+          `${REDIS_KEYS.AUTH_REFRESH_JTI}${userId}`,
           rtPayload.jti,
           REFRESH_TOKEN_TTL,
         );
         if (rtPayload.fam) {
           await this.redis.set(
-            `auth:rt:fam:${userId}`,
+            `${REDIS_KEYS.AUTH_REFRESH_FAMILY}${userId}`,
             rtPayload.fam,
             REFRESH_TOKEN_TTL,
           );
@@ -185,7 +186,9 @@ export class AuthTokenRotationService {
   ): Promise<{ reuse: boolean }> {
     if (!payloadJti) return { reuse: true };
     try {
-      const currentFamily = await this.redis.get(`auth:rt:fam:${userId}`);
+      const currentFamily = await this.redis.get(
+        `${REDIS_KEYS.AUTH_REFRESH_FAMILY}${userId}`,
+      );
       if (currentFamily && payloadFamily && currentFamily !== payloadFamily) {
         return { reuse: false };
       }
@@ -206,8 +209,8 @@ export class AuthTokenRotationService {
    */
   async clearRotationKey(userId: number | bigint | string): Promise<void> {
     try {
-      await this.redis.del(`auth:rt:${userId}`);
-      await this.redis.del(`auth:rt:fam:${userId}`);
+      await this.redis.del(`${REDIS_KEYS.AUTH_REFRESH_JTI}${userId}`);
+      await this.redis.del(`${REDIS_KEYS.AUTH_REFRESH_FAMILY}${userId}`);
     } catch {
       // Redis 操作失败不影响主流程
     }
