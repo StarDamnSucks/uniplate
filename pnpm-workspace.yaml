@@ -2,6 +2,37 @@ packages:
   - "apps/*"
   - "packages/*"
 
+# 工作区共享依赖的唯一版本来源（#301）：
+# 在多个 package.json 中声明的外部依赖统一用 "catalog:" 引用，升级只需改这里；
+# 仅单个包使用的依赖仍在各自 package.json 中声明。
+catalog:
+  "@axe-core/playwright": ^4.12.1
+  "@faker-js/faker": ^10.5.0
+  "@nestjs/common": ^11.2.8
+  "@nestjs/core": ^11.2.8
+  "@nestjs/schedule": ^12.0.2
+  "@nestjs/swagger": ^11.4.7
+  "@nestjs/testing": ^11.1.27
+  "@nestjs/throttler": ^6.7.1
+  "@prisma/client": ^6.19.3
+  "@types/bcryptjs": ^2.4.6
+  "@types/express": ^5.0.6
+  "@types/node": ^26.0.0
+  "@vitest/coverage-v8": ^4.1.12
+  bcryptjs: ^2.4.3
+  class-transformer: ^0.5.1
+  class-validator: ^0.15.1
+  dotenv: ^16.6.1
+  esbuild: ^0.28.0
+  express: 5.2.1
+  ioredis: ^5.11.1
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
+  ts-node: ^10.9.2
+  typescript: ^6.0.3
+  vitest: ^4.1.12
+  zod: ^4.6.7
+
 # 只允许在 .nvmrc 已验证的 Node 主版本上安装依赖；
 # 与根 package.json 的 engines.node 上下限保持一致，避免仅告警后仍然安装。
 engineStrict: true
