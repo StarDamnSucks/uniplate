@@ -5,20 +5,40 @@
  * 进程仍 exit 0，CI 会误以为该分片跑过了。
  */
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { assertShardCoverage, partitionBuckets } from "../e2e-parallel.mjs";
 import {
+  assertShardCoverage,
   assertWeightsCoverage,
   assertWriteWeightsAllowed,
   buildWeights,
+  partitionBuckets,
+  resolveShardPlan,
 } from "../e2e-parallel.mjs";
+
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 /** 全部文件都给显式权重，避免单测去读磁盘上的 spec */
 function bucketsOf(files, total) {
   const weights = Object.fromEntries(files.map((file) => [file, 1]));
   return partitionBuckets(files, total, weights);
 }
+
+test("仓库 shard-weights.json 与 tests/e2e/*.spec.ts 完全一致", () => {
+  const specDir = join(repoRoot, "tests/e2e");
+  const specFiles = readdirSync(specDir)
+    .filter((name) => name.endsWith(".spec.ts"))
+    .sort()
+    .map((name) => `tests/e2e/${name}`);
+  const weights = JSON.parse(
+    readFileSync(join(specDir, "shard-weights.json"), "utf8"),
+  );
+
+  assertWeightsCoverage(specFiles, weights);
+});
 
 test("分片数不超过文件数时不应判定为覆盖缺口", () => {
   const buckets = bucketsOf(["a.spec.ts", "b.spec.ts"], 2);
@@ -88,6 +108,50 @@ test("权重值必须是正数", () => {
   assert.throws(
     () => assertWeightsCoverage(["tests/e2e/a.spec.ts"], null),
     /必须是对象/,
+  );
+});
+
+test("全量并行模式仍要求权重表完整", () => {
+  assert.throws(
+    () =>
+      resolveShardPlan(
+        ["tests/e2e/auth.spec.ts", "tests/e2e/account-privacy.spec.ts"],
+        2,
+        0,
+        { "auth.spec.ts": 12 },
+      ),
+    /权重文件缺少/,
+  );
+});
+
+test("单分片模式不依赖完整权重表，缺失键回退到用例数", () => {
+  const plan = resolveShardPlan(
+    ["tests/e2e/auth.spec.ts", "tests/e2e/account-privacy.spec.ts"],
+    2,
+    2,
+    { "auth.spec.ts": 1_000_000, "stale.spec.ts": 99 },
+  );
+
+  assert.deepEqual(
+    plan.buckets.map((bucket) => bucket.files.length),
+    [1, 1],
+  );
+  assert.equal(plan.selected?.index, 2);
+  assert.deepEqual(plan.selected?.files, [
+    "tests/e2e/account-privacy.spec.ts",
+  ]);
+});
+
+test("单分片模式索引越界时失败", () => {
+  assert.throws(
+    () =>
+      resolveShardPlan(
+        ["tests/e2e/auth.spec.ts"],
+        2,
+        3,
+        { "auth.spec.ts": 12 },
+      ),
+    /超出范围/,
   );
 });
 

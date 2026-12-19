@@ -231,6 +231,48 @@ export function partitionBuckets(files, total, weights = loadWeights()) {
 }
 
 /**
+ * 根据运行模式生成分片计划。
+ *
+ * 全量并行模式（shardIndex=0）要求权重表与 spec 集合完全一致；
+ * 单分片模式（shardIndex>0）只运行指定分片，允许权重表不完整，
+ * 缺失键由 partitionBuckets() 回退到 test() 数量。
+ *
+ * @param {string[]} files - `tests/e2e/*.spec.ts`
+ * @param {number} total - shard 数量
+ * @param {number} [shardIndex] - E2E_SHARD_INDEX，0 表示全量并行
+ * @param {Record<string, number>} [weights] - 可选的实测权重
+ * @returns {{buckets: Array<{files: string[], weight: number}>, selected: {index: number, files: string[]} | null}}
+ */
+export function resolveShardPlan(
+  files,
+  total,
+  shardIndex = 0,
+  weights = loadWeights(),
+) {
+  if (!(shardIndex > 0)) {
+    assertWeightsCoverage(files, weights);
+  }
+
+  const buckets = partitionBuckets(files, total, weights);
+  if (shardIndex > 0) {
+    if (shardIndex > buckets.length) {
+      throw new Error(
+        `E2E_SHARD_INDEX=${shardIndex} 超出范围（共 ${buckets.length} 个 shard）`,
+      );
+    }
+    return {
+      buckets,
+      selected: {
+        index: shardIndex,
+        files: buckets[shardIndex - 1].files,
+      },
+    };
+  }
+
+  return { buckets, selected: null };
+}
+
+/**
  * 校验分片覆盖：任何一个 shard 分不到文件都必须失败。
  *
  * 空 shard 是「零覆盖但绿灯」的门禁假象，必须让 CI 红掉，
@@ -373,18 +415,17 @@ async function main() {
 
   // 只读一次权重：此前在摘要循环里对每个文件重新读磁盘 JSON。
   const weights = loadWeights();
-  assertWeightsCoverage(allFiles, weights);
-  const buckets = partitionBuckets(allFiles, shardTotal, weights);
+  const { buckets, selected } = resolveShardPlan(
+    allFiles,
+    shardTotal,
+    shardIndex,
+    weights,
+  );
   const groups = buckets.map((bucket) => bucket.files);
 
   // 单 shard 模式：CI matrix 或调试单个 shard
-  if (shardIndex > 0) {
-    if (shardIndex > groups.length) {
-      throw new Error(
-        `E2E_SHARD_INDEX=${shardIndex} 超出范围（共 ${groups.length} 个 shard）`,
-      );
-    }
-    await runShard(groups[shardIndex - 1], shardIndex, groups.length);
+  if (selected) {
+    await runShard(selected.files, selected.index, groups.length);
     return;
   }
 
