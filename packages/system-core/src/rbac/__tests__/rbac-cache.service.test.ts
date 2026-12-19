@@ -2,7 +2,10 @@ import { Logger } from "@nestjs/common";
 import { CACHE_VERSION_TTL } from "@uniplate/contracts/server";
 import { CACHE_TTL } from "@uniplate/server-core";
 
-import { RbacCacheService } from "../rbac-cache.service";
+import {
+  RBAC_CACHE_STATS,
+  RbacCacheService,
+} from "../rbac-cache.service";
 
 describe("RbacCacheService", () => {
   let service: RbacCacheService;
@@ -520,6 +523,103 @@ describe("invalidateFor", () => {
         fields: ["status", "permissions"],
       }),
     ).resolves.not.toThrow();
+  });
+});
+
+describe("缓存失效失败后的补偿重试", () => {
+  it("菜单版本递增失败后，Redis 恢复时补递增", async () => {
+    vi.useFakeTimers();
+    mockRedis.incr.mockRejectedValue(new Error("redis down"));
+
+    await service.invalidateMenuCaches();
+    expect(mockRedis.incr).toHaveBeenCalledWith(
+      "cache:menus:ver",
+      CACHE_VERSION_TTL,
+    );
+
+    mockRedis.incr.mockReset();
+    mockRedis.incr.mockResolvedValue(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockRedis.incr).toHaveBeenCalledWith(
+      "cache:menus:ver",
+      CACHE_VERSION_TTL,
+    );
+  });
+
+  it("部门版本递增失败后，Redis 恢复时补递增", async () => {
+    vi.useFakeTimers();
+    mockRedis.incr.mockRejectedValue(new Error("redis down"));
+
+    await service.invalidateDeptCaches();
+
+    mockRedis.incr.mockReset();
+    mockRedis.incr.mockResolvedValue(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockRedis.incr).toHaveBeenCalledWith(
+      "cache:depts:ver",
+      CACHE_VERSION_TTL,
+    );
+  });
+
+  it("权限补失效成功后，菜单的待补失效仍然保留", async () => {
+    vi.useFakeTimers();
+    mockRedis.incr.mockRejectedValue(new Error("redis down"));
+    await service.invalidateMenuCaches();
+
+    // Redis 恢复：权限失效当场成功，不应顺带清掉菜单的待补失效
+    mockRedis.incr.mockReset();
+    mockRedis.incr.mockResolvedValue(1);
+    await service.clearAllPermissionCache();
+    mockRedis.incr.mockClear();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockRedis.incr).toHaveBeenCalledWith(
+      "cache:menus:ver",
+      CACHE_VERSION_TTL,
+    );
+  });
+
+  it("树缓存删除失败时也登记补失效", async () => {
+    vi.useFakeTimers();
+    mockRedis.del.mockRejectedValue(new Error("redis down"));
+
+    await service.invalidateMenuCaches();
+
+    mockRedis.incr.mockClear();
+    mockRedis.incr.mockResolvedValue(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(mockRedis.incr).toHaveBeenCalledWith(
+      "cache:menus:ver",
+      CACHE_VERSION_TTL,
+    );
+  });
+
+  it("版本递增失败计入共享统计，供指标暴露", async () => {
+    const previous = RBAC_CACHE_STATS.bumpFailures;
+    mockRedis.incr.mockRejectedValue(new Error("redis down"));
+
+    await service.invalidateMenuCaches();
+
+    expect(RBAC_CACHE_STATS.bumpFailures).toBe(previous + 1);
+  });
+
+  it("补失效成功后停止重试", async () => {
+    vi.useFakeTimers();
+    mockRedis.incr.mockRejectedValue(new Error("redis down"));
+    await service.invalidateMenuCaches();
+
+    mockRedis.incr.mockReset();
+    mockRedis.incr.mockResolvedValue(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    mockRedis.incr.mockClear();
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(mockRedis.incr).not.toHaveBeenCalled();
   });
 });
 });

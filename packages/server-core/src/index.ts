@@ -5,6 +5,7 @@ export * from "./infrastructure/redis/redis.module";
 export * from "./infrastructure/redis/redis.service";
 export * from "./infrastructure/redis/redis.constants";
 export * from "./infrastructure/redis/redis-degraded-logger";
+export * from "./infrastructure/redis/namespaced-throttler-storage";
 export * from "./infrastructure/config/log-env";
 export * from "./common/helpers/cache-helper";
 export * from "./common/helpers/escape-like";
