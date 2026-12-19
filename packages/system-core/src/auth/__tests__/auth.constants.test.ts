@@ -22,8 +22,8 @@ describe("认证 TTL 不变量", () => {
     expect(Number(match![1]) * 60).toBe(ACCESS_TOKEN_TTL);
   });
 
-  it("黑名单最长 TTL 不短于 Access Token 有效期", () => {
-    // 黑名单条目短于 token 生命周期时，登出的 token 会重新可用
+  it("黑名单兜底 TTL 不短于 Access Token 有效期", () => {
+    // 兜底只在无法解析 exp 时生效，但仍应覆盖一个完整的 Token 生命周期
     expect(CACHE_TTL.TOKEN_BLACKLIST).toBeGreaterThanOrEqual(ACCESS_TOKEN_TTL);
   });
 

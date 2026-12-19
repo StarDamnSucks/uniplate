@@ -110,22 +110,29 @@ services:
   redis:
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
-    # Redis 只允许内部网络访问，并强制密码认证。
+    # Redis 只允许内部网络访问，并强制密码认证 + 应用 ACL 用户。
     # 密码通过挂载的 redis.conf（600）传入而不是命令行参数：
     # `--requirepass` 会出现在 docker inspect / ps 里，等于明文泄露。
+    # 数据等级是可丢弃缓存：入口脚本关闭 AOF/RDB，/data 用 tmpfs，
+    # 重启后由应用从 PostgreSQL 重建（见 docs/database/operations-runbook.md）。
     command: ["sh", "/usr/local/bin/redis-entrypoint.sh"]
     environment:
+      # default 用户：运维、健康检查、故障排查（全权限）
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}
+      # 应用 ACL 用户：api / seed 使用，只允许所需 key 前缀与命令
+      REDIS_APP_PASSWORD: ${REDIS_APP_PASSWORD:?请在 .env.prod 中设置 REDIS_APP_PASSWORD（应用 ACL 用户密码）}
       # Redis 自身的内存上限必须低于下面的 mem_limit（512m）：撞到 cgroup 上限
-      # 会被内核 OOM-kill，锁、黑名单与缓存一起丢失。默认 256mb，为 AOF
-      # rewrite 的 fork/COW 和客户端缓冲留出余量。
+      # 会被内核 OOM-kill，锁、黑名单与缓存一起丢失。默认 256mb，为客户端
+      # 输出缓冲、分配器碎片和 Redis 自身开销留出余量。
       REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
       # 默认不淘汰。锁与 Token 黑名单键同样带 TTL，allkeys-*/volatile-* 都可能
       # 把它们淘汰掉；除非明确接受该风险，否则不要修改。
       REDIS_MAXMEMORY_POLICY: ${REDIS_MAXMEMORY_POLICY:-noeviction}
     volumes:
-      - redis_data:/data
       - ./docker/redis-entrypoint.sh:/usr/local/bin/redis-entrypoint.sh:ro
+    # 不做持久化：数据目录放内存，容器重建即冷启动
+    tmpfs:
+      - /data
     networks:
       - backend
     mem_limit: 512m
@@ -142,8 +149,6 @@ services:
       - SETGID
       - SETUID
     pids_limit: 128
-    # AOF fsync 在退出时需要时间落盘
-    stop_grace_period: 30s
     logging:
       driver: json-file
       options:
@@ -200,7 +205,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}@redis:6379
+      # 受限 ACL 用户（不是 default）：见 docker/redis-entrypoint.sh
+      REDIS_URL: redis://app:${REDIS_APP_PASSWORD:?请在 .env.prod 中设置 REDIS_APP_PASSWORD}@redis:6379
       SEED_ALLOW_DESTRUCTIVE: ${SEED_ALLOW_DESTRUCTIVE:-false}
       # 缺失时由 seed 自身 guard 报错，避免阻塞 down/logs/config 等命令
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
@@ -255,7 +261,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?请在 .env.prod 中设置 REDIS_PASSWORD}@redis:6379
+      # 受限 ACL 用户（不是 default）：见 docker/redis-entrypoint.sh
+      REDIS_URL: redis://app:${REDIS_APP_PASSWORD:?请在 .env.prod 中设置 REDIS_APP_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 中设置 JWT_SECRET}
       # 必须显式配置：回环地址在 production 会被 env.ts 直接拒绝（fail fast）
       CORS_ORIGIN: ${CORS_ORIGIN:?请在 .env.prod 中设置 CORS_ORIGIN（允许的前端来源，逗号分隔）}
@@ -383,5 +390,4 @@ networks:
 
 volumes:
   postgres_data:
-  redis_data:
   operation_log_spool:
