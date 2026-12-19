@@ -41,15 +41,11 @@ function createPrisma() {
   };
 }
 
-/** Redis 锁 mock：默认抢锁成功 */
-function createRedis(setResult: string | null = "OK") {
-  const set = vi.fn().mockResolvedValue(setResult);
-  const evalMock = vi.fn().mockResolvedValue(1);
+/** Redis mock：仅用于记录归档冲突指标（无锁依赖） */
+function createRedis() {
   const incr = vi.fn().mockResolvedValue(1);
   return {
-    getClient: () => ({ set, eval: evalMock, incr }),
-    set,
-    eval: evalMock,
+    getClient: () => ({ incr }),
     incr,
   };
 }
@@ -224,25 +220,6 @@ describe("LogRetentionService 归档", () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
   });
 
-  it("锁被占用时定时任务应跳过，手动清理应报冲突", async () => {
-    redis = createRedis(null);
-    service = new LogRetentionService(prisma as any, redis as any);
-    vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
-
-    const result = await service.cleanup(30);
-    expect(result).toEqual({
-      operationLogs: 0,
-      loginLogs: 0,
-      truncated: false,
-      conflicted: false,
-    });
-    expect(prisma.$queryRaw).not.toHaveBeenCalled();
-
-    await expect(
-      service.archiveBefore(new Date(), { throwOnBusy: true }),
-    ).rejects.toThrow("正在运行");
-  });
-
   it("只归档指定域时应跳过另一类日志", async () => {
     prisma.queue.push({ deleted: 3, inserted: 3 });
 
@@ -320,101 +297,6 @@ describe("LogRetentionService 归档", () => {
     expect(result.operationLogs).toBe(2);
     expect(result.truncated).toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("仍有积压"));
-  });
-
-  describe("Redis 故障降级", () => {
-    it("抢锁失败时应降级为不加锁执行而不是中断归档", async () => {
-      const failingSet = vi.fn().mockRejectedValue(new Error("redis down"));
-      redis = {
-        getClient: () => ({ set: failingSet, eval: vi.fn(), incr: vi.fn() }),
-        set: failingSet,
-        eval: vi.fn(),
-        incr: vi.fn(),
-      } as any;
-      service = new LogRetentionService(prisma as any, redis as any);
-      const warn = vi
-        .spyOn(Logger.prototype, "warn")
-        .mockImplementation(() => {});
-      prisma.queue.push(
-        { deleted: 1, inserted: 1 },
-        { deleted: 0, inserted: 0 },
-      );
-
-      const result = await service.cleanup(30);
-
-      // Redis 不可用时不能阻断归档：仍应继续扫描在线表（降级为无锁）
-      expect(prisma.$queryRaw).toHaveBeenCalled();
-      expect(result.truncated).toBe(false);
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining("降级为不加锁执行"),
-      );
-      // 空 owner 不释放锁，避免误删其他实例的锁
-      expect(redis.eval).not.toHaveBeenCalled();
-    });
-
-    it("LOG_ARCHIVE_REQUIRE_LOCK=true 时 Redis 故障应跳过归档", async () => {
-      vi.stubEnv("LOG_ARCHIVE_REQUIRE_LOCK", "true");
-      const failingSet = vi.fn().mockRejectedValue(new Error("redis down"));
-      redis = {
-        getClient: () => ({ set: failingSet, eval: vi.fn(), incr: vi.fn() }),
-        set: failingSet,
-        eval: vi.fn(),
-        incr: vi.fn(),
-      } as any;
-      service = new LogRetentionService(prisma as any, redis as any);
-      const warn = vi
-        .spyOn(Logger.prototype, "warn")
-        .mockImplementation(() => {});
-
-      const result = await service.cleanup(30);
-
-      expect(prisma.$queryRaw).not.toHaveBeenCalled();
-      expect(result.operationLogs).toBe(0);
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining("LOG_ARCHIVE_REQUIRE_LOCK"),
-      );
-    });
-
-    it("归档耗时较长时应为锁续期", async () => {
-      vi.useFakeTimers();
-      try {
-        const evalMock = vi.fn().mockResolvedValue(1);
-        const setMock = vi.fn().mockResolvedValue("OK");
-        redis = {
-          getClient: () => ({ set: setMock, eval: evalMock, incr: vi.fn() }),
-          set: setMock,
-          eval: evalMock,
-          incr: vi.fn(),
-        } as any;
-        service = new LogRetentionService(prisma as any, redis as any);
-
-        // 让第一次批量查询挂起，给续期定时器触发机会
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        const original = prisma.$queryRaw.getMockImplementation()!;
-        prisma.$queryRaw.mockImplementationOnce(async (...args: unknown[]) => {
-          await gate;
-          return original(...args);
-        });
-
-        const running = service.cleanup(30);
-        await vi.advanceTimersByTimeAsync(200_000); // 默认锁 TTL 600s 的 1/3
-        release();
-        await running;
-
-        expect(evalMock).toHaveBeenCalledWith(
-          expect.stringContaining("EXPIRE"),
-          1,
-          "lock:log:retention",
-          expect.any(String),
-          600,
-        );
-      } finally {
-        vi.useRealTimers();
-      }
-    });
   });
 
   describe("数据范围", () => {
@@ -676,22 +558,6 @@ describe("LogRetentionService 归档表清理", () => {
       truncated: true,
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("达到最大批次"));
-  });
-
-  it("锁被占用时定时清理应跳过，手动清理应报冲突", async () => {
-    redis = createRedis(null);
-    service = new LogRetentionService(prisma as any, redis as any);
-    vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
-
-    await expect(service.purgeArchives(365)).resolves.toEqual({
-      operationLogs: 0,
-      loginLogs: 0,
-      truncated: false,
-    });
-    await expect(
-      service.purgeArchiveBefore(new Date(), { throwOnBusy: true }),
-    ).rejects.toThrow("正在运行");
-    expect(purgeCalls()).toHaveLength(0);
   });
 
   it("操作日志归档表清理失败时仍清理登录日志并抛出首个错误", async () => {

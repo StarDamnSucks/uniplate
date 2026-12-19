@@ -12,12 +12,6 @@ import { z } from "zod";
 /** 将空字符串环境变量视为未设置，兼容 compose 的空默认值 */
 const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
 
-/** 可选的 "true"/"false" 字符串（空值视为未设置） */
-const optionalBooleanString = z.preprocess(
-  emptyToUndefined,
-  z.enum(["true", "false"]).optional(),
-);
-
 /**
  * 判断是否为合法的 IANA 时区名
  *
@@ -57,8 +51,6 @@ export const logEnvSchema = z.object({
       .refine(isValidTimeZone, "LOG_RETENTION_TIMEZONE 必须是合法的 IANA 时区名")
       .optional(),
   ),
-  /** 归档锁不可用时是否跳过归档（true/false；默认降级执行） */
-  LOG_ARCHIVE_REQUIRE_LOCK: optionalBooleanString,
   /** 操作日志本地持久化 spool 目录；off/false/disabled 关闭，空值按 NODE_ENV 决定默认 */
   OPERATION_LOG_SPOOL_DIR: z.preprocess(
     emptyToUndefined,

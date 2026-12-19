@@ -23,7 +23,6 @@ describe("logEnvSchema", () => {
       LOG_ARCHIVE_BATCH_SIZE: "2000",
       LOG_ARCHIVE_MAX_BATCHES: "50",
       LOG_RETENTION_TIMEZONE: "UTC",
-      LOG_ARCHIVE_REQUIRE_LOCK: "true",
       OPERATION_LOG_SPOOL_DIR: "  /var/lib/uniplate/operation-log-spool  ",
     });
 
@@ -33,7 +32,6 @@ describe("logEnvSchema", () => {
       LOG_ARCHIVE_BATCH_SIZE: 2000,
       LOG_ARCHIVE_MAX_BATCHES: 50,
       LOG_RETENTION_TIMEZONE: "UTC",
-      LOG_ARCHIVE_REQUIRE_LOCK: "true",
       OPERATION_LOG_SPOOL_DIR: "/var/lib/uniplate/operation-log-spool",
     });
   });
@@ -50,12 +48,9 @@ describe("logEnvSchema", () => {
     );
   });
 
-  it("拒绝非法时区与布尔值", () => {
+  it("拒绝非法时区", () => {
     expect(() => getLogEnv({ LOG_RETENTION_TIMEZONE: "Mars/Olympus" })).toThrow(
       /LOG_RETENTION_TIMEZONE/,
-    );
-    expect(() => getLogEnv({ LOG_ARCHIVE_REQUIRE_LOCK: "yes" })).toThrow(
-      /LOG_ARCHIVE_REQUIRE_LOCK/,
     );
   });
 

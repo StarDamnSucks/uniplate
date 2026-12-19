@@ -102,7 +102,7 @@
 - **连接上限**：PgBouncer 的 `default_pool_size` / `max_db_connections` 才是到 PostgreSQL 的真正上限，应用侧 `DB_CONNECTION_LIMIT` 只是到 PgBouncer 的连接数，两边要一起算。
 - **Prisma**：连接串需加 `?pgbouncer=true` 关闭 prepared statements（PgBouncer 1.21+ 可用 `max_prepared_statements` 支持）；否则复用连接上的同名 prepared statement 会报错。
 - **会话状态**：事务之间不保证保留 `SET`、临时表、`WITH HOLD` 游标等。连接串里的 `options=-c statement_timeout=...` 会落在被复用的 server connection 上，可能影响其他客户端；应改用角色级默认值（`ALTER ROLE ... SET statement_timeout`）或在 PgBouncer 侧统一跟踪。
-- **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。
+- **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。日志归档不使用 advisory lock（见 [日志归档并发控制决策](./log-archive-lock-decision.md)）。
 - **迁移与备份**：`MIGRATOR_DATABASE_URL` 以及备份/恢复工具应直连 PostgreSQL，不要经过 PgBouncer。
 - **监控**：`SHOW POOLS`（`cl_waiting`、`sv_active`、`sv_idle`）与 `SHOW STATS`，配合 API 的 `/metrics` 一起看。
 
@@ -159,7 +159,7 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | Token 黑名单（登出） | 写入失败只记 error 日志 | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；Refresh Token 仍受数据库单会话校验拦截 |
 | Refresh Token Rotation | 降级跳过 Redis 的 jti 复用检测，只靠数据库 `refresh_token_hash` | 单会话旧 Token 仍会被拒，但重放检测精度下降 |
 | CSRF 增强校验 | 写入失败降级为基础 double-submit；读不到存储值时同样降级 | 退回 Cookie/Header 双提交，XSS 读取 Cookie 后伪造请求的额外防线消失 |
-| 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
+| 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`） | `INCR` 失败被忽略 | 只是少一个排查信号，不影响归档 |
 
 #### 排查命令
@@ -367,7 +367,7 @@ docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
 
 ## 4. 日志保留策略
 
-- 每天 03:00 由 `LogRetentionService` 执行（Redis 锁，多副本只跑一个）。
+- 每天 03:00 由 `LogRetentionService` 执行；多副本并发由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）。
 - 在线日志超过 `LOG_RETENTION_DAYS` → 搬入归档表 → 归档超过 `LOG_ARCHIVE_RETENTION_DAYS` 后清理。
 - 管理端「批量清理」接口复用同一路径；注意它目前同步执行（issue #146）。
 - 保留期最小值 7 天（接口参数校验）。

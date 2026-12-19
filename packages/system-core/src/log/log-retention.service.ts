@@ -5,9 +5,10 @@
  * 通过 LOG_RETENTION_DAYS 控制在线表保留天数（默认 180）；
  * 显式设置为 0 时不执行。
  *
- * 本类只做编排：定时调度见 log-retention.scheduler，互斥锁见
- * log-archive-lock.service，原生 SQL 见 log-archive.repository，
- * 指标见 log-retention.metrics。
+ * 本类只做编排：定时调度见 log-retention.scheduler，原生 SQL 见
+ * log-archive.repository，指标见 log-retention.metrics。多副本并发由
+ * 仓储每批 SQL 的 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁控制，
+ * 不持有全局长锁。
  */
 
 import {
@@ -20,7 +21,6 @@ import {
 import { SchedulerRegistry } from "@nestjs/schedule";
 import { getLogEnv, PrismaService, RedisService } from "@uniplate/server-core";
 
-import { LogArchiveLockService } from "./log-archive-lock.service";
 import { LogArchiveRepository } from "./log-archive.repository";
 import {
   DEFAULT_BATCH_SIZE,
@@ -61,9 +61,6 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   /** 归档/清理 SQL */
   private readonly repository: LogArchiveRepository;
 
-  /** 归档互斥锁 */
-  private readonly lock: LogArchiveLockService;
-
   /** 归档指标 */
   private readonly metrics: LogRetentionMetrics;
 
@@ -89,7 +86,6 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     @Optional() schedulerRegistry?: SchedulerRegistry,
   ) {
     this.repository = new LogArchiveRepository(prisma);
-    this.lock = new LogArchiveLockService(redis);
     this.metrics = new LogRetentionMetrics(redis);
     this.scheduler = new LogRetentionScheduler(
       () => this.handleCron(),
@@ -181,14 +177,12 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    *
    * @param cutoff - 归档截止时间（早于该时间的日志被搬移）
    * @param options.domains - 只处理指定域；默认两类都处理（定时任务）
-   * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
    * @param options.scope - 数据范围；缺省表示不限制（定时任务/管理员）
    * @param options.onProgress - 每批归档完成后的进度回调（供后台任务轮询）
    */
   async archiveBefore(
     cutoff: Date,
     options?: {
-      throwOnBusy?: boolean;
       domains?: LogDomain[];
       scope?: LogArchiveScope;
       onProgress?: (progress: LogCleanupProgress) => void;
@@ -202,95 +196,79 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     const batchSize = env.LOG_ARCHIVE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE;
     const maxBatches = env.LOG_ARCHIVE_MAX_BATCHES ?? DEFAULT_MAX_BATCHES;
 
-    // 多副本/定时任务与手动清理可能并发：用 Redis 锁互斥，避免重复扫描
-    // 与归档表写入放大。Redis 故障时降级为不加锁（与缓存降级策略一致）。
-    const guard = await this.lock.acquire({
-      batchSize,
-      maxBatches,
-      throwOnBusy: Boolean(options?.throwOnBusy),
-    });
-    if (!guard) {
-      return {
-        operationLogs: 0,
-        loginLogs: 0,
-        truncated: false,
-        conflicted: false,
-      };
+    // 多副本/定时任务与手动清理可能并发：不持有整轮任务的长锁。
+    // 仓储每批 SQL 用 `FOR UPDATE SKIP LOCKED` 选行、`ON CONFLICT` 写入并
+    // 只删除本批已归档的行，同一行只会被一个事务处理，其他事务跳过并继续
+    // 下一批；极端情况下本批不足量，由 `hasPending*` 复探后下次运行续跑。
+    let operations: DomainArchiveResult = {
+      deleted: 0,
+      inserted: 0,
+      truncated: false,
+      conflicted: false,
+    };
+    let logins: DomainArchiveResult = {
+      deleted: 0,
+      inserted: 0,
+      truncated: false,
+      conflicted: false,
+    };
+    let firstError: unknown;
+
+    if (domains.has("operation")) {
+      try {
+        operations = await this.repository.archiveOperationLogs(
+          cutoff,
+          batchSize,
+          maxBatches,
+          options?.scope?.operation,
+          this.wrapProgress("operation", options?.onProgress),
+        );
+      } catch (error) {
+        firstError = error;
+        this.logger.error(
+          "归档操作日志失败，继续尝试登录日志",
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
 
-    try {
-      let operations: DomainArchiveResult = {
-        deleted: 0,
-        inserted: 0,
-        truncated: false,
-        conflicted: false,
-      };
-      let logins: DomainArchiveResult = {
-        deleted: 0,
-        inserted: 0,
-        truncated: false,
-        conflicted: false,
-      };
-      let firstError: unknown;
-
-      if (domains.has("operation")) {
-        try {
-          operations = await this.repository.archiveOperationLogs(
-            cutoff,
-            batchSize,
-            maxBatches,
-            options?.scope?.operation,
-            this.wrapProgress("operation", options?.onProgress),
-          );
-        } catch (error) {
-          firstError = error;
-          this.logger.error(
-            "归档操作日志失败，继续尝试登录日志",
-            error instanceof Error ? error.stack : String(error),
-          );
-        }
+    if (domains.has("login")) {
+      try {
+        logins = await this.repository.archiveLoginLogs(
+          cutoff,
+          batchSize,
+          maxBatches,
+          options?.scope?.loginUsernames,
+          this.wrapProgress("login", options?.onProgress),
+        );
+      } catch (error) {
+        firstError ??= error;
+        this.logger.error(
+          "归档登录日志失败",
+          error instanceof Error ? error.stack : String(error),
+        );
       }
-
-      if (domains.has("login")) {
-        try {
-          logins = await this.repository.archiveLoginLogs(
-            cutoff,
-            batchSize,
-            maxBatches,
-            options?.scope?.loginUsernames,
-            this.wrapProgress("login", options?.onProgress),
-          );
-        } catch (error) {
-          firstError ??= error;
-          this.logger.error(
-            "归档登录日志失败",
-            error instanceof Error ? error.stack : String(error),
-          );
-        }
-      }
-
-      if (firstError) {
-        throw firstError;
-      }
-
-      await this.reportConflict("操作日志", operations.conflicted);
-      await this.reportConflict("登录日志", logins.conflicted);
-
-      this.logger.log(
-        `已归档 ${operations.deleted} 条操作日志（写入 ${operations.inserted}）、` +
-          `${logins.deleted} 条登录日志（写入 ${logins.inserted}）` +
-          `（早于 ${cutoff.toISOString()}）`,
-      );
-
-      return {
-        operationLogs: operations.deleted,
-        loginLogs: logins.deleted,
-        truncated: operations.truncated || logins.truncated,
-        conflicted: operations.conflicted || logins.conflicted,
-      };
-    } finally {
-      await guard.release();
     }
+
+    if (firstError) {
+      throw firstError;
+    }
+
+    await this.reportConflict("操作日志", operations.conflicted);
+    await this.reportConflict("登录日志", logins.conflicted);
+
+    this.logger.log(
+      `已归档 ${operations.deleted} 条操作日志（写入 ${operations.inserted}）、` +
+        `${logins.deleted} 条登录日志（写入 ${logins.inserted}）` +
+        `（早于 ${cutoff.toISOString()}）`,
+    );
+
+    return {
+      operationLogs: operations.deleted,
+      loginLogs: logins.deleted,
+      truncated: operations.truncated || logins.truncated,
+      conflicted: operations.conflicted || logins.conflicted,
+    };
   }
 
   /** 把仓储的单批进度补上日志域后转发给调用方；回调异常不影响归档 */
@@ -328,82 +306,65 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   /**
    * 删除 archived_at 早于 cutoff 的归档日志
    *
-   * 与归档任务共用同一把锁；分批删除并用 SKIP LOCKED，
-   * 避免长事务与并发实例互相阻塞。
+   * 分批删除并用 SKIP LOCKED：每批只是短语句，多个实例并发时各自处理
+   * 未被锁住的行，不持有整轮任务的长事务。
    *
    * @param cutoff - 归档截止时间（archived_at 早于该时间的行被删除）
-   * @param options.throwOnBusy - 锁被占用时抛 409，而不是静默跳过
    */
-  async purgeArchiveBefore(
-    cutoff: Date,
-    options?: { throwOnBusy?: boolean },
-  ): Promise<LogArchivePurgeResult> {
+  async purgeArchiveBefore(cutoff: Date): Promise<LogArchivePurgeResult> {
     const env = getLogEnv();
     const batchSize = env.LOG_ARCHIVE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE;
     const maxBatches = env.LOG_ARCHIVE_MAX_BATCHES ?? DEFAULT_MAX_BATCHES;
 
-    const guard = await this.lock.acquire({
-      batchSize,
-      maxBatches,
-      throwOnBusy: Boolean(options?.throwOnBusy),
-    });
-    if (!guard) {
-      return { operationLogs: 0, loginLogs: 0, truncated: false };
+    let operation: DomainPurgeResult = { deleted: 0, truncated: false };
+    let login: DomainPurgeResult = { deleted: 0, truncated: false };
+    let firstError: unknown;
+
+    try {
+      operation = await this.repository.purgeArchiveDomain(
+        "operation",
+        cutoff,
+        batchSize,
+        maxBatches,
+      );
+    } catch (error) {
+      firstError = error;
+      this.logger.error(
+        "清理操作日志归档表失败，继续尝试登录日志归档表",
+        error instanceof Error ? error.stack : String(error),
+      );
     }
 
     try {
-      let operation: DomainPurgeResult = { deleted: 0, truncated: false };
-      let login: DomainPurgeResult = { deleted: 0, truncated: false };
-      let firstError: unknown;
-
-      try {
-        operation = await this.repository.purgeArchiveDomain(
-          "operation",
-          cutoff,
-          batchSize,
-          maxBatches,
-        );
-      } catch (error) {
-        firstError = error;
-        this.logger.error(
-          "清理操作日志归档表失败，继续尝试登录日志归档表",
-          error instanceof Error ? error.stack : String(error),
-        );
-      }
-
-      try {
-        login = await this.repository.purgeArchiveDomain(
-          "login",
-          cutoff,
-          batchSize,
-          maxBatches,
-        );
-      } catch (error) {
-        firstError ??= error;
-        this.logger.error(
-          "清理登录日志归档表失败",
-          error instanceof Error ? error.stack : String(error),
-        );
-      }
-
-      if (firstError) {
-        throw firstError;
-      }
-
-      this.logger.log(
-        `已清理 ${operation.deleted} 条操作日志归档、` +
-          `${login.deleted} 条登录日志归档` +
-          `（archived_at 早于 ${cutoff.toISOString()}）`,
+      login = await this.repository.purgeArchiveDomain(
+        "login",
+        cutoff,
+        batchSize,
+        maxBatches,
       );
-
-      return {
-        operationLogs: operation.deleted,
-        loginLogs: login.deleted,
-        truncated: operation.truncated || login.truncated,
-      };
-    } finally {
-      await guard.release();
+    } catch (error) {
+      firstError ??= error;
+      this.logger.error(
+        "清理登录日志归档表失败",
+        error instanceof Error ? error.stack : String(error),
+      );
     }
+
+    if (firstError) {
+      throw firstError;
+    }
+
+    this.logger.log(
+      `已清理 ${operation.deleted} 条操作日志归档、` +
+        `${login.deleted} 条登录日志归档` +
+        `（archived_at 早于 ${cutoff.toISOString()}）`,
+    );
+
+    return {
+      operationLogs: operation.deleted,
+      loginLogs: login.deleted,
+      truncated: operation.truncated || login.truncated,
+    };
   }
 
   /**

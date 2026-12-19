@@ -46,8 +46,6 @@ export const REDIS_KEYS = {
   USER_STATUS_VERSION: "cache:user:status:ver:",
   /** 部门名称: cache:dept:name:{deptId} */
   CACHE_DEPT_NAME: "cache:dept:name:",
-  /** 日志归档互斥锁: lock:log:retention */
-  LOG_ARCHIVE_LOCK: "lock:log:retention",
   /** 日志清理任务状态: log:cleanup:task:{taskId} */
   LOG_CLEANUP_TASK: "log:cleanup:task:",
   /** 归档冲突指标: metrics:log:archive:conflict */
