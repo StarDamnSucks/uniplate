@@ -309,8 +309,8 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 
 测量条件：Redis 7.4.12；开发库（seed 的 admin 账号 + 一个临时探针用户，挂超级
 管理员角色；24 个菜单、8 个部门、2 个角色；测量后已删除）；在同一实例的独立
-逻辑库（db2）中测量，避免混入其他会话的数据；开发实例 `maxmemory=0`
-（无上限，生产是 256mb）。
+逻辑库（db2）中测量，避免混入其他会话的数据；测量时开发实例 `maxmemory=0`
+（无上限；现在开发 compose 默认 128mb，生产默认 256mb）。
 登录并访问 `/auth/me`、`/sys-menus/tree`、`/sys-menus`、`/sys-depts`、
 `/sys-users`、`/sys-roles`、`/sys-logs/*` 后采样。
 
@@ -363,14 +363,15 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 | 容量硬限 | > 0.8（`RedisMemoryHigh`）或按趋势 30 天内会到 0.9 | 本周内处理：先同时扩 `maxmemory` 与 `mem_limit`，再拆分 |
 | 写失败 | `redis_oom_errors_total` 5 分钟内有增量（任意一次 OOM） | 立即扩容并拆分，不等趋势 |
 | 慢命令 | 15 分钟新增 > 10 条（`RedisSlowlogGrowing`）或 p99 > 10 ms 持续 15 分钟 | 先定位大 key / 慢命令；无法消除再拆分 |
-| COW / 碎片 | 单次 COW > 128 MB 或碎片率 > 1.5 持续 30 分钟 | 扩容、滚动重启或拆分 |
+| 碎片 | 碎片率 > 1.5 持续 30 分钟 | 扩容、滚动重启或拆分（COW 项已随持久化关闭作废） |
 
 0.6 是「开始排期」线，不是立即拆分线；0.8 或任意一次 OOM 是「必须在下次增长前
 完成」线。拆分目标：
 
-- **状态实例**（必须持久化、`noeviction`）：`lock:*`、`auth:blacklist:*`、
-  `auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、`metrics:*`。这些丢了会直接
-  削弱锁、限流或登出语义。
+- **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`lock:*`、
+  `auth:blacklist:*`、`auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
+  `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
+  「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的
   `maxmemory`；是否改用可淘汰策略要另行评估版本号缓存的语义，默认仍 `noeviction`。
 - 当前代码只有单个 `REDIS_URL`：拆分需要新增状态实例的连接配置（代码改动）。
