@@ -28,6 +28,55 @@ describe("createPinoHttpOptions", () => {
     );
   });
 
+  it("脱敏常见认证类请求头", () => {
+    expect(createPinoHttpOptions("production").redact).toEqual(
+      expect.arrayContaining([
+        "req.headers['proxy-authorization']",
+        "req.headers['x-api-key']",
+        "req.headers['x-auth-token']",
+        "req.headers['x-access-token']",
+        "req.headers['x-refresh-token']",
+        "req.headers['x-xsrf-token']",
+      ]),
+    );
+  });
+
+  it("请求头按白名单序列化，未知的认证头默认不落盘", () => {
+    const options = createPinoHttpOptions("production");
+    const serializer = options.serializers?.req as (req: unknown) => {
+      headers: Record<string, unknown>;
+    };
+    const req = {
+      id: "req-1",
+      method: "GET",
+      url: "/sys-users",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "user-agent": "vitest",
+        "x-request-id": "req-1",
+        authorization: "Bearer secret-token",
+        cookie: "session=secret-cookie",
+        "x-api-key": "secret-api-key",
+        "proxy-authorization": "Basic secret-proxy",
+        "x-auth-token": "secret-auth-token",
+        "x-custom-auth": "secret-custom",
+        referer: "https://example.com/?token=secret-referer",
+      },
+      socket: { remoteAddress: "127.0.0.1", remotePort: 1234 },
+    };
+
+    const serialized = serializer(req);
+
+    expect(serialized.headers).toEqual({
+      accept: "application/json",
+      "content-type": "application/json",
+      "user-agent": "vitest",
+      "x-request-id": "req-1",
+    });
+    expect(JSON.stringify(serialized)).not.toContain("secret");
+  });
+
   it("访问日志只记录 path，不落查询串中的 PII", () => {
     const options = createPinoHttpOptions("production");
     const serializer = options.serializers?.req as (req: unknown) => {
