@@ -10,9 +10,15 @@ function expectJitteredTtl(actual: number, base: number) {
 describe("CacheHelper", () => {
   let helper: CacheHelper;
   let mockRedis: any;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+  let logSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
+    warnSpy = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
+    logSpy = vi.spyOn(Logger.prototype, "log").mockImplementation(() => {});
+    // spy 在同一文件的用例间复用，先清空上一个用例的调用记录
+    warnSpy.mockClear();
+    logSpy.mockClear();
     mockRedis = {
       get: vi.fn(),
       set: vi.fn(),
@@ -103,6 +109,37 @@ describe("CacheHelper", () => {
       const result = await helper.getOrSet("key", factory, 60);
 
       expect(result).toBe("value");
+    });
+
+    it("Redis 持续故障时合并日志，恢复后记录一条恢复日志", async () => {
+      const connectionError = () => {
+        const error: NodeJS.ErrnoException = new Error(
+          "connect ECONNREFUSED 127.0.0.1:6379",
+        );
+        error.code = "ECONNREFUSED";
+        return error;
+      };
+      mockRedis.get.mockRejectedValue(connectionError());
+      mockRedis.getClient().set.mockRejectedValue(connectionError());
+      const factory = vi.fn().mockResolvedValue("fallback");
+
+      for (let i = 0; i < 100; i++) {
+        await helper.getOrSet(`key-${i}`, factory, 60);
+      }
+
+      const redisWarns = warnSpy.mock.calls.filter((call: unknown[]) =>
+        String(call[0]).includes("Redis"),
+      );
+      expect(redisWarns).toHaveLength(1);
+
+      // Redis 恢复：下一次成功读取应输出一条恢复日志
+      mockRedis.get.mockResolvedValue(JSON.stringify("cached"));
+      await helper.getOrSet("key-recovered", vi.fn(), 60);
+
+      const recovered = logSpy.mock.calls.filter((call: unknown[]) =>
+        String(call[0]).includes("Redis 连接已恢复"),
+      );
+      expect(recovered).toHaveLength(1);
     });
   });
 

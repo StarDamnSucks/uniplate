@@ -13,6 +13,7 @@ import {
 import {
   type RedisBatchCommand,
   PrismaService,
+  RedisDegradedLogger,
   RedisService,
 } from "@uniplate/server-core";
 import { findRoleMemberIds } from "./queries/role-membership-query";
@@ -79,6 +80,8 @@ export const RBAC_CACHE_STATS: RbacCacheStats = {
 @Injectable()
 export class RbacCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(RbacCacheService.name);
+  /** Redis 故障期间的降级日志节流器 */
+  private readonly redisLog = new RedisDegradedLogger(this.logger);
 
   /**
    * Redis 故障期间递增失败的版本号 key
@@ -255,7 +258,7 @@ export class RbacCacheService implements OnModuleDestroy {
         }
       }
     } catch (error) {
-      this.logger.warn("清除全部权限缓存失败", (error as Error).message);
+      this.redisLog.failure("清除全部权限缓存失败", error);
     }
   }
 
@@ -271,17 +274,15 @@ export class RbacCacheService implements OnModuleDestroy {
         `${REDIS_KEYS.USER_STATUS_VERSION}${userId}`,
         CACHE_VERSION_TTL,
       );
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `递增用户 ${userId} 状态版本失败: ${(err as Error).message}`,
-      );
+      this.redisLog.failure(`递增用户 ${userId} 状态版本失败`, err);
     }
     try {
       await this.redis.del(`${REDIS_KEYS.USER_STATUS}${userId}`);
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `清除用户 ${userId} 状态缓存失败: ${(err as Error).message}`,
-      );
+      this.redisLog.failure(`清除用户 ${userId} 状态缓存失败`, err);
     }
   }
 
@@ -305,9 +306,11 @@ export class RbacCacheService implements OnModuleDestroy {
     }
     try {
       await this.redis.execBatch(commands);
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `批量清除 ${ids.length} 个用户的状态缓存失败: ${(err as Error).message}`,
+      this.redisLog.failure(
+        `批量清除 ${ids.length} 个用户的状态缓存失败`,
+        err,
       );
       for (const id of ids) await this.clearUserStatusCache(id);
     }
@@ -340,9 +343,11 @@ export class RbacCacheService implements OnModuleDestroy {
         );
       }
       await this.redis.execBatch(commands);
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `批量清除 ${ids.length} 个用户的权限缓存失败: ${(err as Error).message}`,
+      this.redisLog.failure(
+        `批量清除 ${ids.length} 个用户的权限缓存失败`,
+        err,
       );
       await this.clearAllPermissionCache();
     }
@@ -359,10 +364,9 @@ export class RbacCacheService implements OnModuleDestroy {
         REDIS_KEYS.CACHE_DATA_SCOPE_VERSION,
         CACHE_VERSION_TTL,
       );
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `递增用户 ${userId} 权限版本失败: ${(err as Error).message}`,
-      );
+      this.redisLog.failure(`递增用户 ${userId} 权限版本失败`, err);
       // 版本没推进成功：恢复后统一递增全局版本兜底
       this.schedulePermissionFlush();
     }
@@ -372,10 +376,9 @@ export class RbacCacheService implements OnModuleDestroy {
         this.redis.del(`${REDIS_KEYS.PERM_USER}${userId}`),
         this.redis.del(`${REDIS_KEYS.CACHE_DATA_SCOPE}${userId}`),
       ]);
+      this.redisLog.success();
     } catch (err) {
-      this.logger.warn(
-        `清除用户 ${userId} 权限缓存失败: ${(err as Error).message}`,
-      );
+      this.redisLog.failure(`清除用户 ${userId} 权限缓存失败`, err);
     }
   }
 
@@ -385,10 +388,11 @@ export class RbacCacheService implements OnModuleDestroy {
   ): Promise<boolean> {
     try {
       await this.redis.incr(key, CACHE_VERSION_TTL);
+      this.redisLog.success();
       return true;
     } catch (error) {
       RBAC_CACHE_STATS.bumpFailures += 1;
-      this.logger.warn(failureMessage, (error as Error).message);
+      this.redisLog.failure(failureMessage, error);
       return false;
     }
   }
@@ -489,9 +493,10 @@ export class RbacCacheService implements OnModuleDestroy {
   private async safeDel(key: string): Promise<boolean> {
     try {
       await this.redis.del(key);
+      this.redisLog.success();
       return true;
     } catch (err) {
-      this.logger.warn(`Redis 删除失败: ${key}`, (err as Error).message);
+      this.redisLog.failure(`Redis 删除失败: ${key}`, err);
       return false;
     }
   }
