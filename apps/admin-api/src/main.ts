@@ -130,8 +130,8 @@ async function bootstrap() {
 
   // 限制请求体大小，防止恶意大 payload 攻击。
   // 通过 adapter 注册（而不是 app 直接 import express）：platform-express@11
-  // 运行 express@5，而应用自己的 `express` 依赖是 @4，两个 major 并存时
-  // body parser 与运行时不是同一套实现。useBodyParser 始终使用 adapter 的版本。
+  // 与应用的 `express` 依赖同为 @5（当前 5.2.1，lockfile 只有一份实现），
+  // useBodyParser 统一使用 adapter 绑定的版本，避免 body parser 与 HTTP 运行时脱节。
   // Express 中间件始终在 NestJS 管道之前执行，此处注册顺序不影响请求处理流程。
   app.useBodyParser("json", { limit: "1mb" });
   app.useBodyParser("urlencoded", { limit: "1mb", extended: true });
