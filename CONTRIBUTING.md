@@ -27,6 +27,12 @@
 2. 从 `main` 建分支，前缀与变更类型对应：`feat/`、`fix/`、`chore/`、`docs/`、`test/`。
 3. 修改代码并补充测试，跑通下文的检查后再提交 PR。
 
+### GitHub CLI 凭据与 `.envrc`
+
+- 需要操作 issue / PR / Projects 时，用 `gh auth login` 登录并把凭据存入系统钥匙串（keyring）；不要用明文令牌文件替代。
+- 禁止把 `GH_TOKEN` / PAT 写进 `.envrc`、脚本或任何仓库文件。direnv 的 `.envrc` 只放非敏感默认值（参考 [`.envrc.example`](.envrc.example) 中的 `GH_REPO`），且必须 `chmod 600 .envrc`；`.envrc` 已被 `.gitignore` 忽略。
+- 发现令牌落入本地文件或日志时，先在 GitHub 设置中撤销（或调用 GitHub 的凭据撤销 API），再执行 `gh auth login` 重新登录；只删除本地文件不算完成轮换。
+
 ## 工作区包 exports 约定
 
 `@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，默认只允许根入口与 `package.json`。
