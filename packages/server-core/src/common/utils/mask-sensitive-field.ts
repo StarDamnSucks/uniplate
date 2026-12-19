@@ -184,8 +184,9 @@ function partialMask(
 function maskEmail(email: string): string {
   if (!email || !email.includes("@")) return email;
   const [local, domain] = email.split("@");
+  if (local === undefined || domain === undefined) return email;
   if (local.length <= 1) return `*@${domain}`;
-  return `${local[0]}****@${domain}`;
+  return `${local[0] ?? ""}****@${domain}`;
 }
 
 /**
@@ -200,15 +201,18 @@ function maskEmail(email: string): string {
  */
 export function safeStringify(obj: unknown, maxLength = 2000): string {
   try {
-    const seen = new WeakSet();
-    const jsonStr = JSON.stringify(obj, (_key, value) => {
-      if (typeof value === "bigint") return value.toString();
-      if (typeof value === "object" && value !== null) {
-        if (seen.has(value)) return "[Circular]";
-        seen.add(value);
-      }
-      return value;
-    });
+    const seen = new WeakSet<object>();
+    const jsonStr = JSON.stringify(
+      obj,
+      (_key: string, value: unknown): unknown => {
+        if (typeof value === "bigint") return value.toString();
+        if (typeof value === "object" && value !== null) {
+          if (seen.has(value)) return "[Circular]";
+          seen.add(value);
+        }
+        return value;
+      },
+    );
 
     // undefined/function/symbol 序列化结果为 undefined，直接返回空串避免后续报错
     if (jsonStr === undefined) {

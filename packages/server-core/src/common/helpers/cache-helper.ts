@@ -15,7 +15,7 @@ import { RedisDegradedLogger } from "../../infrastructure/redis/redis-degraded-l
 
 /** BigInt 安全的 JSON 序列化 */
 function safeStringify(value: unknown): string {
-  const json = JSON.stringify(value, (_key, v) =>
+  const json = JSON.stringify(value, (_key: string, v: unknown): unknown =>
     typeof v === "bigint" ? v.toString() : v,
   );
   return json ?? "";
@@ -309,7 +309,7 @@ export class CacheHelper {
   private async readVersionedSnapshot<T>(
     key: string,
     versionKey: string,
-  ): Promise<{ version: string; value?: T }> {
+  ): Promise<{ version: string; value?: T | undefined }> {
     const [version, raw] = (await this.redis
       .getClient()
       .eval(READ_VERSIONED_LUA, 2, key, versionKey)) as [string, string];

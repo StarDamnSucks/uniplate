@@ -30,11 +30,11 @@ export const USER_SORT_WHITELIST = {
  * @returns Prisma SysUser where 子句
  */
 export function buildUserFilters(query: {
-  username?: string;
-  keyword?: string;
-  status?: number | string;
-  email?: string;
-  deptId?: number | string;
+  username?: string | undefined;
+  keyword?: string | undefined;
+  status?: number | string | undefined;
+  email?: string | undefined;
+  deptId?: number | string | undefined;
 }) {
   const keyword = query.keyword?.trim();
   return {

@@ -95,7 +95,7 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("角色响应 DTO 不包含生成列", () => {
-    const dto = document.components.schemas.RoleResponseDto as {
+    const dto = document.components.schemas["RoleResponseDto"] as {
       properties: Record<string, unknown>;
     };
     expect(dto.properties).not.toHaveProperty("roleKeySearch");
@@ -121,10 +121,10 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("操作日志列表摘要不应包含大字段", () => {
-    const summary = document.components.schemas.OperationLogSummaryDto as {
+    const summary = document.components.schemas["OperationLogSummaryDto"] as {
       properties: Record<string, unknown>;
     };
-    const detail = document.components.schemas.OperationLogResponseDto as {
+    const detail = document.components.schemas["OperationLogResponseDto"] as {
       properties: Record<string, unknown>;
     };
 
@@ -138,8 +138,9 @@ describe("OpenAPI 响应契约", () => {
     expect(detail.properties).toHaveProperty("operationResult");
     expect(detail.properties).toHaveProperty("errorStack");
 
-    const list = document.components.schemas
-      .OperationLogListResponseDto as {
+    const list = document.components.schemas[
+      "OperationLogListResponseDto"
+    ] as {
       properties: {
         rows: { items: { $ref: string } };
       };
@@ -150,11 +151,11 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("角色响应应包含 isSystem 且声明为必填布尔值", () => {
-    const role = document.components.schemas.RoleResponseDto as {
+    const role = document.components.schemas["RoleResponseDto"] as {
       properties: Record<string, { type?: string }>;
       required?: string[];
     };
-    expect(role.properties.isSystem).toMatchObject({ type: "boolean" });
+    expect(role.properties["isSystem"]).toMatchObject({ type: "boolean" });
     expect(role.required).toContain("isSystem");
   });
 
@@ -187,7 +188,7 @@ describe("OpenAPI 响应契约", () => {
 
     for (const path of ["/health", "/health/ready"]) {
       expect(
-        document.paths[path]?.get?.responses?.["503"]?.content?.[
+        document.paths[path]?.["get"]?.responses?.["503"]?.content?.[
           "application/json"
         ]?.schema,
         `${path} 缺少 503 错误响应`,

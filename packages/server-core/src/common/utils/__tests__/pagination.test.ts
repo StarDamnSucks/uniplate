@@ -74,7 +74,7 @@ describe("paginatedTimeQuery", () => {
       [{ loginTime: "desc" }],
     );
 
-    const where = findMany.mock.calls[0][0].where;
+    const where = findMany.mock.calls[0]![0].where;
     expect(where.loginTime.not).toBeNull();
     expect(where.loginTime.gte).toEqual(
       new Date("2026-01-01T00:00:00+08:00"),
@@ -95,7 +95,7 @@ describe("paginatedTimeQuery", () => {
       { operationTime: "desc" },
     );
 
-    expect(findMany.mock.calls[0][0].where.operationTime).toEqual({
+    expect(findMany.mock.calls[0]![0].where.operationTime).toEqual({
       gte: new Date("2026-01-01T00:00:00+08:00"),
       lte: new Date("2026-01-02T00:00:00+08:00"),
     });
@@ -111,7 +111,7 @@ describe("paginatedTimeQuery", () => {
       { loginTime: "desc" },
     );
 
-    expect(findMany.mock.calls[0][0].where).toEqual({ username: "alice" });
+    expect(findMany.mock.calls[0]![0].where).toEqual({ username: "alice" });
   });
 
   it("date-only 应被拒绝，避免按 UTC 零点解析丢 8 小时", async () => {

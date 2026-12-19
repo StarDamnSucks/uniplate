@@ -8,7 +8,7 @@ import type {
   OperationLogListResponse,
   OperationLogResponse,
 } from "@/types/api";
-import api, { transformPaginated, unwrap } from "./api";
+import api, { signalConfig, transformPaginated, unwrap } from "./api";
 import { transformOperationLog, transformLoginLog } from "./transform/index";
 
 /** 操作日志项 */
@@ -32,7 +32,10 @@ export function getOperationLogs(
   signal?: AbortSignal,
 ) {
   return api
-    .get<OperationLogListResponse>("/sys-logs/operations", { params, signal })
+    .get<OperationLogListResponse>("/sys-logs/operations", {
+      params,
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformPaginated(transformOperationLog));
 }
@@ -47,7 +50,9 @@ export function deleteOperationLog(id: string) {
 /** 获取操作日志详情 */
 export function getOperationLogDetail(id: string, signal?: AbortSignal) {
   return api
-    .get<OperationLogResponse>(`/sys-logs/operations/${id}`, { signal })
+    .get<OperationLogResponse>(`/sys-logs/operations/${id}`, {
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformOperationLog);
 }
@@ -85,7 +90,10 @@ export function getLogCleanupTask(taskId: string) {
 /** 获取登录日志列表 */
 export function getLoginLogs(params: ListLoginLogParams, signal?: AbortSignal) {
   return api
-    .get<LoginLogListResponse>("/sys-logs/logins", { params, signal })
+    .get<LoginLogListResponse>("/sys-logs/logins", {
+      params,
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformPaginated(transformLoginLog));
 }

@@ -123,7 +123,7 @@ export class LogDispatcher<T> {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
   private readonly stats: LogDispatcherStats;
-  private readonly spool?: LogSpool<T>;
+  private readonly spool: LogSpool<T> | undefined;
   private replayPromise?: Promise<void>;
   /** 是否正在扫描 / 重放 spool */
   private replayPending = false;

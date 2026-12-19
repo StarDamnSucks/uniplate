@@ -188,8 +188,8 @@ test.describe("边界与异常场景", () => {
     test("网络错误时的错误提示", { tag: ["@edge"] }, async ({ page }) => {
       await test.step("模拟离线状态后访问页面", async () => {
         // 使用 Playwright 的 page.route 拦截 API 请求返回错误
-        await page.route("**/sys-users**", (route) => {
-          route.abort("connectionrefused");
+        await page.route("**/sys-users**", async (route) => {
+          await route.abort("connectionrefused");
         });
 
         // 导航到需要网络请求的页面
@@ -324,8 +324,8 @@ test.describe("边界与异常场景", () => {
     await test.step("拦截 API 请求返回 401 模拟 token 过期", async () => {
       // 使用 page.route 拦截所有 /api/ 请求返回 401
       // 比 clearCookies() + 点击刷新更稳定，确保前端 auth 拦截器能可靠捕获
-      await page.route("**/api/**", (route) => {
-        route.fulfill({
+      await page.route("**/api/**", async (route) => {
+        await route.fulfill({
           status: 401,
           contentType: "application/json",
           body: JSON.stringify({

@@ -352,7 +352,7 @@ function NavCollapsibleItem({
   );
 }
 
-function NavItemBadge({ badge }: { badge?: NavBadge }) {
+function NavItemBadge({ badge }: { badge?: NavBadge | undefined }) {
   if (!badge) {
     return null;
   }

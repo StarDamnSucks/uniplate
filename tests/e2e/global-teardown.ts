@@ -34,7 +34,7 @@ function removeEmptyDirs(dir: string): boolean {
 }
 
 async function globalTeardown(config: FullConfig): Promise<void> {
-  const shard = process.env.E2E_SHARD_INDEX;
+  const shard = process.env["E2E_SHARD_INDEX"];
   // 与 playwright.config.ts 的 outputDir 对齐（相对 config 文件解析）
   const configDir = config.configFile
     ? dirname(config.configFile)

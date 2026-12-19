@@ -97,19 +97,23 @@ function normalize(
   }
   if (!schema.allOf?.length) return schema;
 
+  const { allOf, ...rest } = schema;
   const merged: SwaggerSchema = {
-    ...schema,
-    allOf: undefined,
+    ...rest,
     properties: { ...(schema.properties ?? {}) },
     required: [...(schema.required ?? [])],
   };
-  for (const part of schema.allOf) {
+  for (const part of allOf ?? []) {
     const normalized = normalize(part, schemas);
     Object.assign(merged.properties!, normalized.properties ?? {});
     merged.required!.push(...(normalized.required ?? []));
     // 保留父 schema 的 type/nullable（子 schema 未声明时）
-    merged.type ??= normalized.type;
-    merged.nullable ??= normalized.nullable;
+    if (merged.type === undefined && normalized.type !== undefined) {
+      merged.type = normalized.type;
+    }
+    if (merged.nullable === undefined && normalized.nullable !== undefined) {
+      merged.nullable = normalized.nullable;
+    }
   }
   merged.required = [...new Set(merged.required)];
   return merged;

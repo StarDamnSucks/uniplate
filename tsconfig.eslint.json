@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"]
+  },
+  "include": [
+    "apps/admin-api/scripts/generate-swagger.ts",
+    "apps/admin-api/vitest.config.ts",
+    "apps/admin-api/vitest.integration.config.ts",
+    "apps/admin-web/vite.config.ts",
+    "apps/admin-web/vitest.config.ts",
+    "packages/database/vitest.config.ts",
+    "packages/server-core/vitest.config.ts",
+    "packages/server-core/vitest.setup.ts",
+    "packages/system-core/vitest.config.ts",
+    "packages/system-core/vitest.setup.ts"
+  ]
+}

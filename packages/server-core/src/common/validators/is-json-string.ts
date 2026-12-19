@@ -48,7 +48,7 @@ export function IsJsonString(validationOptions?: ValidationOptions) {
     registerDecorator({
       target: object.constructor,
       propertyName,
-      options: validationOptions,
+      ...(validationOptions !== undefined ? { options: validationOptions } : {}),
       constraints: [],
       validator: IsJsonStringConstraint,
     });

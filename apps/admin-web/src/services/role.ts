@@ -7,7 +7,7 @@ import type {
   SuccessResponse,
   UpdateRoleDto,
 } from "@/types/api";
-import api, { transformPaginated, unwrap } from "./api";
+import api, { signalConfig, transformPaginated, unwrap } from "./api";
 import { transformRole } from "./transform/index";
 
 /** 角色列表项 */
@@ -25,7 +25,7 @@ export type ListRoleParams = ListRoleQuery;
 /** 获取角色列表 */
 export function getRoles(params: ListRoleParams, signal?: AbortSignal) {
   return api
-    .get<RoleListResponse>("/sys-roles", { params, signal })
+    .get<RoleListResponse>("/sys-roles", { params, ...signalConfig(signal) })
     .then(unwrap)
     .then(transformPaginated(transformRole));
 }
@@ -33,7 +33,7 @@ export function getRoles(params: ListRoleParams, signal?: AbortSignal) {
 /** 获取表单选项用的启用角色列表 */
 export function getRoleOptions(signal?: AbortSignal) {
   return api
-    .get<RoleResponse[]>("/sys-roles/options", { signal })
+    .get<RoleResponse[]>("/sys-roles/options", { ...signalConfig(signal) })
     .then(unwrap)
     .then((rows) => rows.map(transformRole));
 }
@@ -62,14 +62,14 @@ export function deleteRole(id: string) {
 /** 获取角色关联的菜单ID列表 */
 export function getRoleMenus(roleId: string, signal?: AbortSignal) {
   return api
-    .get<string[]>(`/sys-roles/${roleId}/menus`, { signal })
+    .get<string[]>(`/sys-roles/${roleId}/menus`, { ...signalConfig(signal) })
     .then(unwrap);
 }
 
 /** 获取角色自定义数据权限部门 ID 列表 */
 export function getRoleDepts(roleId: string, signal?: AbortSignal) {
   return api
-    .get<string[]>(`/sys-roles/${roleId}/depts`, { signal })
+    .get<string[]>(`/sys-roles/${roleId}/depts`, { ...signalConfig(signal) })
     .then(unwrap);
 }
 

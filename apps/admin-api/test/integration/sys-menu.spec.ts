@@ -233,7 +233,8 @@ describe("菜单管理集成测试", () => {
       expect(r.status).toBe(200);
 
       const found = (r.body.data as Array<Record<string, unknown>>).find(
-        (item) => String(item.menuId) === String(disabledButton.menuId),
+        (item) =>
+          String(item["menuId"]) === String(disabledButton["menuId"]),
       );
       expect(found).toMatchObject({ menuType: 2, status: 0 });
     });

@@ -20,13 +20,13 @@ export interface LoginLogEvent {
   /** 登录用户名（失败时也记录，可能是未注册的用户名） */
   username: string;
   /** 客户端 IP */
-  ip?: string;
+  ip?: string | undefined;
   /** 登录状态：1 成功、0 失败（与 sys_login_info.status 一致） */
   status?: number;
   /** 结果说明（成功时为空） */
   msg?: string;
   /** 原始 User-Agent，由日志域解析成浏览器/系统摘要 */
-  userAgent?: string;
+  userAgent?: string | undefined;
 }
 
 /** 登录日志投递的进程内累计统计（进程重启后清零） */

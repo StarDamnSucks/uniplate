@@ -379,7 +379,7 @@ describe("AuthService", () => {
         authService.login(longUsername, "password123"),
       ).rejects.toThrow("用户名或密码错误");
 
-      const event = mockLoginLogWriter.record.mock.calls[0][0];
+      const event = mockLoginLogWriter.record.mock.calls[0]?.[0];
       expect(event.username).toHaveLength(64);
     });
   });

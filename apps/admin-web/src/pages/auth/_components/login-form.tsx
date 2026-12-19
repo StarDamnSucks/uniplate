@@ -92,7 +92,7 @@ export function LoginForm() {
         }
         if (user.mustChangePassword) {
           toast.success("请先修改初始密码");
-          navigate("/auth/change-password", { replace: true });
+          void navigate("/auth/change-password", { replace: true });
           return;
         }
       } catch (userError) {
@@ -117,7 +117,7 @@ export function LoginForm() {
         target && isSafeInternalPath(target) && !target.startsWith("/auth/")
           ? target
           : "/dashboard/default";
-      navigate(redirectTo, { replace: true });
+      void navigate(redirectTo, { replace: true });
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, "登录失败，请重试"));
     } finally {
@@ -128,7 +128,9 @@ export function LoginForm() {
   return (
     <form
       noValidate
-      onSubmit={form.handleSubmit(onSubmit)}
+      onSubmit={(event) => {
+        void form.handleSubmit(onSubmit)(event);
+      }}
       className="flex flex-col gap-4"
     >
       <FieldGroup className="gap-4">

@@ -23,13 +23,16 @@ function collectTsFiles(dir: string): string[] {
 
 /** 从源码中提取全部权限标识（含 RequirePermissions / RequireAnyPermissions） */
 function extractPermissions(source: string): string[] {
-  const permissions = [
-    ...source.matchAll(/@RequirePermissions\("([^"]+)"\)/g),
-  ].map((match) => match[1]);
+  const permissions: string[] = [];
+  for (const match of source.matchAll(/@RequirePermissions\("([^"]+)"\)/g)) {
+    if (match[1] !== undefined) permissions.push(match[1]);
+  }
 
   for (const match of source.matchAll(/@RequireAnyPermissions\(([^)]*)\)/g)) {
-    for (const quoted of match[1].matchAll(/"([^"]+)"/g)) {
-      permissions.push(quoted[1]);
+    const args = match[1];
+    if (args === undefined) continue;
+    for (const quoted of args.matchAll(/"([^"]+)"/g)) {
+      if (quoted[1] !== undefined) permissions.push(quoted[1]);
     }
   }
   return permissions;
@@ -56,11 +59,13 @@ describe("权限标识契约", () => {
   );
 
   const seedPermissions = new Set(
-    seedPaths.flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/permission:\s*"([^"]+)"/g)].map(
-        (match) => match[1],
-      ),
-    ),
+    seedPaths
+      .flatMap((file) =>
+        [
+          ...readFileSync(file, "utf8").matchAll(/permission:\s*"([^"]+)"/g),
+        ].map((match) => match[1]),
+      )
+      .filter((permission): permission is string => permission !== undefined),
   );
 
   it("控制器应声明权限标识", () => {

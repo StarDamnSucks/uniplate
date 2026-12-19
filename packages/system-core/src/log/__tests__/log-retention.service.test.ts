@@ -77,7 +77,7 @@ describe("LogRetentionService 归档", () => {
       conflicted: false,
     });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    const firstArgs = prisma.$queryRaw.mock.calls[0];
+    const firstArgs = prisma.$queryRaw.mock.calls[0] ?? [];
     // SQL 由 Prisma.sql 片段组合，参数位置不再是稳定契约；
     // 只断言截止时间与批大小确实被传入。
     expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
@@ -323,7 +323,14 @@ describe("LogRetentionService 归档", () => {
           });
           return;
         }
-        if (value !== undefined) parts.push(String(value));
+        if (
+          typeof value === "string" ||
+          typeof value === "number" ||
+          typeof value === "bigint" ||
+          typeof value === "boolean"
+        ) {
+          parts.push(String(value));
+        }
       };
       walk(prisma.$queryRaw.mock.calls[index]);
       return parts.join(" ");
@@ -516,7 +523,7 @@ describe("LogRetentionService 归档表清理", () => {
       truncated: false,
     });
     expect(purgeCalls()).toHaveLength(3);
-    const firstArgs = purgeCalls()[0];
+    const firstArgs = purgeCalls()[0] ?? [];
     // 按 archived_at 的截止时间与批大小都应作为参数传入
     expect(firstArgs.some((arg) => arg instanceof Date)).toBe(true);
     expect(firstArgs).toContain(2);
@@ -531,7 +538,7 @@ describe("LogRetentionService 归档表清理", () => {
 
     const purge = purgeCalls();
     expect(purge).toHaveLength(2);
-    const cutoff = purge[0].find((arg) => arg instanceof Date) as Date;
+    const cutoff = purge[0]?.find((arg) => arg instanceof Date) as Date;
     const expected = Date.now() - 365 * 24 * 60 * 60 * 1000;
     expect(Math.abs(cutoff.getTime() - expected)).toBeLessThan(5000);
   });
@@ -626,7 +633,7 @@ describe("LogRetentionService 定时任务", () => {
     service.onModuleInit();
 
     expect(addCronJob).toHaveBeenCalledTimes(1);
-    const [name, job] = addCronJob.mock.calls[0];
+    const [name, job] = addCronJob.mock.calls[0] ?? [];
     expect(name).toBe("log-retention");
     expect(job.cronTime.source).toBe(CronExpression.EVERY_DAY_AT_3AM);
     expect(job.cronTime.timeZone).toBe("UTC");
@@ -638,7 +645,7 @@ describe("LogRetentionService 定时任务", () => {
 
     service.onModuleInit();
 
-    const [, job] = addCronJob.mock.calls[0];
+    const [, job] = addCronJob.mock.calls[0] ?? [];
     expect(job.cronTime.timeZone).toBe("Asia/Shanghai");
     void job.stop();
   });

@@ -110,7 +110,9 @@ describe("PermissionsGuard", () => {
     ]);
     await expect(guard.canActivate(context)).rejects.toThrow();
 
-    const sql = (mockPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
+    const sql = (
+      (mockPrisma.$queryRaw.mock.calls[0]?.[0] as string[] | undefined) ?? []
+    ).join(" ");
     expect(sql).toContain("sys_role");
     expect(sql).toContain("r.status = 1");
     expect(sql).toContain("r.deleted_at IS NULL");
@@ -239,7 +241,7 @@ describe("PermissionsGuard", () => {
       globalVersion,
       ttl,
       ...members
-    ] = mockEval.mock.calls[0];
+    ] = mockEval.mock.calls[0] ?? [];
     expect(script).toContain("SADD");
     expect(script).toContain("EXPIRE");
     expect(keyCount).toBe(3);

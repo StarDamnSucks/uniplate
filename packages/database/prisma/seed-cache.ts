@@ -53,7 +53,7 @@ export type SeedCacheClient = Pick<
  * @param client - 可注入的客户端（测试用）
  */
 export async function invalidateSeedCaches(
-  redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379",
+  redisUrl = process.env["REDIS_URL"] ?? "redis://localhost:6379",
   client: SeedCacheClient = new Redis(redisUrl, {
     lazyConnect: true,
     maxRetriesPerRequest: 1,
@@ -71,7 +71,10 @@ export async function invalidateSeedCaches(
     await client.del(...plan.del);
 
     for (const pattern of plan.versionPatterns) {
-      const versionStream = client.scanStream({ match: pattern, count: 100 });
+      const versionStream: AsyncIterable<string[]> = client.scanStream({
+        match: pattern,
+        count: 100,
+      });
       for await (const keys of versionStream) {
         for (const key of keys) {
           await client.incr(key);
@@ -80,7 +83,10 @@ export async function invalidateSeedCaches(
     }
 
     for (const pattern of plan.deletePatterns) {
-      const stream = client.scanStream({ match: pattern, count: 100 });
+      const stream: AsyncIterable<string[]> = client.scanStream({
+        match: pattern,
+        count: 100,
+      });
       for await (const keys of stream) {
         // 锁 key 同样匹配前缀模式：删掉并发回填持有的锁会破坏互斥
         const deletable = keys.filter((key: string) => !isCacheLockKey(key));

@@ -93,7 +93,7 @@ describe("OperationLogDispatcher", () => {
     const stats = createStats();
     const dispatcher = new OperationLogDispatcher(writer, { sleep, stats });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     expect(dispatcher.pendingCount).toBe(1);
     await dispatcher.drain();
 
@@ -122,7 +122,7 @@ describe("OperationLogDispatcher", () => {
       stats: createStats(),
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     await dispatcher.drain();
 
     expect(writer.write).toHaveBeenCalledTimes(2);
@@ -146,7 +146,7 @@ describe("OperationLogDispatcher", () => {
       stats,
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     await dispatcher.drain();
 
     expect(writer.write).toHaveBeenCalledTimes(3);
@@ -167,7 +167,7 @@ describe("OperationLogDispatcher", () => {
       stats,
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     await dispatcher.drain();
 
     expect(writer.write).toHaveBeenCalledTimes(3);
@@ -193,7 +193,7 @@ describe("OperationLogDispatcher", () => {
       stats,
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     await dispatcher.drain();
 
     expect(stats).toMatchObject({ deadLettered: 0, lost: 1, pending: 0 });
@@ -215,8 +215,8 @@ describe("OperationLogDispatcher", () => {
       stats,
     });
 
-    dispatcher.enqueue(payload);
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
 
     expect(writer.write).toHaveBeenCalledTimes(1);
     expect(stats).toMatchObject({ lost: 1, pending: 1 });
@@ -237,7 +237,7 @@ describe("OperationLogDispatcher", () => {
       stats,
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     expect(stats.pending).toBe(1);
 
     await dispatcher.drain();
@@ -256,7 +256,7 @@ describe("OperationLogDispatcher", () => {
       stats: createStats(),
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     const startedAt = Date.now();
     await dispatcher.drain(1);
 
@@ -285,7 +285,7 @@ describe("OperationLogDispatcher", () => {
       stats: createStats(),
     });
 
-    dispatcher.enqueue(payload);
+    void dispatcher.enqueue(payload);
     await dispatcher.drain();
 
     // 指数退避被 maxDelayMs 截断：两次等待都落在 [上限/2, 上限]
@@ -377,7 +377,8 @@ describe("OperationLogDispatcher 本地持久化 spool", () => {
 
     expect(secondWriter.write).toHaveBeenCalledTimes(1);
     expect(secondWriter.write).toHaveBeenCalledWith(durablePayload);
-    const delivered = secondWriter.write.mock.calls[0][0];
+    // 上方已断言 write 被调用一次
+    const delivered = secondWriter.write.mock.calls[0]![0];
     expect(delivered.userId).toBe(9007199254740993n);
     expect(delivered.deptId).toBe(42n);
     expect(delivered.operationTime).toBeInstanceOf(Date);

@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { itemAt } from "@test/array";
 import type {
   DeptOptionDto,
   DeptResponse,
@@ -261,19 +262,22 @@ describe("transform 契约覆盖", () => {
   });
 
   it("菜单树：children 递归映射完整", () => {
-    const [parent] = transformMenuTree([
-      {
-        ...menuFixture,
-        children: [
-          {
-            ...menuFixture,
-            menuId: "2",
-            menuName: "子菜单",
-            parentId: "1",
-          },
-        ],
-      },
-    ]);
+    const parent = itemAt(
+      transformMenuTree([
+        {
+          ...menuFixture,
+          children: [
+            {
+              ...menuFixture,
+              menuId: "2",
+              menuName: "子菜单",
+              parentId: "1",
+            },
+          ],
+        },
+      ]),
+      0,
+    );
     expect(parent.children?.[0]).toMatchObject({
       menuId: "2",
       menuName: "子菜单",
@@ -305,20 +309,23 @@ describe("transform 契约覆盖", () => {
   });
 
   it("部门树：children 递归映射完整", () => {
-    const [parent] = transformDeptTree([
-      {
-        ...deptFixture,
-        children: [
-          {
-            ...deptFixture,
-            deptId: "3",
-            deptName: "前端组",
-            parentId: "2",
-            ancestors: "0,2",
-          },
-        ],
-      },
-    ]);
+    const parent = itemAt(
+      transformDeptTree([
+        {
+          ...deptFixture,
+          children: [
+            {
+              ...deptFixture,
+              deptId: "3",
+              deptName: "前端组",
+              parentId: "2",
+              ancestors: "0,2",
+            },
+          ],
+        },
+      ]),
+      0,
+    );
     expect(parent.children?.[0]).toMatchObject({
       id: "3",
       deptName: "前端组",
@@ -328,7 +335,7 @@ describe("transform 契约覆盖", () => {
   });
 
   it("部门下拉选项：三字段契约与 children 递归", () => {
-    const [root] = transformDeptOptionTree([deptOptionFixture]);
+    const root = itemAt(transformDeptOptionTree([deptOptionFixture]), 0);
     expect(root).toMatchObject({
       id: "2",
       deptName: "研发部",

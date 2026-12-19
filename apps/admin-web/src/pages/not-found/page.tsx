@@ -20,10 +20,21 @@ export default function NotFoundPage() {
         </p>
       </div>
       <div className="flex gap-3">
-        <Button variant="outline" onClick={() => navigate(-1)}>
+        <Button
+          variant="outline"
+          onClick={() => {
+            void navigate(-1);
+          }}
+        >
           返回上一页
         </Button>
-        <Button onClick={() => navigate("/dashboard/default")}>返回首页</Button>
+        <Button
+          onClick={() => {
+            void navigate("/dashboard/default");
+          }}
+        >
+          返回首页
+        </Button>
       </div>
     </div>
   );

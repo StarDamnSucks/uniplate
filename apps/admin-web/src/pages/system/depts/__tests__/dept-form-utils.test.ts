@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { itemAt } from "@test/array";
 import type { SysDept } from "@/services/dept";
 import {
   collectDeptSubtreeIds,
@@ -46,7 +47,7 @@ const depts: SysDept[] = [
 
 describe("dept-form-utils", () => {
   it("collectDeptSubtreeIds 应包含自身及所有后代", () => {
-    const root = depts[0];
+    const root = itemAt(depts, 0);
     expect(new Set(collectDeptSubtreeIds(root))).toEqual(
       new Set(["1", "2", "3"]),
     );

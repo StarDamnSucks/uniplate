@@ -25,7 +25,7 @@ describe("REDIS_KEYS 契约", () => {
     for (const [name, key] of entries) {
       expect(key, name).toContain(":");
       expect(key, name).toMatch(/^[a-z][a-z0-9-]*(?::[a-z0-9][a-z0-9._-]*)*:?$/);
-      expect(NAMESPACES.has(key.split(":")[0]), `${name}: ${key}`).toBe(true);
+      expect(NAMESPACES.has(key.split(":")[0] ?? ""), `${name}: ${key}`).toBe(true);
     }
   });
 

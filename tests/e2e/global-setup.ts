@@ -18,7 +18,7 @@ import { E2E_API_URL } from "../shared/e2e-env";
  * API 仅在 NODE_ENV=test 时返回 X-Uniplate-E2E: 1。
  */
 async function assertReusableApiIsTest(): Promise<void> {
-  if (process.env.E2E_REUSE_API !== "1") return;
+  if (process.env["E2E_REUSE_API"] !== "1") return;
   let response: Response;
   try {
     response = await fetch(`${E2E_API_URL}/health`, {
@@ -43,7 +43,7 @@ async function assertReusableApiIsTest(): Promise<void> {
 async function globalSetup(config: FullConfig): Promise<void> {
   await assertReusableApiIsTest();
   // 清理上次运行的测试结果，确保每次运行从干净状态开始
-  const shard = process.env.E2E_SHARD_INDEX;
+  const shard = process.env["E2E_SHARD_INDEX"];
   // 与 playwright.config.ts 的 outputDir 对齐（相对 config 文件解析）
   const configDir = config.configFile
     ? dirname(config.configFile)

@@ -27,7 +27,7 @@ export const logHandlers = [
 
   http.get(`${BASE}/sys-logs/operations/:id`, ({ params }) => {
     const detail = mockOperationLogs.find(
-      (item) => item.operationId === String(params.id),
+      (item) => item.operationId === String(params["id"]),
     );
     if (!detail) {
       return HttpResponse.json(

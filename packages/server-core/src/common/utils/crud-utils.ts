@@ -38,9 +38,9 @@ import {
  * );
  * ```
  */
-export async function softRemove<T>(
-  updateFn: (args: any) => Promise<T>,
-  where: Record<string, unknown>,
+export async function softRemove<T, W extends Record<string, unknown>>(
+  updateFn: (args: { where: W; data: { deletedAt: Date } }) => Promise<T>,
+  where: W,
   _entityName: string,
 ): Promise<T> {
   return updateFn({
@@ -72,16 +72,21 @@ export async function softRemove<T>(
  * );
  * ```
  */
-export async function findOrThrow<T>(
-  findUniqueFn: (args: any) => Promise<T | null>,
-  where: Record<string, unknown>,
+export async function findOrThrow<T, W extends Record<string, unknown>>(
+  findUniqueFn: (args: {
+    where: W;
+    select?: Record<string, boolean>;
+  }) => Promise<T | null>,
+  where: W,
   entityName: string,
   select?: Record<string, boolean>,
   errorCode: ErrorCode = ERROR_CODES.NOT_FOUND,
 ): Promise<T> {
   const entity = await findUniqueFn(select ? { where, select } : { where });
   if (!entity) {
-    throw new NotFoundException({ code: errorCode, message: `${entityName} ${String(where[Object.keys(where)[0]])} 不存在` });
+    const firstKey = Object.keys(where)[0];
+    const firstValue = firstKey === undefined ? "" : where[firstKey];
+    throw new NotFoundException({ code: errorCode, message: `${entityName} ${String(firstValue)} 不存在` });
   }
   return entity;
 }
@@ -111,17 +116,28 @@ export async function findOrThrow<T>(
  * );
  * ```
  */
-export async function paginatedQuery<T>(
-  findManyFn: (args: any) => Promise<T[]>,
-  countFn: (args: any) => Promise<number>,
-  where: Record<string, unknown>,
+export async function paginatedQuery<T, W extends Record<string, unknown>>(
+  findManyFn: (args: {
+    where: W;
+    skip: number;
+    take: number;
+  }) => Promise<T[]>,
+  countFn: (args: { where: W }) => Promise<number>,
+  where: W,
   query?: PaginationQuery,
   orderBy?: unknown,
 ): Promise<PaginatedResult<T>> {
   const { skip, take, pageNum, pageSize } = getPaginationArgs(query);
 
+  // orderBy 在运行时透传给回调，类型上不约束以避免 Prisma 动态排序类型失配
+  const findManyArgs = {
+    where,
+    skip,
+    take,
+    ...(orderBy !== undefined ? { orderBy } : {}),
+  };
   const [rows, total] = await Promise.all([
-    findManyFn({ where, skip, take, orderBy }),
+    findManyFn(findManyArgs),
     countFn({ where }),
   ]);
 
@@ -149,9 +165,14 @@ export async function paginatedQuery<T>(
  * );
  * ```
  */
-export async function restoreSoftDeleted(
-  updateManyFn: (args: any) => Promise<{ count: number }>,
-  where: Record<string, unknown>,
+export async function restoreSoftDeleted<
+  W extends Record<string, unknown>,
+>(
+  updateManyFn: (args: {
+    where: W & { deletedAt: { not: null } };
+    data: { deletedAt: null };
+  }) => Promise<{ count: number }>,
+  where: W,
 ): Promise<number> {
   const result = await updateManyFn({
     where: { ...where, deletedAt: { not: null } },

@@ -66,7 +66,11 @@ export default function ChangePasswordPage() {
     return (
       <div className="mx-auto flex w-full max-w-sm flex-col gap-4 text-center">
         <h1 className="font-semibold text-2xl tracking-tight">请先登录</h1>
-        <Button onClick={() => navigate("/auth/login", { replace: true })}>
+        <Button
+          onClick={() => {
+            void navigate("/auth/login", { replace: true });
+          }}
+        >
           返回登录
         </Button>
       </div>
@@ -83,7 +87,7 @@ export default function ChangePasswordPage() {
       clearCachedCsrfToken();
       broadcastLogout();
       clearAuth();
-      navigate("/auth/login", { replace: true });
+      void navigate("/auth/login", { replace: true });
     } catch (error) {
       logError("修改密码失败", error);
       toast.error(getErrorMessage(error, "修改密码失败"));
@@ -102,7 +106,13 @@ export default function ChangePasswordPage() {
         </p>
       </div>
 
-      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+      <form
+        noValidate
+        onSubmit={(event) => {
+          void onSubmit(event);
+        }}
+        className="flex flex-col gap-4"
+      >
         <FieldGroup className="gap-4">
           <Field data-invalid={!!form.formState.errors.oldPassword}>
             <FieldLabel htmlFor="old-password">原密码</FieldLabel>

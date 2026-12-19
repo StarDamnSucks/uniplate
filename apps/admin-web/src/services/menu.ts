@@ -1,5 +1,5 @@
 import type { CreateMenuDto, MenuResponse, UpdateMenuDto } from "@/types/api";
-import api, { unwrap } from "./api";
+import api, { signalConfig, unwrap } from "./api";
 import { transformMenu, transformMenuTree } from "./transform/index";
 
 /** 菜单项 */
@@ -18,7 +18,7 @@ export type UpdateMenuParams = UpdateMenuDto;
  */
 export function getAllMenus(signal?: AbortSignal) {
   return api
-    .get<MenuResponse[]>("/sys-menus", { signal })
+    .get<MenuResponse[]>("/sys-menus", { ...signalConfig(signal) })
     .then(unwrap)
     .then(transformMenuTree);
 }
@@ -28,7 +28,7 @@ export function getMenuTree(menuType?: number, signal?: AbortSignal) {
   return api
     .get<MenuResponse[]>("/sys-menus/tree", {
       params: menuType !== undefined ? { menuType } : undefined,
-      signal,
+      ...signalConfig(signal),
     })
     .then(unwrap)
     .then(transformMenuTree);

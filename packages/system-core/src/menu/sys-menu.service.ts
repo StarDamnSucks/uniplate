@@ -256,11 +256,11 @@ export class SysMenuService {
           orderNum: data.orderNum ?? 0,
           routerName: data.routerName || "",
           parentId: BigInt(data.parentId || "0"),
-          path: data.path,
-          permission: data.permission,
+          ...(data.path !== undefined ? { path: data.path } : {}),
+          ...(data.permission !== undefined ? { permission: data.permission } : {}),
           metaInfo: data.metaInfo || "{}",
           status: data.status ?? 1,
-          remark: data.remark,
+          ...(data.remark !== undefined ? { remark: data.remark } : {}),
         },
       });
     } catch (e: unknown) {
@@ -291,7 +291,8 @@ export class SysMenuService {
   async update(id: bigint, data: UpdateMenuDto, currentUser: CurrentUser) {
     // 先确认菜单存在，避免菜单不存在时误报“父菜单不存在”
     const existing = await findOrThrow(
-      (args) => this.prisma.sysMenu.findUnique(args),
+      (args: Prisma.SysMenuFindUniqueArgs) =>
+        this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
       undefined,
@@ -395,7 +396,8 @@ export class SysMenuService {
    */
   async remove(id: bigint, currentUser: CurrentUser) {
     const existing = await findOrThrow(
-      (args) => this.prisma.sysMenu.findUnique(args),
+      (args: Prisma.SysMenuFindUniqueArgs) =>
+        this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
       undefined,
@@ -441,7 +443,7 @@ export class SysMenuService {
         }
 
         return softRemove(
-          (args) => tx.sysMenu.update(args),
+          (args: Prisma.SysMenuUpdateArgs) => tx.sysMenu.update(args),
           { menuId: id },
           "菜单",
         );

@@ -102,7 +102,7 @@ export function MenuTable({
     close: dialog.close,
     onRefresh,
     entityName: "菜单",
-    getId: (item) => (item as SysMenu).menuId,
+    getId: (item) => item.menuId,
   });
 
   const columns = useMemo(

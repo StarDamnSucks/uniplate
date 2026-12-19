@@ -21,7 +21,7 @@ describe("IsJsonString", () => {
     const dto = plainToInstance(MetaDto, { metaInfo: "not-json" });
     const errors = await validate(dto);
     expect(errors).toHaveLength(1);
-    expect(errors[0].constraints?.isJsonString).toBe(
+    expect(errors[0]?.constraints?.["isJsonString"]).toBe(
       "元信息必须为合法的 JSON 字符串",
     );
   });

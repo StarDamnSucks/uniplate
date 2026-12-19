@@ -137,7 +137,7 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
       await service.getOperationLogs({ username: "admin" }, adminUser);
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.username).toEqual({
         contains: "admin",
         mode: "insensitive",
@@ -153,7 +153,7 @@ describe("SysLogService", () => {
         adminUser,
       );
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.username).toEqual({
         contains: "alice",
         mode: "insensitive",
@@ -164,7 +164,7 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
       await service.getOperationLogs({ status: 1 }, adminUser);
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.status).toBe(1);
     });
 
@@ -172,7 +172,7 @@ describe("SysLogService", () => {
       mockPrisma.sysOperationLog.findMany.mockResolvedValue([]);
       mockPrisma.sysOperationLog.count.mockResolvedValue(0);
       await service.getOperationLogs({ businessType: 2 }, adminUser);
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.businessType).toBe(2);
     });
 
@@ -193,7 +193,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, adminUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.select).toEqual(OPERATION_LOG_SUMMARY_SELECT);
       expect(callArgs.select.operationParam).toBeUndefined();
       expect(callArgs.select.operationResult).toBeUndefined();
@@ -206,7 +206,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, adminUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { operationTime: "desc" },
         { operationId: "desc" },
@@ -222,7 +222,7 @@ describe("SysLogService", () => {
         adminUser,
       );
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { username: "asc" },
         { operationId: "asc" },
@@ -395,7 +395,7 @@ describe("SysLogService", () => {
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
       await service.getLoginLogs({ username: "admin" }, adminUser);
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.username).toEqual({
         contains: "admin",
         mode: "insensitive",
@@ -408,7 +408,7 @@ describe("SysLogService", () => {
 
       await service.getLoginLogs({}, adminUser);
 
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { loginTime: "desc" },
         { infoId: "desc" },
@@ -424,7 +424,7 @@ describe("SysLogService", () => {
         adminUser,
       );
 
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { ipAddress: "desc" },
         { infoId: "desc" },
@@ -575,7 +575,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, adminUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.deptId).toBeUndefined();
       expect(callArgs.where.userId).toBeUndefined();
       expect(mockPrisma.sysUserRole.findMany).not.toHaveBeenCalled();
@@ -588,7 +588,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, scopedUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.deptId).toEqual({ in: [BigInt(10)] });
     });
 
@@ -599,7 +599,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, scopedUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.userId).toEqual(BigInt(42));
     });
 
@@ -610,7 +610,7 @@ describe("SysLogService", () => {
 
       await service.getOperationLogs({}, scopedUser);
 
-      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysOperationLog.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.deptId).toEqual({ in: [] });
     });
 
@@ -655,7 +655,7 @@ describe("SysLogService", () => {
         where: { deptId: { in: [BigInt(10)] } },
         select: { username: true },
       });
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.username).toEqual({
         in: ["alice", "bob"],
       });
@@ -669,7 +669,7 @@ describe("SysLogService", () => {
 
       await service.getLoginLogs({}, scopedUser);
 
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.username).toEqual({ in: ["alice"] });
     });
 
@@ -681,7 +681,7 @@ describe("SysLogService", () => {
 
       await service.getLoginLogs({ username: "ali" }, scopedUser);
 
-      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.AND).toEqual([
         { username: { contains: "ali", mode: "insensitive" } },
         { username: { in: ["alice"] } },
@@ -793,7 +793,7 @@ describe("SysLogService", () => {
 
       const result = await service.getLoginLogs({}, adminUser);
 
-      expect(result.rows[0].ipAddress).toBe("192.168.*.*");
+      expect(result.rows[0]?.ipAddress).toBe("192.168.*.*");
     });
 
     it("应返回范围内日志的完整 IP 并写审计", async () => {

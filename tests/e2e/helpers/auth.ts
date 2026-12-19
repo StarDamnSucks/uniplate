@@ -15,7 +15,7 @@ import { redactText } from "../fixtures/redact";
  * 可见）并在日志里明确标注，方便定位真实不稳定点。
  */
 function resolveLoginRetries(fallback: number): number {
-  const raw = Number(process.env.E2E_LOGIN_RETRIES);
+  const raw = Number(process.env["E2E_LOGIN_RETRIES"]);
   return Number.isInteger(raw) && raw >= 1 && raw <= 10 ? raw : fallback;
 }
 

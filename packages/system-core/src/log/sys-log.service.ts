@@ -309,12 +309,13 @@ export class SysLogService {
     await this.applyOperationLogDataScope(where, currentUser);
 
     return paginatedTimeQuery(
-      (args) =>
+      (args: Prisma.SysOperationLogFindManyArgs) =>
         this.prisma.sysOperationLog.findMany({
           ...args,
           select: OPERATION_LOG_SUMMARY_SELECT,
         }),
-      (args) => this.prisma.sysOperationLog.count(args),
+      (args: Prisma.SysOperationLogCountArgs) =>
+        this.prisma.sysOperationLog.count(args),
       where,
       query,
       "operationTime",
@@ -323,7 +324,7 @@ export class SysLogService {
         OPERATION_LOG_SORT_WHITELIST,
         [{ operationTime: "desc" }, { operationId: "desc" }],
         "operationId",
-      ),
+      ) as Prisma.SysOperationLogOrderByWithRelationInput[],
     );
   }
 
@@ -341,7 +342,8 @@ export class SysLogService {
     await this.applyOperationLogDataScope(where, currentUser);
 
     const log = await findOrThrow(
-      (args) => this.prisma.sysOperationLog.findFirst(args),
+      (args: Prisma.SysOperationLogFindFirstArgs) =>
+        this.prisma.sysOperationLog.findFirst(args),
       where,
       "操作日志",
       OPERATION_LOG_DETAIL_SELECT,
@@ -372,12 +374,13 @@ export class SysLogService {
     await this.applyLoginLogDataScope(where, currentUser);
 
     const page = await paginatedTimeQuery(
-      (args) =>
+      (args: Prisma.SysLoginInfoFindManyArgs) =>
         this.prisma.sysLoginInfo.findMany({
           ...args,
           select: LOGIN_LOG_SELECT,
         }),
-      (args) => this.prisma.sysLoginInfo.count(args),
+      (args: Prisma.SysLoginInfoCountArgs) =>
+        this.prisma.sysLoginInfo.count(args),
       where,
       query,
       "loginTime",
@@ -386,7 +389,7 @@ export class SysLogService {
         LOGIN_LOG_SORT_WHITELIST,
         [{ loginTime: "desc" }, { infoId: "desc" }],
         "infoId",
-      ),
+      ) as Prisma.SysLoginInfoOrderByWithRelationInput[],
     );
 
     return {
@@ -441,12 +444,7 @@ export class SysLogService {
       currentUser,
       requestInfo,
     );
-    return {
-      fields: pickSensitiveFields(
-        log as unknown as Record<string, unknown>,
-        fields,
-      ),
-    };
+    return { fields: pickSensitiveFields(log, fields) };
   }
 
   /** 删除操作日志（先归档再物理删除；仅允许超过保留期的记录） */
@@ -455,7 +453,8 @@ export class SysLogService {
     await this.applyOperationLogDataScope(where, currentUser);
 
     const log = await findOrThrow(
-      (args) => this.prisma.sysOperationLog.findFirst(args),
+      (args: Prisma.SysOperationLogFindFirstArgs) =>
+        this.prisma.sysOperationLog.findFirst(args),
       where,
       "操作日志",
       undefined,
@@ -542,7 +541,8 @@ export class SysLogService {
     await this.applyLoginLogDataScope(where, currentUser);
 
     const log = await findOrThrow(
-      (args) => this.prisma.sysLoginInfo.findFirst(args),
+      (args: Prisma.SysLoginInfoFindFirstArgs) =>
+        this.prisma.sysLoginInfo.findFirst(args),
       where,
       "登录日志",
       undefined,

@@ -115,7 +115,9 @@ export async function capturePageState(page: Page): Promise<PageStateSnapshot> {
   // 诊断日志可能进入 CI 报告，token 一律脱敏
   for (const key of Object.keys(storageState)) {
     const value = storageState[key];
-    storageState[key] = value ? redactText(value) : value;
+    if (value) {
+      storageState[key] = redactText(value);
+    }
   }
 
   // 收集 sessionStorage
@@ -140,7 +142,9 @@ export async function capturePageState(page: Page): Promise<PageStateSnapshot> {
 
   for (const key of Object.keys(sessionState)) {
     const value = sessionState[key];
-    sessionState[key] = value ? redactText(value) : value;
+    if (value) {
+      sessionState[key] = redactText(value);
+    }
   }
 
   // 收集 cookies — 只保留名称，避免 csrf_token 等可读 Cookie 进入报告

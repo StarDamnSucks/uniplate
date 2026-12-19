@@ -326,6 +326,7 @@ describe("权限码单一来源", () => {
   it("routes.tsx 的实际路由与页面权限必须一致", () => {
     const routesSource = SOURCES["/src/routes.tsx"];
     expect(routesSource).toBeTruthy();
+    if (!routesSource) throw new Error("缺少 /src/routes.tsx 源码");
     const routes = extractRoutePermissions(routesSource);
     expect(routes.length).toBe(6);
     expect(

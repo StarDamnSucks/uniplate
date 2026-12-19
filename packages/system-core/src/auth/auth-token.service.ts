@@ -66,11 +66,15 @@ export class AuthTokenService {
    * @param sessionFamily - 会话 family 标识；同一登录会话的历次轮换保持不变
    * @returns 包含 accessToken 和 refreshToken 的对象
    */
-  async generateTokens(
+  generateTokens(
     user: UserInfo,
     sessionStart = Math.floor(Date.now() / 1000),
     sessionFamily: string = randomUUID(),
-  ) {
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    refreshJti: string;
+  }> {
     const payload = {
       sub: user.userId.toString(), // 使用字符串避免 BigInt 精度丢失
       username: user.username,
@@ -101,7 +105,7 @@ export class AuthTokenService {
       },
       { expiresIn: "7d" },
     );
-    return { accessToken, refreshToken, refreshJti };
+    return Promise.resolve({ accessToken, refreshToken, refreshJti });
   }
 
   /**
@@ -120,14 +124,14 @@ export class AuthTokenService {
     iat?: number;
   } {
     try {
-      const payload = this.jwtService.verify(token) as {
+      const payload = this.jwtService.verify<{
         sub?: string;
         jti?: string;
         tokenType?: string;
         sessionStart?: number;
         fam?: string;
         iat?: number;
-      };
+      }>(token);
       // 白名单：只接受显式签发的 refresh 令牌，且必须带 jti
       if (!payload.sub || payload.tokenType !== "refresh" || !payload.jti) {
         throw new UnauthorizedException({ code: ERROR_CODES.AUTH_REFRESH_INVALID, message: "刷新令牌无效或已过期" });
@@ -249,11 +253,11 @@ export class AuthTokenService {
    */
   verifyAccessToken(token: string): { sub: string } {
     try {
-      const payload = this.jwtService.verify(token) as {
+      const payload = this.jwtService.verify<{
         sub?: string;
         jti?: string;
         tokenType?: string;
-      };
+      }>(token);
       if (
         !payload.sub ||
         payload.jti ||
@@ -275,7 +279,7 @@ export class AuthTokenService {
    * 避免 bcrypt 72 字节截断导致长 Token 尾部被忽略。
    */
   private hashRefreshToken(token: string): string {
-    const secret = process.env.JWT_SECRET;
+    const secret = process.env["JWT_SECRET"];
     if (!secret) {
       // 启动时 env.ts 已校验过 JWT_SECRET，这里只是防御性兜底：
       // 属于服务端配置错误，用 5xx 领域异常而不是裸 Error。

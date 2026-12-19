@@ -83,7 +83,11 @@ export const PreferencesStoreProvider = ({
         const oldValue = previousState[storeKey];
         const configKey = PERSISTABLE_KEYS_MAP[storeKey];
 
-        if (newValue !== oldValue && typeof newValue === "string") {
+        if (
+          configKey &&
+          newValue !== oldValue &&
+          typeof newValue === "string"
+        ) {
           persistPreference(configKey, newValue);
         }
       }

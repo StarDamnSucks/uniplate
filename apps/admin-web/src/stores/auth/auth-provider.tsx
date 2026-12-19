@@ -58,13 +58,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setNavigateCallback((path) => {
       if (path === "/auth/login") {
         // 保留当前页面，登录后可回到原位置
-        navigate(path, {
+        void navigate(path, {
           replace: true,
           state: { from: locationRef.current },
         });
         return;
       }
-      navigate(path);
+      void navigate(path);
     });
   }, [store, navigate]);
 
@@ -80,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         store.getState().clearAuth();
         // 本标签页已自行登出（无 token 且未恢复完成）时无需重复导航
         if (!hadToken) return;
-        navigate("/auth/login", {
+        void navigate("/auth/login", {
           replace: true,
           state: { from: locationRef.current },
         });

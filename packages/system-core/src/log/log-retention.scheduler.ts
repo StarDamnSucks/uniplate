@@ -70,7 +70,12 @@ export class LogRetentionScheduler implements OnModuleInit, OnModuleDestroy {
       const job = this.schedulerRegistry.getCronJob(
         LogRetentionScheduler.CRON_JOB_NAME,
       );
-      job.stop();
+      void job.stop()?.catch((error: unknown) => {
+        this.logger.error(
+          "停止日志保留定时任务失败",
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
       this.schedulerRegistry.deleteCronJob(LogRetentionScheduler.CRON_JOB_NAME);
     } catch {
       // 任务未注册或已被删除：无需处理

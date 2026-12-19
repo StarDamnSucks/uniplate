@@ -109,7 +109,7 @@ export async function lookupIpLocation(ip: string): Promise<string> {
   const staticLocation = getStaticIpLocation(ip);
   if (staticLocation !== null) return staticLocation;
 
-  const template = process.env.IP_GEO_API_URL?.trim();
+  const template = process.env["IP_GEO_API_URL"]?.trim();
   if (!template || !template.includes("{ip}")) return "";
 
   try {
@@ -128,7 +128,7 @@ export async function lookupIpLocation(ip: string): Promise<string> {
     const text = await response.text();
     if (text.length > 8 * 1024) return "";
     const data = JSON.parse(text) as Record<string, unknown>;
-    const parts = [data.country, data.regionName, data.city]
+    const parts = [data["country"], data["regionName"], data["city"]]
       .filter(
         (value): value is string =>
           typeof value === "string" && value.trim().length > 0,

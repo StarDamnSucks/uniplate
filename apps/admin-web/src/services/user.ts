@@ -8,7 +8,7 @@ import type {
   UserDetailResponse,
   UserListResponse,
 } from "@/types/api";
-import api, { transformPaginated, unwrap } from "./api";
+import api, { signalConfig, transformPaginated, unwrap } from "./api";
 import { transformUser } from "./transform/index";
 import type { Status } from "@uniplate/contracts/client";
 
@@ -30,7 +30,7 @@ export type ListUserParams = ListUserQuery;
 /** 获取用户列表 */
 export function getUsers(params: ListUserParams, signal?: AbortSignal) {
   return api
-    .get<UserListResponse>("/sys-users", { params, signal })
+    .get<UserListResponse>("/sys-users", { params, ...signalConfig(signal) })
     .then(unwrap)
     .then(transformPaginated(transformUser));
 }

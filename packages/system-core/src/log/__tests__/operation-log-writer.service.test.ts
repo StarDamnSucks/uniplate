@@ -76,7 +76,7 @@ describe("PrismaOperationLogWriter", () => {
   it("writeDeadLetter 把 BigInt 转字符串后存入 JSON 字段", async () => {
     await writer.writeDeadLetter(makePayload(), "db down", 3);
 
-    const call = deadLetterCreate.mock.calls[0][0] as {
+    const call = deadLetterCreate.mock.calls[0]?.[0] as {
       data: { payload: Record<string, unknown>; error: string; attempts: number };
     };
     expect(call.data.error).toBe("db down");
@@ -92,7 +92,7 @@ describe("PrismaOperationLogWriter", () => {
   it("writeDeadLetter 截断超长错误信息", async () => {
     await writer.writeDeadLetter(makePayload(), "x".repeat(5_000), 3);
 
-    const stored = deadLetterCreate.mock.calls[0][0].data.error as string;
+    const stored = deadLetterCreate.mock.calls[0]?.[0].data.error as string;
     expect(stored).toHaveLength(4_000);
   });
 

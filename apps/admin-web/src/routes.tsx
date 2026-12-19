@@ -98,7 +98,9 @@ export function AppRoutes() {
 
   // 注册 ErrorBoundary 的导航回调（class 组件无法直接使用 hooks）
   useEffect(() => {
-    setErrorBoundaryNavigate((path: string) => navigate(path));
+    setErrorBoundaryNavigate((path: string) => {
+      void navigate(path);
+    });
   }, [navigate]);
 
   return (

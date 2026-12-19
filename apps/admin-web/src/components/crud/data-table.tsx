@@ -15,29 +15,29 @@ interface DataTableProps<T> {
   /** 数据总数（分页用） */
   total: number;
   /** 加载中 */
-  loading?: boolean;
+  loading?: boolean | undefined;
   /** 空状态文本 */
-  emptyText?: string;
+  emptyText?: string | undefined;
   /** 加载中文本 */
-  loadingText?: string;
+  loadingText?: string | undefined;
   /** 加载失败提示 */
-  error?: string | null;
+  error?: string | null | undefined;
   /** 重试回调 */
-  onRetry?: () => void;
+  onRetry?: (() => void) | undefined;
   /** 表格容器类名 */
-  className?: string;
+  className?: string | undefined;
   /** 表格可访问名称 */
-  tableLabel?: string;
+  tableLabel?: string | undefined;
   /** 是否隐藏分页（树形表格等无需分页的场景） */
-  hidePagination?: boolean;
+  hidePagination?: boolean | undefined;
   /** 分页每页条数选项 */
-  pageSizeOptions?: number[];
+  pageSizeOptions?: number[] | undefined;
   /** ── 分页控制（不由 TanStack table 管理，直连 params） ── */
-  pageIndex?: number;
-  pageSize?: number;
-  totalPages?: number;
-  onPageChange?: (pageIndex: number) => void;
-  onPageSizeChange?: (pageSize: number) => void;
+  pageIndex?: number | undefined;
+  pageSize?: number | undefined;
+  totalPages?: number | undefined;
+  onPageChange?: ((pageIndex: number) => void) | undefined;
+  onPageSizeChange?: ((pageSize: number) => void) | undefined;
 }
 
 /**

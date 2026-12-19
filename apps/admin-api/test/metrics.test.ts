@@ -341,8 +341,8 @@ describe("parseRedisInfo", () => {
       "# Memory\r\nused_memory:42\r\nexecutable:/data/redis-server\r\n\r\n",
     );
 
-    expect(info.used_memory).toBe("42");
-    expect(info.executable).toBe("/data/redis-server");
+    expect(info["used_memory"]).toBe("42");
+    expect(info["executable"]).toBe("/data/redis-server");
     expect(info["# Memory"]).toBeUndefined();
   });
 

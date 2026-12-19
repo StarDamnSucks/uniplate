@@ -47,7 +47,7 @@ interface DeptFormDialogProps {
   action: "create" | "edit" | null;
   selectedDept: SysDept | null;
   /** 新建子部门时默认选中的上级部门 ID */
-  defaultParentId?: string;
+  defaultParentId?: string | undefined;
   /** 全部部门（用于上级部门下拉选项） */
   allDepts: SysDept[];
   onClose: () => void;

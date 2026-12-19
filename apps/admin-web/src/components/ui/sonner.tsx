@@ -15,7 +15,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
       closeButton
       position={isMobile ? "top-center" : "bottom-right"}
       className="toaster group"

@@ -40,7 +40,7 @@ describe("AuthTokenService refresh token 哈希", () => {
 
     await service.storeRefreshToken(BigInt(1), "refresh-token-a");
 
-    const stored = mockPrisma.sysUser.updateMany.mock.calls[0][0].data
+    const stored = mockPrisma.sysUser.updateMany.mock.calls[0]?.[0].data
       .refreshTokenHash as string;
     expect(stored).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -51,9 +51,9 @@ describe("AuthTokenService refresh token 哈希", () => {
     await service.storeRefreshToken(BigInt(1), "refresh-token-a");
     await service.storeRefreshToken(BigInt(1), "refresh-token-b");
 
-    const first = mockPrisma.sysUser.updateMany.mock.calls[0][0].data
+    const first = mockPrisma.sysUser.updateMany.mock.calls[0]?.[0].data
       .refreshTokenHash as string;
-    const second = mockPrisma.sysUser.updateMany.mock.calls[1][0].data
+    const second = mockPrisma.sysUser.updateMany.mock.calls[1]?.[0].data
       .refreshTokenHash as string;
     expect(first).not.toBe(second);
   });
@@ -61,7 +61,7 @@ describe("AuthTokenService refresh token 哈希", () => {
   it("validateRefreshToken 应命中正确 token 并拒绝其他 token", async () => {
     mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
     await service.storeRefreshToken(BigInt(1), "refresh-token-a");
-    const hash = mockPrisma.sysUser.updateMany.mock.calls[0][0].data
+    const hash = mockPrisma.sysUser.updateMany.mock.calls[0]?.[0].data
       .refreshTokenHash as string;
 
     await expect(
@@ -95,10 +95,10 @@ describe("AuthTokenService refresh token 哈希", () => {
       roleIds: ["1"],
     });
 
-    expect(mockJwt.sign.mock.calls[0][0]).toMatchObject({
+    expect(mockJwt.sign.mock.calls[0]?.[0]).toMatchObject({
       tokenType: "access",
     });
-    expect(mockJwt.sign.mock.calls[1][0]).toMatchObject({
+    expect(mockJwt.sign.mock.calls[1]?.[0]).toMatchObject({
       tokenType: "refresh",
       sessionStart: expect.any(Number),
     });
@@ -123,7 +123,7 @@ describe("AuthTokenService refresh token 哈希", () => {
       "fam-1",
     );
 
-    expect(mockJwt.sign.mock.calls[1][0]).toMatchObject({
+    expect(mockJwt.sign.mock.calls[1]?.[0]).toMatchObject({
       tokenType: "refresh",
       sessionStart: 1000,
       fam: "fam-1",
@@ -145,7 +145,7 @@ describe("AuthTokenService refresh token 哈希", () => {
       roleIds: ["1"],
     });
 
-    expect(mockJwt.sign.mock.calls[1][0].fam).toEqual(expect.any(String));
+    expect(mockJwt.sign.mock.calls[1]?.[0].fam).toEqual(expect.any(String));
   });
 
   it("verifyRefreshToken 应拒绝 Access Token", () => {
@@ -197,7 +197,7 @@ describe("AuthTokenService refresh token 哈希", () => {
       );
 
       expect(result).toEqual({ success: false });
-      expect(mockPrisma.sysUser.updateMany.mock.calls[0][0]).toMatchObject({
+      expect(mockPrisma.sysUser.updateMany.mock.calls[0]?.[0]).toMatchObject({
         where: { userId: BigInt(1), refreshTokenHash: "stale-hash" },
       });
     });
@@ -219,7 +219,7 @@ describe("AuthTokenService refresh token 哈希", () => {
         service.revokeSessionIfMatches(BigInt(1), "current-token"),
       ).resolves.toBe(true);
 
-      expect(mockPrisma.sysUser.updateMany.mock.calls[0][0].data).toEqual({
+      expect(mockPrisma.sysUser.updateMany.mock.calls[0]?.[0].data).toEqual({
         refreshTokenHash: null,
         authVersion: { increment: 1 },
       });
@@ -249,7 +249,7 @@ describe("AuthTokenService refresh token 哈希", () => {
         service.revokeSessionIfMatches(BigInt(1), "legacy-token"),
       ).resolves.toBe(true);
       // 条件更新必须锁定读到的旧哈希，避免覆盖并发登录写入的新值
-      expect(mockPrisma.sysUser.updateMany.mock.calls[1][0]).toMatchObject({
+      expect(mockPrisma.sysUser.updateMany.mock.calls[1]?.[0]).toMatchObject({
         where: { userId: BigInt(1), refreshTokenHash: legacyHash },
       });
     });

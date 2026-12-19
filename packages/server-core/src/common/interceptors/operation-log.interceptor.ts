@@ -11,6 +11,7 @@ import { Reflector } from "@nestjs/core";
 import { Observable, tap } from "rxjs";
 import { Request } from "express";
 import { BIZ_LOG_KEY, BizLogOptions } from "../decorators/biz-log.decorator";
+import { AuthenticatedRequest } from "../types/authenticated-request";
 import { CurrentUser } from "../types/current-user";
 import { getClientIp } from "../utils/get-client-ip";
 import { buildOperationLogData } from "../utils/operation-log-builder";
@@ -53,8 +54,9 @@ export class OperationLogInterceptor
     @Inject(Reflector) private reflector: Reflector,
     @Inject(OPERATION_LOG_WRITER) private writer: OperationLogWriter,
   ) {
+    const spool = createOperationLogSpoolFromEnv();
     this.dispatcher = new OperationLogDispatcher(writer, {
-      spool: createOperationLogSpoolFromEnv(),
+      ...(spool ? { spool } : {}),
     });
   }
 
@@ -68,8 +70,11 @@ export class OperationLogInterceptor
       return next.handle();
     }
 
-    const request = context.switchToHttp().getRequest();
-    const { method, url, body, user } = request;
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const { method, url, user } = request;
+    // 请求体在 GET 等无 body 场景下可能为 undefined，保持原始值交由 builder 处理
+    const rawBody: unknown = request.body;
+    const body = rawBody as Record<string, unknown>;
 
     // 未认证请求（如公开登出）不写操作日志：匿名客户端可无限速刷写日志表，
     // 且 userId=0 的记录对审计没有价值。
@@ -175,7 +180,9 @@ export class OperationLogInterceptor
           ? {
               id: params.user.id,
               username: params.user.username,
-              deptId: params.user.deptId ?? undefined,
+              ...(params.user.deptId != null
+                ? { deptId: params.user.deptId }
+                : {}),
             }
           : undefined,
       });

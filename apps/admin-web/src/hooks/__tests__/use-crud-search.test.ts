@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useCrudSearch } from "../use-crud-search";
+import { itemAt } from "@test/array";
+import { useCrudSearch, type CrudSearchField } from "../use-crud-search";
 
 interface Params {
   pageNum?: number;
@@ -17,9 +18,9 @@ interface Params {
   status?: number;
 }
 
-const fields = [
-  { key: "username" as const, placeholder: "用户名" },
-  { key: "email" as const, placeholder: "邮箱" },
+const fields: [CrudSearchField<Params>, CrudSearchField<Params>] = [
+  { key: "username", placeholder: "用户名" },
+  { key: "email", placeholder: "邮箱" },
 ];
 
 describe("useCrudSearch", () => {
@@ -49,7 +50,9 @@ describe("useCrudSearch", () => {
     act(() => result.current.clearFilters());
 
     expect(onParamsChange).toHaveBeenCalledTimes(1);
-    const updater = onParamsChange.mock.calls[0][0] as (old: Params) => Params;
+    const updater = itemAt(onParamsChange.mock.calls, 0)[0] as (
+      old: Params,
+    ) => Params;
     const next = updater(params);
 
     expect(next.pageNum).toBe(1);
@@ -72,8 +75,8 @@ describe("useCrudSearch", () => {
       }),
     );
 
-    act(() => result.current.searchFields[0].onChange("adm"));
-    act(() => result.current.searchFields[1].onChange("a@b.com"));
+    act(() => itemAt(result.current.searchFields, 0).onChange("adm"));
+    act(() => itemAt(result.current.searchFields, 1).onChange("a@b.com"));
     vi.advanceTimersByTime(500);
 
     expect(onParamsChange).toHaveBeenCalledTimes(2);
@@ -100,7 +103,7 @@ describe("useCrudSearch", () => {
     );
 
     const before = result.current.searchFields;
-    act(() => result.current.searchFields[0].onChange("abc"));
+    act(() => itemAt(result.current.searchFields, 0).onChange("abc"));
     rerender();
 
     // 输入值由 CrudFilters 内部持有，页面层的数组不应重建
@@ -119,11 +122,12 @@ describe("useCrudSearch", () => {
       }),
     );
 
-    const before = result.current.searchFields[0].resetToken;
+    const before = itemAt(result.current.searchFields, 0).resetToken;
+    if (before === undefined) throw new Error("初始 resetToken 缺失");
     act(() => result.current.clearFilters());
 
     // 受控值前后都可能是空串，必须靠 token 变化通知输入框
-    expect(result.current.searchFields[0].resetToken).toBe(before! + 1);
+    expect(itemAt(result.current.searchFields, 0).resetToken).toBe(before + 1);
   });
 
   it("清空后不应被待执行的防抖搜索覆盖", () => {
@@ -139,7 +143,7 @@ describe("useCrudSearch", () => {
       }),
     );
 
-    act(() => result.current.searchFields[0].onChange("abc"));
+    act(() => itemAt(result.current.searchFields, 0).onChange("abc"));
     act(() => result.current.clearFilters());
     vi.advanceTimersByTime(500);
 

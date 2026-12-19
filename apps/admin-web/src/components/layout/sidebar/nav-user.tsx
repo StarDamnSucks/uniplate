@@ -57,7 +57,7 @@ export function NavUser({
     } else {
       toast.success("已退出登录");
     }
-    navigate("/auth/login");
+    void navigate("/auth/login");
   };
 
   return (
@@ -113,11 +113,19 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate("/account")}>
+            <DropdownMenuItem
+              onClick={() => {
+                void navigate("/account");
+              }}
+            >
               <UserRound />
               账户设置
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleLogout}>
+            <DropdownMenuItem
+              onClick={() => {
+                void handleLogout();
+              }}
+            >
               <LogOut />
               退出登录
             </DropdownMenuItem>

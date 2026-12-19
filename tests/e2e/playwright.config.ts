@@ -13,7 +13,7 @@ const apiPort = E2E_API_PORT;
 const webPort = E2E_WEB_PORT;
 const apiUrl = E2E_API_URL;
 const webUrl = E2E_WEB_URL;
-const shardIndex = process.env.E2E_SHARD_INDEX;
+const shardIndex = process.env["E2E_SHARD_INDEX"];
 const shardSuffix = shardIndex ? `-shard-${shardIndex}` : "";
 const outputDir = shardIndex
   ? `test-results/shard-${shardIndex}`
@@ -58,7 +58,7 @@ export default defineConfig({
       port: apiPort,
       timeout: 90_000, // 增加服务启动超时
       // 默认不复用已有服务；本地排查认证问题时可通过 E2E_REUSE_API=1 复用已启动的 API
-      reuseExistingServer: process.env.E2E_REUSE_API === "1",
+      reuseExistingServer: process.env["E2E_REUSE_API"] === "1",
       cwd: "../../apps/admin-api",
       env: buildApiEnv({ port: apiPort, corsOrigin: webUrl }),
     },

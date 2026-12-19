@@ -106,7 +106,7 @@ describe("审查整改集成测试（真实权限守卫）", () => {
         password: await bcrypt.hash(PASSWORD, 4),
         status: 1,
         isAdmin: options.isAdmin ?? false,
-        deptId: options.deptId,
+        ...(options.deptId !== undefined ? { deptId: options.deptId } : {}),
         mustChangePassword: false,
       },
     });
@@ -701,7 +701,7 @@ describe("审查整改集成测试（真实权限守卫）", () => {
       cookie.startsWith("csrf_token="),
     );
     expect(csrfCookie).toBeDefined();
-    const csrfToken = csrfCookie!.split(";")[0].split("=")[1];
+    const csrfToken = csrfCookie!.split(";")[0]?.split("=")[1] ?? "";
 
     const logout = await request(app.getHttpServer())
       .post("/auth/logout")

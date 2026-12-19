@@ -29,15 +29,15 @@ export interface TransformedUser {
   id: string;
   username: string;
   nickname: string;
-  email?: string;
-  phoneNumber?: string;
-  avatar?: string;
+  email?: string | undefined;
+  phoneNumber?: string | undefined;
+  avatar?: string | undefined;
   status: Status;
-  isAdmin?: boolean;
-  deptId?: string;
-  deptName?: string;
-  loginIp?: string;
-  loginDate?: string;
+  isAdmin?: boolean | undefined;
+  deptId?: string | undefined;
+  deptName?: string | undefined;
+  loginIp?: string | undefined;
+  loginDate?: string | undefined;
   roleIds: string[];
   roles: Array<{ roleId: string; roleName: string }>;
   createTime: string;
@@ -53,12 +53,12 @@ export interface TransformedRole {
   dataScope: DataScope;
   status: Status;
   isSystem: boolean;
-  remark?: string;
-  creatorId?: string;
+  remark?: string | undefined;
+  creatorId?: string | undefined;
   createTime: string;
-  updaterId?: string;
+  updaterId?: string | undefined;
   updateTime: string;
-  deletedAt?: string;
+  deletedAt?: string | undefined;
 }
 
 /** 菜单（保留 menuId 字段名） */
@@ -66,20 +66,20 @@ export interface TransformedMenu {
   menuId: string;
   menuName: string;
   menuType: MenuType;
-  routerName?: string;
+  routerName?: string | undefined;
   parentId: string;
-  path?: string;
-  permission?: string;
+  path?: string | undefined;
+  permission?: string | undefined;
   metaInfo: string;
   status: Status;
   orderNum: number;
-  remark?: string;
-  creatorId?: string;
+  remark?: string | undefined;
+  creatorId?: string | undefined;
   createTime: string;
-  updaterId?: string;
+  updaterId?: string | undefined;
   updateTime: string;
-  deletedAt?: string;
-  children?: TransformedMenu[];
+  deletedAt?: string | undefined;
+  children?: TransformedMenu[] | undefined;
 }
 
 /**
@@ -93,7 +93,7 @@ export interface TransformedDeptOption {
   id: string;
   deptName: string;
   parentId: string;
-  children?: TransformedDeptOption[];
+  children?: TransformedDeptOption[] | undefined;
 }
 
 /** 部门 */
@@ -103,16 +103,16 @@ export interface TransformedDept {
   parentId: string;
   ancestors: string;
   orderNum: number;
-  leader?: string;
-  phone?: string;
-  email?: string;
+  leader?: string | undefined;
+  phone?: string | undefined;
+  email?: string | undefined;
   status: Status;
-  creatorId?: string;
+  creatorId?: string | undefined;
   createTime: string;
-  updaterId?: string;
+  updaterId?: string | undefined;
   updateTime: string;
-  deletedAt?: string;
-  children?: TransformedDept[];
+  deletedAt?: string | undefined;
+  children?: TransformedDept[] | undefined;
 }
 
 /** 部门选项契约覆盖 */
@@ -131,9 +131,9 @@ export interface TransformedOperationLog {
   method: string;
   requestMethod: string;
   operatorType: number;
-  userId?: string;
+  userId?: string | undefined;
   operName: string;
-  deptId?: string;
+  deptId?: string | undefined;
   deptName: string;
   operUrl: string;
   operIp: string;
@@ -141,7 +141,7 @@ export interface TransformedOperationLog {
   operParam: string;
   jsonResult: string;
   status: LogStatus;
-  errorMsg?: string;
+  errorMsg?: string | undefined;
   operTime: string;
   costTime: number;
 }

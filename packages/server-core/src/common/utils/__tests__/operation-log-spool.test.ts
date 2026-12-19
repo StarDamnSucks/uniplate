@@ -40,9 +40,9 @@ describe("操作日志 spool 编解码", () => {
     const serialized = serializeOperationLogPayload(payload);
 
     const parsed = JSON.parse(serialized) as Record<string, unknown>;
-    expect(parsed.userId).toBe("9007199254740993");
-    expect(parsed.deptId).toBe("10");
-    expect(parsed.operationTime).toBe("2026-01-01T00:00:00.000Z");
+    expect(parsed["userId"]).toBe("9007199254740993");
+    expect(parsed["deptId"]).toBe("10");
+    expect(parsed["operationTime"]).toBe("2026-01-01T00:00:00.000Z");
 
     const restored = deserializeOperationLogPayload(serialized);
     expect(restored).toEqual(payload);
@@ -91,8 +91,9 @@ describe("FileOperationLogSpool", () => {
 
     const entries = await spool.list();
     expect(entries.map((entry) => entry.id)).toEqual([firstId, secondId]);
-    expect(entries[0].data).toEqual(first);
-    expect(entries[1].data).toEqual(second);
+    // 上方已断言 list 返回两条记录
+    expect(entries[0]!.data).toEqual(first);
+    expect(entries[1]!.data).toEqual(second);
 
     await spool.remove(firstId);
     expect((await spool.list()).map((entry) => entry.id)).toEqual([secondId]);

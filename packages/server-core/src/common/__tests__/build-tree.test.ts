@@ -27,11 +27,12 @@ describe("buildTree", () => {
     ]);
 
     expect(tree).toHaveLength(1);
-    expect(tree[0].children!.map((node) => node.name)).toEqual([
+    // 上方已断言仅有一个根节点
+    expect(tree[0]!.children!.map((node) => node.name)).toEqual([
       "child-a",
       "child-b",
     ]);
-    expect(tree[0].children![0].children![0].name).toBe("grandchild");
+    expect(tree[0]!.children![0]!.children![0]!.name).toBe("grandchild");
   });
 
   it("应支持自定义根值与 BigInt 字符串混合", () => {
@@ -46,7 +47,7 @@ describe("buildTree", () => {
     );
 
     expect(tree).toHaveLength(1);
-    expect(tree[0].children![0].name).toBe("child");
+    expect(tree[0]!.children![0]!.name).toBe("child");
   });
 
   it("严格模式下孤儿节点应抛错", () => {

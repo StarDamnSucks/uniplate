@@ -74,7 +74,7 @@ export class AuthController {
       !isTrustedRequestOrigin(
         origin,
         req.headers.host,
-        process.env.CORS_ORIGIN,
+        process.env["CORS_ORIGIN"],
       )
     ) {
       throw new ForbiddenException("请求来源不被允许");
@@ -189,7 +189,9 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    const { accessToken } = this.authHttp.extractLogoutParams(req);
+    const { accessToken } = this.authHttp.extractLogoutParams(
+      req,
+    );
     return this.authService.changePassword(
       req.user!.id,
       dto.oldPassword,
@@ -227,7 +229,9 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { accessToken } = this.authHttp.extractLogoutParams(req);
+    const { accessToken } = this.authHttp.extractLogoutParams(
+      req,
+    );
     const result = await this.authService.deleteAccount(
       req.user!.id,
       dto.password,

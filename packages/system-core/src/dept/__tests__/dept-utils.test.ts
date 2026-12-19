@@ -5,8 +5,8 @@
 import { lockDeptTree, normalizeAncestors } from "../dept-utils";
 
 /** 提取 Prisma 模板 SQL 文本 */
-function sqlText(call: unknown[]): string {
-  const template = call[0] as string[] | { strings?: string[] } | undefined;
+function sqlText(call: unknown[] | undefined): string {
+  const template = call?.[0] as string[] | { strings?: string[] } | undefined;
   if (Array.isArray(template)) return template.join(" ");
   return template?.strings?.join(" ") ?? "";
 }

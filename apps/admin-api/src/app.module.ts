@@ -39,7 +39,9 @@ import { createPinoHttpOptions } from "@/config/logger";
     // 导致模块求值早于 main.ts 中的 dotenv.config()
     LoggerModule.forRootAsync({
       useFactory: () => ({
-        pinoHttp: createPinoHttpOptions(process.env.NODE_ENV ?? "development"),
+        pinoHttp: createPinoHttpOptions(
+          process.env["NODE_ENV"] ?? "development",
+        ),
       }),
     }),
     ThrottlerModule.forRootAsync({

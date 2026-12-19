@@ -92,7 +92,7 @@ export class RbacCacheService implements OnModuleDestroy {
    */
   private readonly pendingVersionBumps = new Set<string>();
   /** 恢复重试定时器 */
-  private flushTimer?: ReturnType<typeof setTimeout>;
+  private flushTimer?: ReturnType<typeof setTimeout> | undefined;
   /** 已重试次数（用于指数退避与上限判断） */
   private flushAttempts = 0;
   /** 恢复重试的初始间隔：15 秒 */
@@ -251,9 +251,13 @@ export class RbacCacheService implements OnModuleDestroy {
         `${REDIS_KEYS.CACHE_DATA_SCOPE}[0-9]*`,
       ]) {
         const stream = client.scanStream({ match: pattern, count: 100 });
-        for await (const keys of stream) {
+        for await (const chunk of stream) {
+          if (!Array.isArray(chunk)) continue;
           // 锁 key 也匹配前缀模式，删除会让并发回填失去互斥
-          const deletable = keys.filter((key: string) => !isCacheLockKey(key));
+          const deletable = chunk.filter(
+            (key: unknown): key is string =>
+              typeof key === "string" && !isCacheLockKey(key),
+          );
           if (deletable.length > 0) await client.del(...deletable);
         }
       }

@@ -24,9 +24,9 @@ import type { Mock } from "vitest";
 
 describe("set-auth-cookies", () => {
   const originalEnv = {
-    NODE_ENV: process.env.NODE_ENV,
-    TRUST_PROXY: process.env.TRUST_PROXY,
-    COOKIE_SECURE: process.env.COOKIE_SECURE,
+    NODE_ENV: process.env["NODE_ENV"],
+    TRUST_PROXY: process.env["TRUST_PROXY"],
+    COOKIE_SECURE: process.env["COOKIE_SECURE"],
   };
   let cookie: Mock<
     (name: string, value: string, options: HttpCookieOptions) => void
@@ -49,7 +49,7 @@ describe("set-auth-cookies", () => {
     cookie = vi.fn();
     clearCookie = vi.fn();
     res = { cookie, clearCookie };
-    delete process.env.COOKIE_SECURE;
+    delete process.env["COOKIE_SECURE"];
   });
 
   afterEach(() => {
@@ -59,7 +59,7 @@ describe("set-auth-cookies", () => {
   });
 
   it("生产环境使用 __Host- 前缀并设置 secure: true", () => {
-    process.env.NODE_ENV = "production";
+    process.env["NODE_ENV"] = "production";
 
     setAuthCookies(res, "rt", "csrf");
 
@@ -86,8 +86,8 @@ describe("set-auth-cookies", () => {
   });
 
   it("生产环境伪造 X-Forwarded-Proto 不影响 Secure", () => {
-    process.env.NODE_ENV = "production";
-    process.env.TRUST_PROXY = "1";
+    process.env["NODE_ENV"] = "production";
+    process.env["TRUST_PROXY"] = "1";
     const req: HttpRequestLike = {
       secure: false,
       headers: { "x-forwarded-proto": "https" },
@@ -108,7 +108,7 @@ describe("set-auth-cookies", () => {
   });
 
   it("开发环境使用无前缀 Cookie 且 secure: false", () => {
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
 
     setAuthCookies(res, "rt", "csrf");
 
@@ -125,8 +125,8 @@ describe("set-auth-cookies", () => {
   });
 
   it("开发环境不直接信任 X-Forwarded-Proto（以 req.secure 为准）", () => {
-    process.env.NODE_ENV = "development";
-    process.env.TRUST_PROXY = "1";
+    process.env["NODE_ENV"] = "development";
+    process.env["TRUST_PROXY"] = "1";
     const req: HttpRequestLike = {
       secure: false,
       headers: { "x-forwarded-proto": "https" },
@@ -142,7 +142,7 @@ describe("set-auth-cookies", () => {
   });
 
   it("Express 判定 req.secure 为 true 时使用 __Host- 前缀", () => {
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     const req: HttpRequestLike = { secure: true, headers: {} };
 
     setAuthCookies(res, "rt", "csrf", req);
@@ -155,8 +155,8 @@ describe("set-auth-cookies", () => {
   });
 
   it("COOKIE_SECURE=false 可显式关闭生产环境的 Secure（应急开关）", () => {
-    process.env.NODE_ENV = "production";
-    process.env.COOKIE_SECURE = "false";
+    process.env["NODE_ENV"] = "production";
+    process.env["COOKIE_SECURE"] = "false";
 
     setAuthCookies(res, "rt", "csrf");
 
@@ -168,8 +168,8 @@ describe("set-auth-cookies", () => {
   });
 
   it("COOKIE_SECURE=true 在开发环境也可启用 __Host- 前缀", () => {
-    process.env.NODE_ENV = "development";
-    process.env.COOKIE_SECURE = "true";
+    process.env["NODE_ENV"] = "development";
+    process.env["COOKIE_SECURE"] = "true";
 
     setAuthCookies(res, "rt", "csrf");
 
@@ -181,20 +181,20 @@ describe("set-auth-cookies", () => {
   });
 
   it("isSecureRequest 无请求对象时只在生产环境返回 true", () => {
-    process.env.NODE_ENV = "production";
+    process.env["NODE_ENV"] = "production";
     expect(isSecureRequest()).toBe(true);
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     expect(isSecureRequest()).toBe(false);
   });
 
   it("getAuthCookieConfig 的名称与 Secure 成对出现", () => {
-    process.env.NODE_ENV = "production";
+    process.env["NODE_ENV"] = "production";
     expect(getAuthCookieConfig()).toEqual({
       refreshToken: "__Host-refresh_token",
       csrfToken: "__Host-csrf_token",
       secure: true,
     });
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     expect(getAuthCookieConfig()).toEqual({
       refreshToken: "refresh_token",
       csrfToken: "csrf_token",

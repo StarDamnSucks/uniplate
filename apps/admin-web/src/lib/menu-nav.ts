@@ -34,8 +34,9 @@ export const STATIC_NAV_GROUPS: NavGroup[] = [
 /** 从 metaInfo 中提取图标组件 */
 function parseMenuIcon(menu: SysMenu): LucideIcon | undefined {
   const meta = parseMenuMeta(menu.metaInfo);
-  if (meta.icon && typeof meta.icon === "string") {
-    return getMenuIcon(meta.icon);
+  const icon = meta["icon"];
+  if (typeof icon === "string" && icon) {
+    return getMenuIcon(icon);
   }
   return undefined;
 }
@@ -67,8 +68,8 @@ function menuToParentItem(
         title: child.menuName,
         url: toSafeInternalPath(child.path),
         icon:
-          typeof childMeta.icon === "string"
-            ? getMenuIcon(childMeta.icon)
+          typeof childMeta["icon"] === "string"
+            ? getMenuIcon(childMeta["icon"])
             : undefined,
         disabled: child.status !== STATUS.ENABLED,
       };
