@@ -16,7 +16,9 @@
    pnpm install
    install -m 600 apps/admin-api/.env.example apps/admin-api/.env
    install -m 600 packages/database/.env.example packages/database/.env
-   chmod 600 apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
+   install -m 600 .env.example .env   # 根目录 .env：pgAdmin 凭据（必填）
+   chmod 600 .env apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
+   # 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD（口令可用 openssl rand -hex 24 生成）
    docker compose up -d
    pnpm -F @uniplate/database migrate
    NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
