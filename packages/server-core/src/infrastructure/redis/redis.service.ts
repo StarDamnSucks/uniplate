@@ -46,6 +46,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private static readonly MAX_RECONNECT_ATTEMPTS = 50;
   private static readonly BASE_DELAY_MS = 500;
   private static readonly MAX_DELAY_MS = 2_000;
+  /** 单个 pipeline 的命令上限，避免单次发送上万条命令占满连接缓冲 */
+  private static readonly BATCH_CHUNK_SIZE = 500;
 
   onModuleInit() {
     // 提前建立连接；若 ThrottlerModule 已通过 getClient() 触发惰性创建，则复用同一实例
@@ -190,39 +192,51 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 批量执行 INCR/DEL（单次 pipeline 往返）
+   * 批量执行 INCR/DEL（按分片顺序执行 pipeline）
    *
    * 用于「按用户批量失效权限缓存」这类 N 用户 × 3 条命令的场景：
    * 逐条 await 需要 4N 次往返，5000 个用户会长时间阻塞请求。
+   * 命令按 {@link RedisService.BATCH_CHUNK_SIZE} 分片，每片一次 pipeline 往返，
+   * 避免单次发送上万条命令占满连接输出缓冲和事件循环。
    *
    * @param commands - 待执行命令列表；空数组直接返回
-   * @throws 首个失败的 Redis 命令错误（调用方自行降级）
+   * @throws 首个失败分片中首个失败的 Redis 命令错误（调用方自行降级）
    */
   async execBatch(commands: RedisBatchCommand[]): Promise<void> {
     if (commands.length === 0) return;
 
-    const pipeline = this.ensureClient().pipeline();
-    for (const command of commands) {
-      if (command.op === "incr") {
-        if (command.ttl) {
-          pipeline.eval(
-            INCR_WITH_TTL_LUA,
-            1,
-            command.key,
-            String(command.ttl),
-          );
+    for (
+      let offset = 0;
+      offset < commands.length;
+      offset += RedisService.BATCH_CHUNK_SIZE
+    ) {
+      const chunk = commands.slice(
+        offset,
+        offset + RedisService.BATCH_CHUNK_SIZE,
+      );
+      const pipeline = this.ensureClient().pipeline();
+      for (const command of chunk) {
+        if (command.op === "incr") {
+          if (command.ttl) {
+            pipeline.eval(
+              INCR_WITH_TTL_LUA,
+              1,
+              command.key,
+              String(command.ttl),
+            );
+          } else {
+            pipeline.incr(command.key);
+          }
         } else {
-          pipeline.incr(command.key);
+          pipeline.del(command.key);
         }
-      } else {
-        pipeline.del(command.key);
       }
-    }
 
-    // ioredis pipeline.exec() 返回 [[err, result], ...]，错误不抛出
-    const results = await pipeline.exec();
-    const failure = results?.find(([error]) => error);
-    if (failure?.[0]) throw failure[0];
+      // ioredis pipeline.exec() 返回 [[err, result], ...]，错误不抛出
+      const results = await pipeline.exec();
+      const failure = results?.find(([error]) => error);
+      if (failure?.[0]) throw failure[0];
+    }
   }
 
   // ─── Set 操作 ───

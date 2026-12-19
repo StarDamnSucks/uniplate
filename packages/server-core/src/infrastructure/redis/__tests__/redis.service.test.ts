@@ -162,6 +162,60 @@ describe("RedisService", () => {
     ).rejects.toThrow("redis down");
   });
 
+  it("execBatch 应按固定分片大小拆分并顺序执行 pipeline", async () => {
+    const events: string[] = [];
+    let shard = 0;
+    mockClient.pipeline = vi.fn(() => {
+      const id = ++shard;
+      return {
+        del: vi.fn().mockReturnThis(),
+        exec: vi.fn(async () => {
+          events.push(`start-${id}`);
+          // 让出事件循环：若分片被并发调度，会先出现下一个 start
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          events.push(`end-${id}`);
+          return [[null, 1]];
+        }),
+      };
+    });
+
+    const commands = Array.from({ length: 1500 }, (_, i) => ({
+      op: "del" as const,
+      key: `k${i}`,
+    }));
+    await service.execBatch(commands);
+
+    expect(mockClient.pipeline).toHaveBeenCalledTimes(3);
+    expect(events).toEqual([
+      "start-1",
+      "end-1",
+      "start-2",
+      "end-2",
+      "start-3",
+      "end-3",
+    ]);
+  });
+
+  it("execBatch 某个分片失败时应抛出该分片错误并停止后续分片", async () => {
+    const boom = new Error("shard 2 failed");
+    const pipelines = [1, 2, 3].map((id) => ({
+      del: vi.fn().mockReturnThis(),
+      exec: vi
+        .fn()
+        .mockResolvedValue(id === 2 ? [[boom, null]] : [[null, 1]]),
+    }));
+    let index = 0;
+    mockClient.pipeline = vi.fn(() => pipelines[index++]);
+
+    const commands = Array.from({ length: 1500 }, (_, i) => ({
+      op: "del" as const,
+      key: `k${i}`,
+    }));
+
+    await expect(service.execBatch(commands)).rejects.toThrow("shard 2 failed");
+    expect(mockClient.pipeline).toHaveBeenCalledTimes(2);
+  });
+
   it("setAdd 应调用 client.sadd", async () => {
     await service.setAdd("key", "a", "b", "c");
     expect(mockClient.sadd).toHaveBeenCalledWith("key", "a", "b", "c");
