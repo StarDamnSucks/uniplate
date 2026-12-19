@@ -18,19 +18,22 @@ trustPolicyExclude:
 blockExoticSubdeps: true
 
 allowBuilds:
-  "@prisma/client": true
-  "@prisma/engines": true
+  # 仅允许当前安装/构建确实需要的安装脚本，其余显式拒绝，避免同名传递依赖自动执行
+  # 根 postinstall 已显式执行 Prisma generate，无需客户端自身脚本
+  "@prisma/client": false
+  # 已随包提供当前平台引擎二进制，无需 postinstall 再下载
+  "@prisma/engines": false
   # swagger-ui-dist 的传递依赖，只在安装期做遥测，不需要构建脚本
   "@scarf/scarf": false
-  "@swc/core": true
+  # 原生绑定由 optionalDependencies 提供，无需 postinstall 校验/回退
+  "@swc/core": false
   cpu-features: false
   esbuild: true
-  msw: true
+  # 仅测试依赖，postinstall 只同步 worker 脚本，本项目未配置 workerDirectory
+  msw: false
   prisma: true
   protobufjs: false
-  sharp: true
   ssh2: false
-  unrs-resolver: true
 
 overrides:
   multer: ^2.5.0
