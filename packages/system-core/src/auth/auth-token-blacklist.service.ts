@@ -28,6 +28,10 @@ export class AuthTokenBlacklistService {
    * 登出时间接调用。
    * Token 以 SHA-256 哈希形式存储，避免在 Redis 中保存原始 Token。
    *
+   * TTL 精确取 Token 的剩余寿命（exp - now），不加抖动：黑名单必须覆盖到
+   * Token 自然过期的时刻，提前过期会让登出的 Token 重新可用。
+   * CACHE_TTL.TOKEN_BLACKLIST 只在无法解析 exp 时兜底。
+   *
    * @param accessToken - 原始 Access Token
    */
   async blacklistAccessToken(accessToken: string): Promise<void> {
@@ -35,16 +39,21 @@ export class AuthTokenBlacklistService {
       const decoded = this.jwtService.decode(accessToken) as {
         exp?: number;
       } | null;
-      if (decoded?.exp) {
-        const remainingTtl = decoded.exp - Math.floor(Date.now() / 1000);
-        if (remainingTtl > 0) {
-          const tokenHash = this.hashToken(accessToken);
-          await this.redis.set(
-            `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
-            "1",
-            Math.min(remainingTtl, CACHE_TTL.TOKEN_BLACKLIST),
-          );
-        }
+      if (!decoded) return;
+
+      // 优先用 Token 自身的剩余寿命：固定上限一旦小于 Access Token 有效期，
+      // 登出的 Token 会在黑名单过期后继续可用（调大有效期时尤其危险）。
+      const ttl =
+        typeof decoded.exp === "number"
+          ? decoded.exp - Math.floor(Date.now() / 1000)
+          : CACHE_TTL.TOKEN_BLACKLIST;
+      if (ttl > 0) {
+        const tokenHash = this.hashToken(accessToken);
+        await this.redis.set(
+          `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
+          "1",
+          ttl,
+        );
       }
     } catch (error) {
       // 黑名单属于安全存储，Redis 故障必须显式告警（当前仍降级放行）

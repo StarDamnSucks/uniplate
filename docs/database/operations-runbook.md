@@ -1,6 +1,6 @@
 # 运维 Runbook
 
-> 最后核对：2026-12-18。覆盖本地开发与单机 Docker 部署；云上托管数据库/Redis 时只替换连接串部分。
+> 最后核对：2026-12-19。覆盖本地开发与单机 Docker 部署；云上托管数据库/Redis 时只替换连接串部分。
 
 ## 1. 拓扑
 
@@ -178,14 +178,142 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod exec redis sh -c 
 - `INFO memory` 看 `used_memory`、`used_memory_peak`、`used_memory_rss`、
   `mem_fragmentation_ratio`、`maxmemory`；`INFO errorstats` 看 `errorstat_OOM`。
 - `SLOWLOG GET 10` 能定位具体慢命令；默认阈值是 10ms、最多保留 128 条。
-- 大 key 扫描会遍历 keyspace，只在低峰期做，且先 `MEMORY USAGE <key>` 复核可疑 key
-  （另见 issue #223）。
+- 大 key / 热 key 扫描、当前基线与实例拆分阈值见下面的「大 key / 热 key 扫描与实例拆分阈值」。
 - 内存打满后先删可重建的缓存和已过期数据，**不要** `FLUSHALL`：锁和 Token 黑名单
   也在同一实例。扩容时 `maxmemory` 与容器 `mem_limit` 必须一起调整，保持
   `maxmemory` 约为上限的一半。
 - 容器被 OOM-kill（exit 137）后先 `dmesg`/`docker inspect` 确认；AOF 是否损坏按
   Redis 7 多部件 AOF 的流程用 `redis-check-aof` 检查（`--fix` 有数据风险，必须先
   备份 `/data`）。
+
+#### 大 key / 热 key 扫描与实例拆分阈值
+
+**什么时候跑**：每周低峰期在生产跑一次 `--bigkeys` / `--memkeys` 并记录最大 key；
+收到 `RedisMemoryHigh`、`RedisOomErrors`、`RedisSlowlogGrowing` 告警时立即按本节复核；
+新增缓存 key 或调整 TTL 的版本在合并前补一次基线。
+
+**扫描命令（本地）**
+
+```bash
+# 大 key：按元素数 / 字符串长度（O(N) SCAN；-i 0.1 = 每 100 次 SCAN 休眠 0.1s）
+docker compose exec redis redis-cli --bigkeys -i 0.1
+
+# 大 key：按实际内存（内部就是 MEMORY USAGE；--bigkeys 看不出「元素少但单个元素大」）
+docker compose exec redis redis-cli --memkeys -i 0.1
+
+# 单个 key 精确复核（SAMPLES 0 = 全量采样；默认只采样 5 个元素，大集合会低估）
+docker compose exec redis redis-cli MEMORY USAGE '<key>' SAMPLES 0
+
+# 某个前缀下最占内存的 key（用 SCAN，永远不要用 KEYS）
+docker compose exec -T redis sh -c '
+  redis-cli --scan --pattern "perm:user:*" | while read -r key; do
+    printf "%s %s\n" "$(redis-cli MEMORY USAGE "$key")" "$key"
+  done | sort -nr | head -20
+'
+
+# 慢日志
+docker compose exec redis redis-cli SLOWLOG LEN
+docker compose exec redis redis-cli SLOWLOG GET 10
+docker compose exec redis redis-cli SLOWLOG RESET   # 排障结束后清空，下次才有干净对比
+```
+
+**生产**：同样的命令放进容器并带上密码：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec redis sh -c '
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --bigkeys -i 0.1
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --memkeys -i 0.1
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SLOWLOG LEN
+  REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SLOWLOG GET 10
+'
+```
+
+`--bigkeys` / `--memkeys` 都会遍历整个 keyspace，只在低峰期跑。
+
+**热 key**：`--hotkeys` 只支持 LFU 淘汰策略（`maxmemory-policy` 为
+`allkeys-lfu` / `volatile-lfu`），本仓库固定 `noeviction`，不要为了扫描改策略。
+改用限时 `MONITOR` 采样（它镜像所有命令、明显降低吞吐，只能开几秒）：
+
+```bash
+# 低峰期限时 10 秒，按命令类型统计
+docker compose exec -T redis timeout 10 redis-cli MONITOR \
+  | awk '$4 ~ /^"/ {gsub(/"/,"",$4); print tolower($4)}' \
+  | sort | uniq -c | sort -nr | head
+```
+
+`INFO commandstats` 能看到累计的单命令耗时（`usec_per_call`），但不区分 key；
+整体延迟用 `redis-cli --latency` / `LATENCY DOCTOR` 看。
+
+**当前基线（2026-12-19，开发实例）**
+
+测量条件：Redis 7.4.12；开发库（seed 的 admin 账号 + 一个临时探针用户，挂超级
+管理员角色；24 个菜单、8 个部门、2 个角色；测量后已删除）；在同一实例的独立
+逻辑库（db2）中测量，避免混入其他会话的数据；开发实例 `maxmemory=0`
+（无上限，生产是 256mb）。
+登录并访问 `/auth/me`、`/sys-menus/tree`、`/sys-menus`、`/sys-depts`、
+`/sys-users`、`/sys-roles`、`/sys-logs/*` 后采样。
+
+| key | 类型 | `MEMORY USAGE` | 元素/负载 | 配置 TTL | 说明 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `cache:menus:tree` | string | 10,304 B | 8,507 B | 10 分钟 | 全量菜单树，当前最大 key |
+| `cache:menus:all` | string | 10,304 B | 8,507 B | 10 分钟 | 与 tree 的底层数据相同，重复一份 |
+| `cache:depts:tree` | string | 3,136 B | 2,566 B | 10 分钟 | |
+| `perm:user:2` | set | 568 B | 24 个权限码 | 5 分钟 | 约 24 B/成员 |
+| `csrf:*` | string | 168 B | 64 B | 7 天 | 每个会话一个 |
+| `cache:user:status:*` | string | 160 B | 78–79 B | 30 秒 | |
+| `cache:datascope:2` | string | 128 B | 59 B | 5 分钟 | |
+| `auth:rt:*` | string | 96 B | 36 B | 7 天 | jti / family |
+
+合计 13 个 key、约 25 KB（`--bigkeys` 统计：字符串负载 20,068 B + 集合 24 成员）。
+`SLOWLOG LEN` 为 0（重置后跑完上述请求仍无慢命令）；容器启动以来的
+`INFO commandstats`：`GET` 3.75µs/次、`SMEMBERS` 5.82µs/次、`EVAL` 73.2µs/次。
+`used_memory_startup` 约 0.98 MB，业务数据只占很小一部分。
+
+按元素线性外推（同一数据形状，只用于判断量级）：
+
+| key | 实测单价 | 1,000 个元素 | 5,000 个元素 |
+| --- | ---: | ---: | ---: |
+| `cache:menus:tree` | 约 354 B/菜单 | 约 0.35 MB | 约 1.7 MB |
+| `cache:depts:tree` | 约 321 B/部门 | 约 0.31 MB | 约 1.6 MB |
+| `perm:user:{id}` | 约 24 B/权限 | 约 24 KB/用户 | 约 120 KB/用户 |
+
+生产实例首次执行后，把同样的表补在这里（数据量不同，结论一律按下面的阈值判断，
+不要直接和开发实例的数字比较绝对大小）。
+
+**大 key 判定与结论**
+
+- 判定：单 key 超过 **1 MB** 或集合超过 **5,000 个元素** 记为「大 key」；
+  超过 **10 MB** 或占 `maxmemory` 的 **5%**（256mb 下约 12.8 MB）为「必须处理」。
+- 当前结论：**保留单 key，不做分片 / hash 分桶**。最大的 key 只有 10 KB，
+  离 1 MB 还差两个数量级；按上表单价，菜单约 2,800 个、部门约 3,000 个、
+  单用户权限约 4 万个才会到 1 MB。先测量，不提前优化。
+- 达到阈值后的处理顺序：先看能否缩短 TTL / 减小 value（例如 `cache:menus:tree`
+  与 `cache:menus:all` 共用一份底层树），再评估按用户或子树拆 key；
+  锁、黑名单等状态 key 不参与拆分。
+
+**实例拆分阈值**
+
+目前缓存、限流、分布式锁、Token 黑名单共用一个 `maxmemory` 池。满足任一条件时，
+把「状态类」迁到独立实例（未拆分前先扩容）：
+
+| 条件 | 阈值 | 动作 |
+| --- | --- | --- |
+| 容量预警 | `redis_memory_used_ratio > 0.6` 持续 7 天，或峰值 > 0.8 | 清理可重建缓存后复测；仍 > 0.5 就排期拆分 / 扩容 |
+| 容量硬限 | > 0.8（`RedisMemoryHigh`）或按趋势 30 天内会到 0.9 | 本周内处理：先同时扩 `maxmemory` 与 `mem_limit`，再拆分 |
+| 写失败 | `redis_oom_errors_total` 5 分钟内有增量（任意一次 OOM） | 立即扩容并拆分，不等趋势 |
+| 慢命令 | 15 分钟新增 > 10 条（`RedisSlowlogGrowing`）或 p99 > 10 ms 持续 15 分钟 | 先定位大 key / 慢命令；无法消除再拆分 |
+| COW / 碎片 | 单次 COW > 128 MB 或碎片率 > 1.5 持续 30 分钟 | 扩容、滚动重启或拆分 |
+
+0.6 是「开始排期」线，不是立即拆分线；0.8 或任意一次 OOM 是「必须在下次增长前
+完成」线。拆分目标：
+
+- **状态实例**（必须持久化、`noeviction`）：`lock:*`、`auth:blacklist:*`、
+  `auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、`metrics:*`。这些丢了会直接
+  削弱锁、限流或登出语义。
+- **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的
+  `maxmemory`；是否改用可淘汰策略要另行评估版本号缓存的语义，默认仍 `noeviction`。
+- 当前代码只有单个 `REDIS_URL`：拆分需要新增状态实例的连接配置（代码改动）。
+  阈值触发时先开 issue；在拆分落地前只能扩容（`maxmemory` 与容器 `mem_limit` 一起调）。
 
 ### 索引使用审计
 

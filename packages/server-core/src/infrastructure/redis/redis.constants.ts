@@ -10,7 +10,7 @@ export { REDIS_KEYS } from "@uniplate/contracts/server";
 export const CACHE_TTL = {
   /** 权限缓存：5 分钟 */
   PERMISSIONS: 300,
-  /** Token 黑名单：由 Token 过期时间决定，最大 15 分钟 */
+  /** Token 黑名单兜底：无法解析 Token 过期时间时使用，15 分钟 */
   TOKEN_BLACKLIST: 900,
   /** 菜单树：10 分钟 */
   MENUS_TREE: 600,
