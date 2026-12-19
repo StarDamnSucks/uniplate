@@ -62,7 +62,7 @@ test("docker-compose.prod.yml 把 VITE_API_BASE_URL 透传为 web 构建参数",
   const start = compose.indexOf(marker);
   assert.ok(start >= 0, "docker-compose.prod.yml 应包含 web 服务");
   const rest = compose.slice(start + marker.length);
-  const next = rest.search(/\n  [a-zA-Z0-9_-]+:\n/);
+  const next = rest.search(/\n {2}[a-zA-Z0-9_-]+:\n/);
   const web = next === -1 ? rest : rest.slice(0, next);
 
   assert.match(
