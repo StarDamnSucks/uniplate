@@ -58,6 +58,12 @@ git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次�
 - CI：必需的 `unit` 作业内置 gitleaks 扫描（action 按 SHA 固定、gitleaks 版本固定），命中密钥会让 `unit` 失败并阻止 PR 合并。
 - 手动扫描工作区 / 全历史：`gitleaks dir . --redact` / `gitleaks git --redact --config .gitleaks.toml`。
 
+## 依赖漏洞与供应链
+
+- `unit` 作业在安装依赖后执行 `pnpm audit --prod --audit-level high`：生产依赖出现 high / critical 已知漏洞时失败。
+- PR 会运行 `dependency-review` 作业（`actions/dependency-review-action` 按 SHA 固定）：新增或升级的 runtime / development 依赖引入 high / critical 漏洞时失败。
+- Dependabot 每周检查 `github-actions`、`docker` 与根目录 `npm`（pnpm workspace / `pnpm-lock.yaml`）；Actions 与镜像的固定校验见 `pnpm check:pinning`。
+
 ## 合并前检查
 
 一次性跑全套门禁（需要已安装依赖）：
