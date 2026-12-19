@@ -156,9 +156,9 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | 认证/授权缓存（权限 5 分钟、菜单树/部门树 10 分钟、用户状态 30 秒、数据范围） | 读失败回源数据库；写失败跳过；版本号递增失败时旧值存活到 TTL | 正确性通常保持（回源），但失效窗口内可能短时使用旧权限/旧菜单，数据库压力上升 |
 | 限流（`ThrottlerStorageRedisService`） | `DevSkipThrottlerGuard` 降级为进程内计数（`http_throttler_fallback_active`） | 多副本各自计数，整体阈值变宽，认证接口爆破防护变弱但不会完全放开 |
 | 登录失败锁定 | 进程内计数器兜底 | 只在单实例有效；多副本或重启后计数不共享，暴力破解窗口变宽 |
-| Token 黑名单（登出） | 写入失败只记 error 日志 | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；Refresh Token 仍受数据库单会话校验拦截 |
-| Refresh Token Rotation | 降级跳过 Redis 的 jti 复用检测，只靠数据库 `refresh_token_hash` | 单会话旧 Token 仍会被拒，但重放检测精度下降 |
-| CSRF 增强校验 | 写入失败降级为基础 double-submit；读不到存储值时同样降级 | 退回 Cookie/Header 双提交，XSS 读取 Cookie 后伪造请求的额外防线消失 |
+| Token 黑名单（登出） | 写入 / 读取失败只记 error 日志 | 标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT，不依赖黑名单；仅写黑名单、未递增 `auth_version` 的窄路径最长在 Access Token 剩余寿命（≤15 分钟）内可用；Refresh Token 仍受数据库单会话校验拦截 |
+| Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
+| CSRF 增强校验 | 写入失败或读不到存储值时降级为基础 double-submit | 实际防线（double-submit + Origin + SameSite + `__Host-`）不受影响；服务端副本不构成独立防线，评估结论为删除（见 [SECURITY.md](../../SECURITY.md)） |
 | 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
 | 归档冲突指标（`metrics:log:archive:conflict`） | `INCR` 失败被忽略 | 只是少一个排查信号，不影响归档 |
 
