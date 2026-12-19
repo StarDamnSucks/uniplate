@@ -158,7 +158,7 @@ describe("用户管理模块 (controller)", () => {
           const [query] = mockSysUserService.list.mock.calls[0] as [
             Record<string, unknown>,
           ];
-          expect(query.status).toBeUndefined();
+          expect(query["status"]).toBeUndefined();
         });
     });
 
@@ -196,8 +196,8 @@ describe("用户管理模块 (controller)", () => {
           const [query] = mockSysUserService.list.mock.calls[0] as [
             Record<string, unknown>,
           ];
-          expect(query.pageNum).toBeUndefined();
-          expect(query.pageSize).toBeUndefined();
+          expect(query["pageNum"]).toBeUndefined();
+          expect(query["pageSize"]).toBeUndefined();
         });
     });
 

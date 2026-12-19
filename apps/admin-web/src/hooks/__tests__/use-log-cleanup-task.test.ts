@@ -6,6 +6,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { itemAt } from "@test/array";
 import { getLogCleanupTask } from "@/services/log";
 import type { LogCleanupTaskResponse } from "@/types/api";
 import {
@@ -120,7 +121,7 @@ describe("useLogCleanupTask", () => {
 
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(toastWarning).toHaveBeenCalledTimes(1);
-    const message = toastWarning.mock.calls[0][0] as string;
+    const message = itemAt(toastWarning.mock.calls, 0)[0] as string;
     expect(message).toContain("共清理 1000 条");
     expect(message).toContain("单轮处理上限");
     expect(message).toContain("冲突");

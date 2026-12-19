@@ -216,7 +216,8 @@ export class RoleGrantService {
    */
   async getRoleMenus(roleId: bigint, currentUser: CurrentUser) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -270,7 +271,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ): Promise<string[]> {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -333,7 +335,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -382,7 +385,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );

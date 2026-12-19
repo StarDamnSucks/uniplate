@@ -44,7 +44,7 @@ export class ListUserDto extends PaginationDto {
   @ToNumber()
   @IsInt()
   @IsIn(STATUS_VALUES, { message: '状态必须为 0(停用) 或 1(正常)' })
-  status?: number;
+  status?: number | undefined;
 
   @ApiPropertyOptional({ description: '邮箱（模糊查询）' })
   @IsOptional()

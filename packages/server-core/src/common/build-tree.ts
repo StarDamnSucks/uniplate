@@ -13,6 +13,30 @@ import { Logger } from "@nestjs/common";
 /** buildTree 日志实例 */
 const buildTreeLogger = new Logger("buildTree");
 
+/**
+ * 将未知的 ID 值转换为字符串键
+ *
+ * 仅数字/字符串/BigInt 等标量按原值转换；对象使用显式 toString 结果，
+ * 避免隐式 String() 落入 Object 的默认实现。
+ */
+function stringifyKey(value: unknown): string {
+  switch (typeof value) {
+    case "string":
+      return value;
+    case "number":
+    case "bigint":
+    case "boolean":
+    case "symbol":
+      return value.toString();
+    case "undefined":
+      return "";
+    case "object":
+      return value === null ? "" : Object.prototype.toString.call(value);
+    case "function":
+      return Object.prototype.toString.call(value);
+  }
+}
+
 /** buildTree 选项 */
 export interface BuildTreeOptions {
   /** 根节点的 parentId 值（默认 0）。parentId 等于此值的节点视为根节点 */
@@ -54,7 +78,7 @@ export function buildTree<T extends Record<string, unknown>>(
 
   // 第一遍：建立 Map，初始化 children（key 统一转换为字符串）
   for (const item of items) {
-    const key = item[idKey] == null ? "" : String(item[idKey]);
+    const key = stringifyKey(item[idKey]);
     map.set(key, { ...item, children: [] });
   }
 
@@ -63,8 +87,8 @@ export function buildTree<T extends Record<string, unknown>>(
   for (const item of map.values()) {
     const parentId = item[parentKey];
     // 统一转换为字符串比较，兼容 BigInt/Number/String 类型
-    const parentIdStr = parentId == null ? "" : String(parentId);
-    const rootStr = String(rootValue);
+    const parentIdStr = stringifyKey(parentId);
+    const rootStr = stringifyKey(rootValue);
     const isRoot = parentIdStr === rootStr || parentId == null;
 
     if (isRoot) {
@@ -79,7 +103,7 @@ export function buildTree<T extends Record<string, unknown>>(
         orphans.push(item[idKey]);
         if (strict) {
           throw new Error(
-            `buildTree: 孤儿节点 ${String(item[idKey])} 的 parentId=${String(parentId)} 不存在`,
+            `buildTree: 孤儿节点 ${stringifyKey(item[idKey])} 的 parentId=${stringifyKey(parentId)} 不存在`,
           );
         }
         // L2: 非严格模式：降级为根节点（向后兼容），收集聚合后统一输出警告
@@ -93,7 +117,7 @@ export function buildTree<T extends Record<string, unknown>>(
   const visited = new Set<string>();
   const walk = (nodes: TreeNode<T>[]): void => {
     for (const node of nodes) {
-      const key = String(node[idKey]);
+      const key = stringifyKey(node[idKey]);
       if (visited.has(key)) continue;
       visited.add(key);
       walk(node.children);
@@ -110,7 +134,7 @@ export function buildTree<T extends Record<string, unknown>>(
   // L2: 孤儿节点聚合警告（避免逐条刷屏）
   if (orphans.length > 0 && !strict) {
     buildTreeLogger.warn(
-      `发现 ${orphans.length} 个孤儿节点（parentId 指向不存在的父节点），已移至根节点。前5个: ${orphans.slice(0, 5).map(String).join(", ")}${orphans.length > 5 ? "..." : ""}`,
+      `发现 ${orphans.length} 个孤儿节点（parentId 指向不存在的父节点），已移至根节点。前5个: ${orphans.slice(0, 5).map(stringifyKey).join(", ")}${orphans.length > 5 ? "..." : ""}`,
     );
   }
 

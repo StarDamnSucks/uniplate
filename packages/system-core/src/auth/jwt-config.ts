@@ -23,7 +23,7 @@ export const JWT_AUDIENCE = "uniplate-admin";
  * 要求 JWT_SECRET 环境变量已设置，main.ts 中已做前置校验
  */
 export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
+  const secret = process.env["JWT_SECRET"];
   if (!secret) {
     // 兜底防御：正常情况下不会执行到这里
     throw new Error(

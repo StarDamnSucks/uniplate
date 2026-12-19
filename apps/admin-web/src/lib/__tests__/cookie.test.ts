@@ -9,7 +9,7 @@ import {
 describe("cookie.client", () => {
   beforeEach(() => {
     document.cookie.split(";").forEach((c) => {
-      const key = c.split("=")[0].trim();
+      const key = c.split("=")[0]?.trim();
       if (key) document.cookie = `${key}=; max-age=0; path=/`;
     });
   });

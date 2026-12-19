@@ -144,7 +144,8 @@ describe("AllExceptionsFilter", () => {
     filter.catch(exception, mockHost);
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    const [message, stack] = errorSpy.mock.calls[0];
+    // 上方已断言恰好调用一次
+    const [message, stack] = errorSpy.mock.calls[0]!;
     expect(stack).toBeUndefined();
     expect(message).toContain("PrismaClientKnownRequestError");
     expect(message).not.toContain("secret123");
@@ -162,7 +163,7 @@ describe("AllExceptionsFilter", () => {
     filter.catch(exception, mockHost);
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0][1]).toBe(exception.stack);
+    expect(errorSpy.mock.calls[0]![1]).toBe(exception.stack);
   });
 
   it("Prisma P2002 应映射为 409", () => {

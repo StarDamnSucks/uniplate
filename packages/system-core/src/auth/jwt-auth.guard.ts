@@ -24,7 +24,7 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
     super();
   }
 
-  canActivate(context: ExecutionContext) {
+  override canActivate(context: ExecutionContext) {
     // 检查是否标记为公开接口，是则跳过认证
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
@@ -37,7 +37,7 @@ export class JwtAuthGuard extends AuthGuard("jwt") {
   /**
    * 重写 handleRequest，统一错误消息，防止泄露 JWT 内部信息
    */
-  handleRequest<TUser>(
+  override handleRequest<TUser>(
     err: Error | null,
     user: TUser | undefined,
     _info: unknown,

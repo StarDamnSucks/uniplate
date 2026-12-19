@@ -38,8 +38,8 @@ test.describe("认证流程 - 高级场景", () => {
 
       await test.step("拦截 token 刷新接口使其失败", async () => {
         // 拦截 auth/refresh 请求使其返回 401，模拟 refresh token 过期
-        await page.route("**/auth/refresh", (route) => {
-          route.fulfill({
+        await page.route("**/auth/refresh", async (route) => {
+          await route.fulfill({
             status: 401,
             contentType: "application/json",
             body: JSON.stringify({

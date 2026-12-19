@@ -54,6 +54,20 @@ export type {
   LogDomain,
 } from "./log-retention.types";
 
+/** 把捕获到的未知异常归一为 Error，保留原始错误消息 */
+function toError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  if (typeof error === "string") return new Error(error);
+  if (
+    typeof error === "number" ||
+    typeof error === "bigint" ||
+    typeof error === "boolean"
+  ) {
+    return new Error(String(error));
+  }
+  return new Error("日志归档失败：未知异常");
+}
+
 @Injectable()
 export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LogRetentionService.name);
@@ -184,7 +198,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     cutoff: Date,
     options?: {
       domains?: LogDomain[];
-      scope?: LogArchiveScope;
+      scope?: LogArchiveScope | undefined;
       onProgress?: (progress: LogCleanupProgress) => void;
     },
   ): Promise<LogCleanupResult> {
@@ -251,7 +265,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (firstError) {
-      throw firstError;
+      throw toError(firstError);
     }
 
     await this.reportConflict("操作日志", operations.conflicted);
@@ -351,7 +365,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (firstError) {
-      throw firstError;
+      throw toError(firstError);
     }
 
     this.logger.log(

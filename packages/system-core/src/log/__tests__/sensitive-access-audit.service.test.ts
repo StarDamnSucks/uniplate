@@ -56,7 +56,7 @@ describe("SensitiveAccessAuditService", () => {
     );
 
     expect(writer.write).toHaveBeenCalledTimes(1);
-    const payload = writer.write.mock.calls[0][0];
+    const payload = writer.write.mock.calls[0]?.[0];
     expect(payload).toMatchObject({
       businessType: 9,
       requestModule: "敏感信息查看",
@@ -90,7 +90,7 @@ describe("SensitiveAccessAuditService", () => {
     );
 
     expect(writer.getDeptName).not.toHaveBeenCalled();
-    expect(writer.write.mock.calls[0][0].deptName).toBe("");
+    expect(writer.write.mock.calls[0]?.[0].deptName).toBe("");
   });
 
   it("写库失败应向上抛出", async () => {

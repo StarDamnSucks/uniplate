@@ -14,7 +14,9 @@ describe("auditFieldsExtension", () => {
 
     await auditFieldsExtension.query.$allModels.create({
       model: "SysUser",
-      args: { data: { username: "test" } },
+      operation: "create",
+      // 仅验证 username 透传，用 never 跳过 Prisma 完整创建入参的静态校验
+      args: { data: { username: "test" } } as never,
       query,
     });
 
@@ -32,13 +34,16 @@ describe("auditFieldsExtension", () => {
       async () => {
         await auditFieldsExtension.query.$allModels.create({
           model: "SysUser",
-          args: { data: { username: "test" } },
+          operation: "create",
+          // 仅验证 username 透传，用 never 跳过 Prisma 完整创建入参的静态校验
+          args: { data: { username: "test" } } as never,
           query,
         });
       },
     );
 
-    const args = query.mock.calls[0][0] as {
+    // 上方已通过 requestContextStore 触发了一次查询
+    const args = query.mock.calls[0]![0] as {
       data: { creatorId: bigint; createTime: Date };
     };
     expect(args.data.creatorId).toBe(BigInt(42));

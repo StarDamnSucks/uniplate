@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { itemAt } from "@test/array";
 import { renderWithProviders } from "@test/utils";
 
 import { OperationLogTable } from "../_components/operation-log-table";
@@ -124,7 +125,7 @@ describe("OperationLogTable Component", () => {
     );
 
     resolveDetail({
-      ...mockLogs[0],
+      ...itemAt(mockLogs, 0),
       operParam: '{"username":"admin"}',
       jsonResult: '{"code":0}',
       errorMsg: "boom",
@@ -138,7 +139,7 @@ describe("OperationLogTable Component", () => {
 
   it("快速切换日志时旧详情不应覆盖新详情", async () => {
     const secondLog: OperationLog = {
-      ...mockLogs[0],
+      ...itemAt(mockLogs, 0),
       id: "2",
       title: "角色管理",
     };
@@ -163,10 +164,10 @@ describe("OperationLogTable Component", () => {
     const detailButtons = screen.getAllByRole("button", {
       name: "查看日志详情",
     });
-    fireEvent.click(detailButtons[0]);
-    fireEvent.click(detailButtons[1]);
+    fireEvent.click(itemAt(detailButtons, 0));
+    fireEvent.click(itemAt(detailButtons, 1));
 
-    resolveFirst({ ...mockLogs[0], operParam: "A-param" });
+    resolveFirst({ ...itemAt(mockLogs, 0), operParam: "A-param" });
     resolveSecond({ ...secondLog, operParam: "B-param" });
 
     expect(await screen.findByText("B-param")).toBeInTheDocument();
@@ -204,7 +205,10 @@ describe("OperationLogTable Component", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getOperationLogDetail)
       .mockRejectedValueOnce(new Error("network"))
-      .mockResolvedValueOnce({ ...mockLogs[0], operParam: "retried-param" });
+      .mockResolvedValueOnce({
+        ...itemAt(mockLogs, 0),
+        operParam: "retried-param",
+      });
 
     try {
       renderWithProviders(<OperationLogTable {...defaultProps} />);

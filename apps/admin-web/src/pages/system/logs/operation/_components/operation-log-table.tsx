@@ -232,11 +232,15 @@ export function OperationLogTable({
             <Select
               value={params.businessType?.toString() ?? "All"}
               onValueChange={(value) =>
-                onParamsChange((old) => ({
-                  ...old,
-                  pageNum: 1,
-                  businessType: value === "All" ? undefined : Number(value),
-                }))
+                onParamsChange((old) => {
+                  const next: ListOperationLogParams = { ...old, pageNum: 1 };
+                  if (value === "All") {
+                    delete next.businessType;
+                  } else {
+                    next.businessType = Number(value);
+                  }
+                  return next;
+                })
               }
             >
               <SelectTrigger

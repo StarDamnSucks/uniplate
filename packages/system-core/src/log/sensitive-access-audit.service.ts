@@ -78,9 +78,9 @@ export class SensitiveAccessAuditService {
       user: {
         id: currentUser.id,
         username: currentUser.username,
-        deptId: currentUser.deptId ?? undefined,
+        ...(currentUser.deptId ? { deptId: currentUser.deptId } : {}),
       },
-      ip: request.ip,
+      ...(request.ip !== undefined ? { ip: request.ip } : {}),
       startTime: Date.now(),
       data: { success: true },
       businessType: SENSITIVE_ACCESS_BUSINESS_TYPE,

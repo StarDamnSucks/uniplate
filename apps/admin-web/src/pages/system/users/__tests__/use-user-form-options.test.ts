@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { itemAt } from "@test/array";
 import type { SysDeptOption } from "@/services/dept";
 import type { SysRole } from "@/services/role";
 
@@ -71,7 +72,7 @@ describe("useUserFormOptions", () => {
     );
 
     await waitFor(() => expect(result.current.roleOptions).toHaveLength(1));
-    expect(result.current.roleOptions[0].roleKey).toBe("admin");
+    expect(itemAt(result.current.roleOptions, 0).roleKey).toBe("admin");
   });
 
   it("加载期间 optionsLoading 应为 true，完成后置为 false", async () => {

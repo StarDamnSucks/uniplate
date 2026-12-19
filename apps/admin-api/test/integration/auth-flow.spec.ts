@@ -76,7 +76,7 @@ describe("认证流程集成测试", () => {
     const cookies = Array.isArray(raw) ? (raw as string[]) : [raw as string];
     const refresh = cookies.find((x) => x.startsWith("refresh_token=")) || "";
     const csrf = cookies.find((x) => x.startsWith("csrf_token=")) || "";
-    const csrfValue = csrf.replace("csrf_token=", "").split(";")[0];
+    const csrfValue = csrf.replace("csrf_token=", "").split(";")[0] ?? "";
     return { refresh, csrf, csrfValue };
   }
 

@@ -33,7 +33,13 @@ const REQUEST_METHOD_LABELS: Record<number, string> = {
 function formatRequestMethod(value: unknown): string {
   if (value == null) return "";
   const methodCode = Number(value);
-  return REQUEST_METHOD_LABELS[methodCode] ?? String(value);
+  const known = REQUEST_METHOD_LABELS[methodCode];
+  if (known) return known;
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return "";
 }
 
 /** 后端返回的原始操作日志字段 → TransformedOperationLog */

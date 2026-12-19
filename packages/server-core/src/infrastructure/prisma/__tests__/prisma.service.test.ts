@@ -13,15 +13,15 @@ import {
 } from "../prisma.service";
 
 describe("PrismaService DATABASE_URL", () => {
-  const original = process.env.DATABASE_URL;
+  const original = process.env["DATABASE_URL"];
 
   afterEach(() => {
-    if (original === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = original;
+    if (original === undefined) delete process.env["DATABASE_URL"];
+    else process.env["DATABASE_URL"] = original;
   });
 
   it("缺少 DATABASE_URL 时应直接抛错而不是回退到硬编码连接串", () => {
-    delete process.env.DATABASE_URL;
+    delete process.env["DATABASE_URL"];
 
     expect(() => new PrismaService()).toThrow("DATABASE_URL");
   });
@@ -149,7 +149,7 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query: "SELECT * FROM t WHERE id = $1", duration: 200, target: "db" });
     expect(onSlowQuery).toHaveBeenCalledTimes(1);
-    const [message] = onSlowQuery.mock.calls[0];
+    const [message] = onSlowQuery.mock.calls[0]!;
     expect(message).toContain("200ms");
     expect(message).toContain("SELECT * FROM t WHERE id = $1");
   });
@@ -161,7 +161,7 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query, duration: 10, target: "db" });
 
-    const [message] = onSlowQuery.mock.calls[0];
+    const [message] = onSlowQuery.mock.calls[0]!;
     expect(message.endsWith("…")).toBe(true);
     expect(message.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
   });
@@ -177,7 +177,7 @@ describe("createSlowQueryHandler", () => {
       params: '["admin-secret"]',
     } as never);
 
-    const [message] = onSlowQuery.mock.calls[0];
+    const [message] = onSlowQuery.mock.calls[0]!;
     expect(message).not.toContain("admin-secret");
   });
 });

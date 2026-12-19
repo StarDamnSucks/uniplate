@@ -12,8 +12,15 @@ export type RoleAction = "edit" | "delete" | "assign-menu";
 /** 创建角色列定义 */
 export function createRolesColumns(
   onAction: (action: RoleAction, role: SysRole) => void,
-  permissions?: { edit?: string; assign?: string; delete?: string },
-  options?: { isAdmin?: boolean; currentRoleKeys?: string[] },
+  permissions?: {
+    edit?: string | undefined;
+    assign?: string | undefined;
+    delete?: string | undefined;
+  },
+  options?: {
+    isAdmin?: boolean | undefined;
+    currentRoleKeys?: string[] | undefined;
+  },
 ): ColumnDef<SysRole>[] {
   return [
     {

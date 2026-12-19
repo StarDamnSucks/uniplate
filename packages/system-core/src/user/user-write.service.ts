@@ -95,9 +95,11 @@ export class UserWriteService {
             username: data.username,
             nickname: data.nickname,
             password: hashedPassword,
-            email: data.email,
-            phoneNumber: data.phoneNumber,
-            deptId: data.deptId ? BigInt(data.deptId) : undefined,
+            ...(data.email !== undefined ? { email: data.email } : {}),
+            ...(data.phoneNumber !== undefined
+              ? { phoneNumber: data.phoneNumber }
+              : {}),
+            ...(data.deptId ? { deptId: BigInt(data.deptId) } : {}),
             status: data.status ?? 1,
             mustChangePassword: data.mustChangePassword ?? false,
           },

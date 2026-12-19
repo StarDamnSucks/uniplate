@@ -24,6 +24,7 @@ function isIpOrCidr(value: string): boolean {
   // 通过校验后运行期 parseCIDR 抛错导致全站 403。
   if (parts.length > 2) return false;
   const [ip, prefix] = parts;
+  if (ip === undefined) return false;
   const version = isIP(ip);
   if (version === 0) return false;
   if (prefix === undefined) return true;

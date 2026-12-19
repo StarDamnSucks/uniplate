@@ -167,7 +167,7 @@ describe("SysUserService", () => {
 
       await service.list({}, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { createTime: "desc" },
         { userId: "desc" },
@@ -183,7 +183,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { username: "desc" },
         { userId: "desc" },
@@ -241,7 +241,7 @@ describe("SysUserService", () => {
 
       await service.list({ username: "admin" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       // username 是 citext，必须查生成列 username_search 才能命中 trgm 索引
       expect(callArgs.where.usernameSearch).toEqual({
         contains: "admin",
@@ -255,7 +255,7 @@ describe("SysUserService", () => {
 
       await service.list({ keyword: "管理员" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.OR).toEqual([
         {
           usernameSearch: { contains: "管理员", mode: "insensitive" },
@@ -272,7 +272,7 @@ describe("SysUserService", () => {
 
       await service.list({ status: 1 }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.status).toBe(1);
     });
 
@@ -282,7 +282,7 @@ describe("SysUserService", () => {
 
       await service.list({ email: "test@example.com" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.email).toEqual({
         contains: "test@example.com",
         mode: "insensitive",
@@ -348,7 +348,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.mustChangePassword).toBe(true);
     });
 
@@ -366,7 +366,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.status).toBe(0);
     });
 
@@ -567,7 +567,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.nickname).toBe("New Name");
       expect(callArgs.data.password).toBeUndefined();
     });
@@ -586,7 +586,7 @@ describe("SysUserService", () => {
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
       expect(mockBcrypt.hash).not.toHaveBeenCalled();
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.password).toBeUndefined();
     });
 
@@ -628,7 +628,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(2), { deptId: "10" }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.authVersion).toEqual({ increment: 1 });
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
@@ -671,7 +671,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(2), { status: 0 }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.status).toBe(0);
       expect(callArgs.data.refreshTokenHash).toBeNull();
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
@@ -1248,7 +1248,7 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.deptId).toBe(BigInt(10));
     });
 
@@ -1351,7 +1351,7 @@ describe("SysUserService", () => {
       );
 
       expect(mockTx.sysUser.updateMany).toHaveBeenCalled();
-      expect(mockTx.sysUser.updateMany.mock.calls[0][0].data).toMatchObject({
+      expect(mockTx.sysUser.updateMany.mock.calls[0]?.[0].data).toMatchObject({
         email: "peer@example.com",
         phoneNumber: "13800000000",
         nickname: "Peer",

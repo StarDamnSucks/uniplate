@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StrictMode, type ReactNode } from "react";
 
+import { itemAt } from "@test/array";
 import { getMenuTree } from "@/services/menu";
 import type { SysMenu } from "@/types/models";
 import { MenusProvider, useMenus } from "../use-menus";
@@ -85,10 +86,10 @@ describe("useMenus", () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(result.current.groups[0].label).toBe("首页");
-    expect(result.current.groups[1].label).toBe("系统管理");
-    expect(result.current.groups[1].items).toHaveLength(1);
-    expect(result.current.groups[2].label).toBe("独立页面");
+    expect(itemAt(result.current.groups, 0).label).toBe("首页");
+    expect(itemAt(result.current.groups, 1).label).toBe("系统管理");
+    expect(itemAt(result.current.groups, 1).items).toHaveLength(1);
+    expect(itemAt(result.current.groups, 2).label).toBe("独立页面");
   });
 
   it("非管理员应按权限过滤菜单", async () => {
@@ -122,8 +123,8 @@ describe("useMenus", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(result.current.groups[1].label).toBe("系统管理");
-    const items = result.current.groups[1].items;
+    expect(itemAt(result.current.groups, 1).label).toBe("系统管理");
+    const items = itemAt(result.current.groups, 1).items;
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ title: "用户管理" });
   });
@@ -142,7 +143,7 @@ describe("useMenus", () => {
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(result.current.groups[1].id).toBe("9007199254740993");
+    expect(itemAt(result.current.groups, 1).id).toBe("9007199254740993");
   });
 
   it("无后端菜单时仅返回首页静态分组", async () => {
@@ -154,7 +155,7 @@ describe("useMenus", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(result.current.groups).toHaveLength(1);
-    expect(result.current.groups[0].label).toBe("首页");
+    expect(itemAt(result.current.groups, 0).label).toBe("首页");
   });
 
   it("加载失败时应记录错误并保留静态分组", async () => {

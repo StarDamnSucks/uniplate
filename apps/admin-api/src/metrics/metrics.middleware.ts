@@ -62,8 +62,9 @@ export class MetricsMiddleware implements NestMiddleware {
       const duration = Number(process.hrtime.bigint() - start) / 1_000_000_000;
       // 未匹配路由（404/守卫拒绝）统一归一化，绝不使用原始 req.path：
       // 匿名客户端可用 /x/<随机数> 持续制造新标签，导致 registry 无限增长。
-      const route = req.route?.path
-        ? `${req.baseUrl ?? ""}${req.route.path}`
+      const matchedPath = (req.route as { path?: string } | undefined)?.path;
+      const route = matchedPath
+        ? `${req.baseUrl ?? ""}${matchedPath}`
         : "unmatched";
       this.metrics.observe(
         normalizeHttpMethod(req.method),

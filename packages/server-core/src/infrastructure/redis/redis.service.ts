@@ -69,7 +69,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   private createClient(): Redis {
-    const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+    const redisUrl = process.env["REDIS_URL"] || "redis://localhost:6379";
     const client = new Redis(redisUrl, {
       retryStrategy: (times: number) => {
         this.reconnectCount = times;

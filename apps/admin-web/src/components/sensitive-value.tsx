@@ -28,7 +28,7 @@ const KIND_LABELS: Record<MaskKind, string> = {
 
 export interface SensitiveValueProps {
   /** 服务端下发的掩码值 */
-  value?: string | null;
+  value?: string | null | undefined;
   /** 掩码类型 */
   kind?: MaskKind;
   /** 查看场景，例如 user-list */
@@ -38,7 +38,7 @@ export interface SensitiveValueProps {
   /** 被查看记录主键，服务端据此校验数据权限 */
   targetId: string;
   /** 允许展开的权限码 */
-  permission?: string;
+  permission?: string | undefined;
   /** 值文本的额外样式 */
   className?: string;
 }
@@ -117,7 +117,9 @@ export function SensitiveValue({
           aria-pressed={revealed}
           title={revealed ? "隐藏" : "查看完整内容（服务端会记录审计日志）"}
           disabled={pending}
-          onClick={handleToggle}
+          onClick={() => {
+            void handleToggle();
+          }}
         >
           {pending ? (
             <LoaderCircle className="size-3.5 animate-spin" />

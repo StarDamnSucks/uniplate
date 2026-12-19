@@ -94,8 +94,8 @@ export function maskDeptPii<T extends DeptPiiCarrier>(row: T): T {
     phone: maskPii(row.phone, DEPT_PII_FIELDS.phone) ?? null,
     email: maskPii(row.email, DEPT_PII_FIELDS.email) ?? null,
   };
-  // 展开泛型 T 后 TypeScript 无法证明仍是 T；字段类型本身未被改变
-  return masked as T;
+  // 仅覆盖掩码字段，字段类型与 T 保持一致
+  return masked;
 }
 
 /**

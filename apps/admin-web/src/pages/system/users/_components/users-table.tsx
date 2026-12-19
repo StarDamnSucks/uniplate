@@ -127,19 +127,21 @@ export function UsersTable({
 
   // 操作列回调
   const handleAction = useCallback(
-    async (actionType: UserAction, user: SysUser) => {
+    (actionType: UserAction, user: SysUser) => {
       if (actionType === "edit") {
         // 列表只下发掩码值；编辑表单必须拿到完整值，否则保存会把掩码写回数据库
-        try {
-          const fields = await revealSensitiveFields("user-list", user.id);
-          dialog.openEdit({
-            ...user,
-            email: fields.email ?? "",
-            phoneNumber: fields.phoneNumber ?? "",
-          });
-        } catch {
-          toast.error("无法获取用户完整信息，请稍后重试");
-        }
+        void (async () => {
+          try {
+            const fields = await revealSensitiveFields("user-list", user.id);
+            dialog.openEdit({
+              ...user,
+              email: fields["email"] ?? "",
+              phoneNumber: fields["phoneNumber"] ?? "",
+            });
+          } catch {
+            toast.error("无法获取用户完整信息，请稍后重试");
+          }
+        })();
       } else if (actionType === "delete") {
         dialog.openDelete(user);
       }

@@ -495,7 +495,7 @@ describe("SysRoleService", () => {
 
       await service.list({});
 
-      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { roleSort: "asc" },
         { roleId: "asc" },
@@ -508,7 +508,7 @@ describe("SysRoleService", () => {
 
       await service.list({ sortField: "roleName", sortOrder: "desc" });
 
-      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { roleName: "desc" },
         { roleId: "desc" },
@@ -527,7 +527,7 @@ describe("SysRoleService", () => {
 
       await service.list({ pageNum: 1, pageSize: 10 });
 
-      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.findMany.mock.calls[0]?.[0];
       expect(callArgs.select).toBeDefined();
       expect(callArgs.select.roleKeySearch).toBeUndefined();
       expect(callArgs.select.roleId).toBe(true);
@@ -556,7 +556,7 @@ describe("SysRoleService", () => {
         adminUser,
       );
       expect(mockPrisma.sysRole.create).toHaveBeenCalled();
-      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0]?.[0];
       expect(callArgs.data.isSystem).toBeUndefined();
       expect(callArgs.select.roleKeySearch).toBeUndefined();
       expect(callArgs.select.roleId).toBe(true);
@@ -572,7 +572,7 @@ describe("SysRoleService", () => {
         },
         adminUser,
       );
-      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0]?.[0];
       expect(callArgs.data.status).toBe(0);
     });
 
@@ -586,14 +586,14 @@ describe("SysRoleService", () => {
         },
         adminUser,
       );
-      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0]?.[0];
       expect(callArgs.data.remark).toBe("测试备注");
     });
 
     it("可选字段应使用默认值", async () => {
       mockPrisma.sysRole.create.mockResolvedValue({ roleId: 1 });
       await service.create({ roleName: "Test", roleKey: "test" }, adminUser);
-      const callArgs = mockPrisma.sysRole.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.create.mock.calls[0]?.[0];
       expect(callArgs.data.roleSort).toBe(0);
       expect(callArgs.data.dataScope).toBe(5);
       expect(callArgs.data.status).toBe(1);
@@ -764,7 +764,7 @@ describe("SysRoleService", () => {
       });
       mockPrisma.sysRole.update.mockResolvedValue({ roleId: BigInt(1) });
       await service.update(BigInt(1), { roleSort: 5 }, adminUser);
-      const callArgs = mockPrisma.sysRole.update.mock.calls[0][0];
+      const callArgs = mockPrisma.sysRole.update.mock.calls[0]?.[0];
       expect(callArgs.data).toEqual({ roleSort: 5 });
       expect(callArgs.data.roleName).toBeUndefined();
       expect(callArgs.select.roleKeySearch).toBeUndefined();
@@ -1077,7 +1077,7 @@ describe("SysRoleService", () => {
         ],
       });
       expect(order).toEqual(["role-lock", "menu-lock", "write"]);
-      const sql = txQueryRaw.mock.calls[1][0] as {
+      const sql = txQueryRaw.mock.calls[1]?.[0] as {
         strings: string[];
       };
       expect(sql.strings.join(" ")).toContain("FOR SHARE");

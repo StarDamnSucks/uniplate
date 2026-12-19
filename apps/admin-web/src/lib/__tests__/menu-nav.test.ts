@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { itemAt } from "@test/array";
 import type { SysMenu } from "@/types/models";
 
 import {
@@ -57,8 +58,10 @@ describe("menu-nav", () => {
 
     const groups = transformMenus(menus, ["system:user:list"]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].items).toHaveLength(1);
-    expect(groups[0].items[0]).toMatchObject({ title: "用户管理" });
+    expect(itemAt(groups, 0).items).toHaveLength(1);
+    expect(itemAt(itemAt(groups, 0).items, 0)).toMatchObject({
+      title: "用户管理",
+    });
   });
 
   it("非站内路径应回退为 #", () => {
@@ -71,14 +74,16 @@ describe("menu-nav", () => {
       ["*:*:*"],
     );
 
-    expect(groups[0].items[0]).toMatchObject({ url: "#" });
-    expect(groups[1].items[0]).toMatchObject({ url: "#" });
-    expect(groups[2].items[0]).toMatchObject({ url: "/system/users" });
+    expect(itemAt(itemAt(groups, 0).items, 0)).toMatchObject({ url: "#" });
+    expect(itemAt(itemAt(groups, 1).items, 0)).toMatchObject({ url: "#" });
+    expect(itemAt(itemAt(groups, 2).items, 0)).toMatchObject({
+      url: "/system/users",
+    });
   });
 
   it("无动态菜单时应返回静态首页分组", () => {
     expect(buildMenuGroups([], [])).toBe(STATIC_NAV_GROUPS);
-    expect(buildMenuGroups([], [])[0].label).toBe("首页");
+    expect(itemAt(buildMenuGroups([], []), 0).label).toBe("首页");
   });
 
   it("有动态菜单时应追加在静态首页之后", () => {

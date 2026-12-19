@@ -59,7 +59,7 @@ export function pickDefined<T extends object>(
  * value = Prisma 字段名（字符串）或值转换函数
  */
 type FieldMap<T extends object> = {
-  [K in keyof T]?: string | ((value: any) => unknown);
+  [K in keyof T]?: string | ((value: T[K]) => unknown);
 };
 
 /**
@@ -82,14 +82,15 @@ export function mapDefined<T extends object>(
   mappings: FieldMap<T>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
-  for (const dtoField of Object.keys(mappings)) {
-    const value = (dto as Record<string, unknown>)[dtoField];
+  for (const dtoField of Object.keys(mappings) as (keyof T)[]) {
+    const value = dto[dtoField];
     if (value !== undefined) {
-      const mapping = mappings[dtoField as keyof T];
+      const mapping: unknown = mappings[dtoField];
       if (typeof mapping === "function") {
-        result[dtoField] = mapping(value);
-      } else if (mapping !== undefined) {
-        result[mapping as string] = value;
+        const convert = mapping as (input: T[typeof dtoField]) => unknown;
+        result[String(dtoField)] = convert(value);
+      } else if (typeof mapping === "string") {
+        result[mapping] = value;
       }
     }
   }

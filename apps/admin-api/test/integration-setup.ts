@@ -27,15 +27,15 @@ function fail(message: string): never {
 }
 
 function useServiceDatabase(): boolean {
-  return process.env.INTEGRATION_USE_SERVICE === "1";
+  return process.env["INTEGRATION_USE_SERVICE"] === "1";
 }
 
 // ═══════════════════════ CI service 模式 ═══════════════════════
 if (useServiceDatabase()) {
-  if (!process.env.DATABASE_URL || !process.env.REDIS_URL) {
+  if (!process.env["DATABASE_URL"] || !process.env["REDIS_URL"]) {
     fail("INTEGRATION_USE_SERVICE=1 时必须显式提供 DATABASE_URL 与 REDIS_URL");
   }
-  process.env.INTEGRATION_TEST = "true";
+  process.env["INTEGRATION_TEST"] = "true";
   console.log("📋 使用 CI service 数据库（migrate:deploy 已建 schema）");
 } else {
   // ═══════════════════════ Testcontainers 模式 ═══════════════════════
@@ -61,8 +61,8 @@ if (useServiceDatabase()) {
     fail("Testcontainers 连接文件缺少 databaseUrl/redisUrl");
   }
 
-  process.env.DATABASE_URL = config.databaseUrl;
-  process.env.REDIS_URL = config.redisUrl;
-  process.env.INTEGRATION_TEST = "true";
+  process.env["DATABASE_URL"] = config.databaseUrl;
+  process.env["REDIS_URL"] = config.redisUrl;
+  process.env["INTEGRATION_TEST"] = "true";
   console.log("📋 已从 Testcontainers 加载连接配置");
 }

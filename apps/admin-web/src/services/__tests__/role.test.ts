@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
+import { itemAt } from "@test/array";
 import { server } from "@test/mocks/server";
 import {
   getRoles,
@@ -43,7 +44,7 @@ describe("role service", () => {
 
       const result = await getRoles({ pageNum: 1, pageSize: 12 });
       expect(result.rows).toHaveLength(1);
-      expect(result.rows[0].roleName).toBe("管理员");
+      expect(itemAt(result.rows, 0).roleName).toBe("管理员");
     });
   });
 

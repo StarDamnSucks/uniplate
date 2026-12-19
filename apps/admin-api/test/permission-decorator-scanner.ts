@@ -51,7 +51,9 @@ function parenDelta(text: string): number {
 
 /** 提取装饰器参数中的字符串字面量 */
 function quotedArgs(text: string): string[] {
-  return [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  return [...text.matchAll(/"([^"]+)"/g)]
+    .map((match) => match[1])
+    .filter((arg): arg is string => arg !== undefined);
 }
 
 /**
@@ -73,7 +75,7 @@ export function extractRouteDeclarations(
 
   const controllerMatch = /@Controller\(([^)]*)\)/.exec(lines.join("\n"));
   const controllerPath = controllerMatch
-    ? (quotedArgs(controllerMatch[1])[0] ?? "")
+    ? (quotedArgs(controllerMatch[1] ?? "")[0] ?? "")
     : "";
 
   /** 当前装饰器块中的完整装饰器文本 */
@@ -89,36 +91,41 @@ export function extractRouteDeclarations(
     if (block.length === 0) return;
     const routeIndex = block.findIndex((text) => ROUTE_DECORATOR.test(text));
     if (routeIndex >= 0) {
-      const matched = ROUTE_DECORATOR.exec(block[routeIndex])!;
-      const routeArgs = matched[2];
-      const permissionDecorator = block.find((text) =>
-        text.startsWith("@RequirePermissions("),
-      );
-      const anyDecorator = block.find((text) =>
-        text.startsWith("@RequireAnyPermissions("),
-      );
-      const routePath = quotedArgs(routeArgs)[0] ?? "";
-      declarations.push({
-        file,
-        controllerPath,
-        method: matched[1].toLowerCase(),
-        path: routePath,
-        fullPath: `/${[controllerPath, routePath]
-          .filter((segment) => segment.length > 0)
-          .join("/")}`,
-        isPublic: block.some((text) => text.startsWith("@Public()")),
-        permissions: permissionDecorator
-          ? quotedArgs(permissionDecorator)
-          : [],
-        anyPermissions: anyDecorator ? quotedArgs(anyDecorator) : [],
-        line: blockStart + routeIndex,
-      });
+      const decorator = block[routeIndex];
+      const matched =
+        decorator === undefined ? null : ROUTE_DECORATOR.exec(decorator);
+      const method = matched?.[1];
+      if (matched !== null && method !== undefined) {
+        const routeArgs = matched[2] ?? "";
+        const permissionDecorator = block.find((text) =>
+          text.startsWith("@RequirePermissions("),
+        );
+        const anyDecorator = block.find((text) =>
+          text.startsWith("@RequireAnyPermissions("),
+        );
+        const routePath = quotedArgs(routeArgs)[0] ?? "";
+        declarations.push({
+          file,
+          controllerPath,
+          method: method.toLowerCase(),
+          path: routePath,
+          fullPath: `/${[controllerPath, routePath]
+            .filter((segment) => segment.length > 0)
+            .join("/")}`,
+          isPublic: block.some((text) => text.startsWith("@Public()")),
+          permissions: permissionDecorator
+            ? quotedArgs(permissionDecorator)
+            : [],
+          anyPermissions: anyDecorator ? quotedArgs(anyDecorator) : [],
+          line: blockStart + routeIndex,
+        });
+      }
     }
     block = [];
   };
 
   for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index];
+    const raw = lines[index] ?? "";
     const text = raw.trim();
 
     if (pending !== null) {

@@ -73,8 +73,8 @@ export function DeptTable({
         // 负责人姓名不在敏感字段接口里，沿用列表值
         dialog.openEdit({
           ...dept,
-          phone: fields.phone ?? "",
-          email: fields.email ?? "",
+          phone: fields["phone"] ?? "",
+          email: fields["email"] ?? "",
         });
       } catch {
         toast.error("无法获取部门完整信息，请稍后重试");
@@ -181,7 +181,9 @@ export function DeptTable({
       createStatusColumn<SysDept>(),
       createTreeActionsColumn<SysDept>({
         getName: (d) => d.deptName,
-        onEdit: handleEdit,
+        onEdit: (dept) => {
+          void handleEdit(dept);
+        },
         onCreateSub: handleCreateSub,
         onDelete: handleDeleteClick,
         editPermission: PERMISSIONS.systemDeptEdit,

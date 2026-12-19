@@ -146,6 +146,7 @@ export function RolesFormDialog({
       }
 
       toast.success(isEdit ? "角色更新成功" : "角色创建成功");
+      return true;
     },
     onError: (_error, message) => {
       applyServerFieldError(form, message, [

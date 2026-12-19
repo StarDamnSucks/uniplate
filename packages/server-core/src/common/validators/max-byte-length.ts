@@ -33,7 +33,7 @@ export function MaxByteLength(max: number, options?: ValidationOptions) {
     registerDecorator({
       target: object.constructor,
       propertyName,
-      options,
+      ...(options !== undefined ? { options } : {}),
       constraints: [max],
       validator: MaxByteLengthConstraint,
     });

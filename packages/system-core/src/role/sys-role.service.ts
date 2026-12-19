@@ -115,8 +115,9 @@ export class SysRoleService {
   /** 查询角色列表（支持分页，软删除扩展自动过滤已删除记录） */
   async list(query?: ListRoleDto): Promise<PaginatedResult<RoleListItem>> {
     return paginatedQuery(
-      (args) => this.prisma.sysRole.findMany({ ...args, select: ROLE_SELECT }),
-      (args) => this.prisma.sysRole.count(args),
+      (args: Prisma.SysRoleFindManyArgs) =>
+        this.prisma.sysRole.findMany({ ...args, select: ROLE_SELECT }),
+      (args: Prisma.SysRoleCountArgs) => this.prisma.sysRole.count(args),
       { ...buildRoleFilters(query ?? {}) },
       query,
       buildOrderBy(
@@ -124,7 +125,7 @@ export class SysRoleService {
         ROLE_SORT_WHITELIST,
         [{ roleSort: "asc" }, { roleId: "asc" }],
         "roleId",
-      ),
+      ) as Prisma.SysRoleOrderByWithRelationInput[],
     );
   }
 
@@ -164,7 +165,7 @@ export class SysRoleService {
             roleSort: data.roleSort ?? 0, // 显示排序
             dataScope, // 数据权限范围（1=全部）
             status: data.status ?? 1, // 状态（1=正常）
-            remark: data.remark, // 备注（可为空）
+            ...(data.remark !== undefined ? { remark: data.remark } : {}), // 备注（可为空）
           },
           select: ROLE_SELECT,
         });
@@ -198,7 +199,8 @@ export class SysRoleService {
   ): Promise<RoleListItem> {
     // 检查角色是否存在（C4: 防止对已软删除角色更新导致 500 错误）
     const existing = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique({ ...args, select: ROLE_SELECT }),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique({ ...args, select: ROLE_SELECT }),
       { roleId: id },
       "角色",
     );
@@ -287,7 +289,8 @@ export class SysRoleService {
   /** 删除角色（仅无成员的非系统角色，事务内软删并清理授权关联） */
   async remove(id: bigint, currentUser: CurrentUser) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId: id },
       "角色",
     );

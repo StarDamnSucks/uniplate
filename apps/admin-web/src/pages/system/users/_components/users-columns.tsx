@@ -29,16 +29,19 @@ export type UserAction = "edit" | "delete";
 /** 创建用户列定义 */
 export function createUsersColumns(
   onAction: (action: UserAction, user: SysUser) => void,
-  permissions?: { edit?: string; delete?: string },
+  permissions?: {
+    edit?: string | undefined;
+    delete?: string | undefined;
+  },
   options?: {
     /** 当前登录用户 ID（隐藏自己的快捷停用按钮，避免误停用自己） */
-    currentUserId?: string;
+    currentUserId?: string | undefined;
     /** 当前登录用户是否超管（非超管不展示超管行的编辑/删除入口） */
-    currentUserIsAdmin?: boolean;
+    currentUserIsAdmin?: boolean | undefined;
     /** 正在切换状态的用户 ID */
-    togglingUserId?: string | null;
+    togglingUserId?: string | null | undefined;
     /** 快捷启用/停用回调 */
-    onToggleStatus?: (user: SysUser) => void;
+    onToggleStatus?: ((user: SysUser) => void) | undefined;
   },
 ): ColumnDef<SysUser>[] {
   return [

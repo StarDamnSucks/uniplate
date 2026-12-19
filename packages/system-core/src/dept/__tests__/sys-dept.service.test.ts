@@ -139,7 +139,7 @@ describe("SysDeptService", () => {
       const result = await service.list(adminUser);
 
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(2);
+      expect(result[0]?.children).toHaveLength(2);
     });
 
     it("变更部门后应同时失效树与扁平缓存", async () => {
@@ -181,8 +181,8 @@ describe("SysDeptService", () => {
       const result = await service.listOptions(user);
 
       expect(result).toHaveLength(1);
-      expect(result[0].deptName).toBe("总部");
-      expect(result[0].children.map((d: any) => d.deptName)).toEqual(["研发"]);
+      expect(result[0]?.deptName).toBe("总部");
+      expect(result[0]?.children.map((d: any) => d.deptName)).toEqual(["研发"]);
     });
 
     it("listOptions 应返回轻量部门树", async () => {
@@ -194,7 +194,7 @@ describe("SysDeptService", () => {
       const result = await service.listOptions(adminUser);
 
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(1);
+      expect(result[0]?.children).toHaveLength(1);
       expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
         where: { status: 1 },
         select: DEPT_OPTION_SELECT,
@@ -218,7 +218,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0", status: 1 });
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "IT", parentId: "1" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.ancestors).toBe("0,1");
     });
 
@@ -233,7 +233,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "Root" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.ancestors).toBe("0");
     });
 
@@ -244,7 +244,7 @@ describe("SysDeptService", () => {
 
       await service.create({ deptName: "IT", parentId: "007" }, adminUser);
 
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.parentId).toBe(BigInt(7));
       expect(callArgs.data.ancestors).toBe("0,5,7");
     });
@@ -280,7 +280,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "Test" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.orderNum).toBe(0);
       expect(callArgs.data.status).toBe(1);
     });
@@ -322,7 +322,7 @@ describe("SysDeptService", () => {
     it("应按 ID 更新部门", async () => {
       mockPrisma.sysDept.update.mockResolvedValue({});
       await service.update(BigInt(1), { deptName: "New Name" }, adminUser);
-      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0]?.[0];
       expect(callArgs.where).toEqual({ deptId: BigInt(1) });
       expect(callArgs.data.deptName).toBe("New Name");
     });
@@ -341,7 +341,7 @@ describe("SysDeptService", () => {
 
       await service.update(BigInt(1), { parentId: "007" }, adminUser);
 
-      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0]?.[0];
       expect(callArgs.data.parentId).toBe(BigInt(7));
       expect(callArgs.data.ancestors).toBe("0,5,7");
     });
@@ -386,6 +386,9 @@ describe("SysDeptService", () => {
         mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
       const parentLookupOrder =
         mockPrisma.sysDept.findUnique.mock.invocationCallOrder[1];
+      if (lockOrder === undefined || parentLookupOrder === undefined) {
+        throw new Error("缺少加锁或父部门查询的调用顺序");
+      }
       expect(lockOrder).toBeLessThan(parentLookupOrder);
       expect(mockPrisma.sysDept.update).toHaveBeenCalled();
       expect(mockCache.invalidateFor).toHaveBeenCalled();
@@ -519,6 +522,9 @@ describe("SysDeptService", () => {
       const lockOrder =
         mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
       const userCountOrder = mockPrisma.sysUser.count.mock.invocationCallOrder[0];
+      if (lockOrder === undefined || userCountOrder === undefined) {
+        throw new Error("缺少加锁或用户计数查询的调用顺序");
+      }
       expect(lockOrder).toBeLessThan(userCountOrder);
       expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
     });

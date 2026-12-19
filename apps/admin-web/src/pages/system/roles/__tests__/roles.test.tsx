@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { itemAt } from "@test/array";
 import { renderWithProviders } from "@test/utils";
 import { RolesTable } from "../_components/roles-table";
 import { updateRole } from "@/services/role";
@@ -143,7 +144,7 @@ describe("Roles Page Component", () => {
   });
 
   it("编辑系统内置角色时应禁用名称/数据权限，并剔除不可修改字段", async () => {
-    vi.mocked(updateRole).mockResolvedValue(mockRoles[0]);
+    vi.mocked(updateRole).mockResolvedValue(itemAt(mockRoles, 0));
     renderWithProviders(<RolesTable {...defaultProps} />);
     await userEvent.click(
       screen.getByRole("button", { name: "操作 超级管理员" }),
@@ -162,7 +163,7 @@ describe("Roles Page Component", () => {
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => expect(updateRole).toHaveBeenCalledTimes(1));
-    const [roleId, payload] = vi.mocked(updateRole).mock.calls[0];
+    const [roleId, payload] = itemAt(vi.mocked(updateRole).mock.calls, 0);
     expect(roleId).toBe("1");
     expect(payload).not.toHaveProperty("roleName");
     expect(payload).not.toHaveProperty("roleKey");
@@ -175,7 +176,7 @@ describe("Roles Page Component", () => {
     renderWithProviders(<RolesTable {...defaultProps} />);
 
     const searchInputs = screen.getAllByPlaceholderText("搜索角色名称");
-    fireEvent.change(searchInputs[0], { target: { value: "管理员" } });
+    fireEvent.change(itemAt(searchInputs, 0), { target: { value: "管理员" } });
 
     vi.advanceTimersByTime(300);
     expect(mockOnParamsChange).toHaveBeenCalled();

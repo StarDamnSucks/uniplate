@@ -45,7 +45,7 @@ export const userHandlers = [
     return HttpResponse.json({
       code: 0,
       message: "ok",
-      data: { id: String(params.id), ...body },
+      data: { id: String(params["id"]), ...body },
     });
   }),
 

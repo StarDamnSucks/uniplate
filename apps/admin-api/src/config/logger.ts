@@ -57,7 +57,7 @@ function serializeHeaders(
  * @returns 不含查询串的 path
  */
 function stripQuery(url?: string): string {
-  return (url ?? "").split("?")[0];
+  return (url ?? "").split("?")[0] ?? "";
 }
 
 /**
@@ -109,7 +109,7 @@ export function createPinoHttpOptions(nodeEnv: string): Options {
     // 健康检查与指标抓取频率高、无排查价值，忽略以降低日志噪声
     autoLogging: {
       ignore: (req) => {
-        const path = (req.url ?? "").split("?")[0];
+        const path = (req.url ?? "").split("?")[0] ?? "";
         return (
           path === "/health" ||
           path.startsWith("/health/") ||

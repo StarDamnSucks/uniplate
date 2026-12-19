@@ -15,21 +15,21 @@ interface DeleteConfirmDialogProps {
   /** 关闭回调 */
   onClose: () => void;
   /** 确认删除回调 */
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   /** 提交中标记 */
-  loading?: boolean;
+  loading?: boolean | undefined;
   /** 删除对象的名称（用于显示 "确认删除「xxx」？"） */
-  itemName?: string;
+  itemName?: string | undefined;
   /** 删除对象的额外标识（如用户名） */
-  itemIdentifier?: string;
+  itemIdentifier?: string | undefined;
   /** 自定义标题 */
-  title?: string;
+  title?: string | undefined;
   /** 自定义描述 */
   description?: ReactNode;
   /** 实体类型名称（如"用户"、"角色"） */
-  entityName?: string;
+  entityName?: string | undefined;
   /** 确认按钮文案，默认“确认删除” */
-  confirmText?: string;
+  confirmText?: string | undefined;
 }
 
 /**
@@ -76,7 +76,13 @@ export const DeleteConfirmDialog = memo(function DeleteConfirmDialog({
           <Button variant="outline" onClick={onClose} disabled={loading}>
             取消
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={loading}>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              void onConfirm();
+            }}
+            disabled={loading}
+          >
             {loading ? "删除中..." : (confirmText ?? "确认删除")}
           </Button>
         </AlertDialogFooter>

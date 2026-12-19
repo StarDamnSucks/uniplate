@@ -154,6 +154,7 @@ export function UsersFormDialog({
         await createUser(buildCreateUserPayload(values));
         toast.success("用户创建成功");
       }
+      return true;
     },
     onError: (_error, message) => {
       applyServerFieldError(form, message, [
