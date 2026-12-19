@@ -47,6 +47,8 @@ overrides:
   "@types/node": 26.6.12
   # 修复 effect@3.21.0 ReDoS（GHSA-7589-6fvf-x4pw）：Prisma config 与 hookform resolvers 的传递依赖
   effect: ^3.22.1
+  # 修复 semver@7.8.5 ReDoS（GHSA-rfgr-cjwv-66j6）：仅抬 7.x，保留 Babel 所需的 6.3.1
+  "semver@7": ^7.8.6
   # 以下为开发/构建/测试链的高危告警（不进生产镜像）
   cross-spawn: ^7.1.2
   postcss: ^8.5.18
