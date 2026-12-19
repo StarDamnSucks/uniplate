@@ -4,6 +4,7 @@
     "noEmit": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowJs": true,
     "types": ["node"]
   },
   "include": [
