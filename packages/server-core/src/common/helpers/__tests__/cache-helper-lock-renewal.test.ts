@@ -150,6 +150,35 @@ describe("缓存锁续期", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(renewCount()).toBe(afterRelease);
   });
+
+  // 回归 #215：锁因 GC 停顿/事件循环阻塞而过期并被他人抢到后，
+  // 续期 Lua 返回 0，本实例不能再用自己的查询结果覆盖新持锁者的缓存。
+  it("续期返回 0（锁已被他人持有）时不应写回缓存", async () => {
+    const { redis, client } = createLockingRedis();
+    // 续期脚本恒返回 0：等价于锁已过期并被其他请求抢到
+    client.eval.mockImplementation(
+      async (
+        script: string,
+        _numKeys: number,
+        _key: string,
+        _value: string,
+        _ttlSeconds?: number,
+      ): Promise<number> => (String(script).includes("expire") ? 0 : 1),
+    );
+    const helper = new CacheHelper(redis as any);
+    const factory = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      return { id: 1 };
+    });
+
+    const running = helper.getOrSet("lost-lock", factory, 60, 3);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const result = await running;
+
+    // 查询结果仍返回给调用方，但不得写缓存
+    expect(result).toEqual({ id: 1 });
+    expect(redis.set).not.toHaveBeenCalled();
+  });
 });
 
 describe("抢到锁后二次读缓存", () => {

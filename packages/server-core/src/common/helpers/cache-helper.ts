@@ -213,12 +213,23 @@ export class CacheHelper {
         .eval(unlockScript, 1, lockKey, lockValue)
         .catch(() => {});
     };
+    /**
+     * 锁是否已丢失
+     *
+     * 续期 Lua 返回 0 表示锁已过期并被其他请求抢到：此时本实例不再是
+     * 唯一回源者，必须放弃写回，否则会覆盖新持锁者刚重建的缓存值。
+     */
+    let lockLost = false;
     /** 续期：factory 可能超过锁 TTL（statement_timeout 默认 30s），不续期会失去互斥 */
     const renewLock = async () => {
       try {
-        await this.redis
+        const renewed = await this.redis
           .getClient()
           .eval(RENEW_LOCK_LUA, 1, lockKey, lockValue, String(lockTtl));
+        if (Number(renewed) === 0 && !lockLost) {
+          lockLost = true;
+          this.logger.warn(`分布式锁已丢失，本次结果不再写回缓存: ${key}`);
+        }
       } catch (err) {
         this.logger.warn(`分布式锁续期失败: ${key}`, (err as Error).message);
       }
@@ -238,7 +249,8 @@ export class CacheHelper {
     /** 执行 factory 并按版本安全回写（undefined 不写缓存） */
     const runFactory = async (): Promise<T> => {
       const value = await factory();
-      if (value !== undefined) {
+      // 锁已丢失时不写回：结果仍返回给调用方，但缓存交给新持锁者重建
+      if (value !== undefined && !lockLost) {
         try {
           if (versioned) {
             if (version !== undefined) {
@@ -272,7 +284,14 @@ export class CacheHelper {
      */
     const runWithLock = async (): Promise<T> => {
       const renewTimer = setInterval(
-        () => void renewLock(),
+        () => {
+          // 锁已丢失后无需继续续期（也避免每个周期重复告警）
+          if (lockLost) {
+            clearInterval(renewTimer);
+            return;
+          }
+          void renewLock();
+        },
         resolveLockRenewIntervalMs(lockTtl),
       );
       renewTimer.unref?.();
