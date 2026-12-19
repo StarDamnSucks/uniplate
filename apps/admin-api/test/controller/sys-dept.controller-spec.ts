@@ -21,6 +21,7 @@ const mockSysDeptService = {
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  revealSensitiveFields: vi.fn(),
 };
 
 /** 测试部门数据 */
@@ -137,6 +138,30 @@ describe("部门管理模块 (controller)", () => {
         .expect(200)
         .expect((res) => {
           expect(res.body.code).toBe(0);
+        });
+    });
+  });
+
+  describe("GET /sys-depts/:id/sensitive", () => {
+    it("应返回服务端读取的敏感字段", () => {
+      mockSysDeptService.revealSensitiveFields.mockResolvedValue({
+        fields: { phone: "13800138000" },
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-depts/1/sensitive?field=phone")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.fields.phone).toBe("13800138000");
+          expect(
+            mockSysDeptService.revealSensitiveFields,
+          ).toHaveBeenCalledWith(
+            BigInt(1),
+            "phone",
+            expect.objectContaining({ id: "1", isAdmin: true }),
+            expect.objectContaining({ method: "GET" }),
+          );
         });
     });
   });

@@ -30,6 +30,7 @@ export * from "./common/utils/update-builder";
 export * from "./common/utils/prisma-error";
 export * from "./common/utils/date-validation";
 export * from "./common/utils/get-client-ip";
+export * from "./common/utils/mask-pii";
 export * from "./common/utils/mask-sensitive-field";
 export * from "./common/utils/sanitize-error-text";
 export * from "./common/utils/log-dispatcher";

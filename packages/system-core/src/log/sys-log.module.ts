@@ -19,6 +19,7 @@ import { LogCleanupTaskService } from "./log-cleanup-task.service";
 import { LoginLogWriter } from "./login-log-writer.service";
 import { PrismaOperationLogWriter } from "./operation-log-writer.service";
 import { SysLogService } from "./sys-log.service";
+import { SensitiveAccessAuditService } from "./sensitive-access-audit.service";
 
 @Module({
   imports: [ServerCoreModule, ScheduleModule.forRoot()],
@@ -27,12 +28,18 @@ import { SysLogService } from "./sys-log.service";
     LogRetentionService,
     LogCleanupTaskService,
     LoginLogWriter,
+    SensitiveAccessAuditService,
     PrismaOperationLogWriter,
     {
       provide: OPERATION_LOG_WRITER,
       useExisting: PrismaOperationLogWriter,
     },
   ],
-  exports: [SysLogService, LoginLogWriter, OPERATION_LOG_WRITER],
+  exports: [
+    SysLogService,
+    LoginLogWriter,
+    SensitiveAccessAuditService,
+    OPERATION_LOG_WRITER,
+  ],
 })
 export class SysLogModule {}

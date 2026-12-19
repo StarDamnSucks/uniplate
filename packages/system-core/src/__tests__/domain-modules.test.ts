@@ -17,6 +17,7 @@ import { AuthModule } from "../auth/auth.module";
 import { AuthService } from "../auth/auth.service";
 import { SysDeptModule } from "../dept/sys-dept.module";
 import { SysDeptService } from "../dept/sys-dept.service";
+import { SensitiveAccessAuditService } from "../log/sensitive-access-audit.service";
 import { SysLogModule } from "../log/sys-log.module";
 import { SysLogService } from "../log/sys-log.service";
 import { SysMenuModule } from "../menu/sys-menu.module";
@@ -100,7 +101,7 @@ const cases: ModuleCase[] = [
   {
     name: "SysLogModule",
     module: SysLogModule,
-    exported: [SysLogService, OPERATION_LOG_WRITER],
+    exported: [SysLogService, OPERATION_LOG_WRITER, SensitiveAccessAuditService],
   },
 ];
 

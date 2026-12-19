@@ -27,6 +27,7 @@ import {
   type SysDept,
 } from "@/services/dept";
 import { filterTree } from "@/lib/tree";
+import { revealSensitiveFields } from "@/services/sensitive";
 
 import { DEPT_TREE_ACCESSORS } from "./dept-form-utils";
 import { DeptFormDialog } from "./dept-form-dialog";
@@ -65,7 +66,20 @@ export function DeptTable({
   }, [hasSearch]);
 
   const handleEdit = useCallback(
-    (dept: SysDept) => dialog.openEdit(dept),
+    async (dept: SysDept) => {
+      // 部门树只下发掩码值；编辑表单必须拿到完整值，否则保存会把掩码写回数据库
+      try {
+        const fields = await revealSensitiveFields("dept-list", dept.id);
+        // 负责人姓名不在敏感字段接口里，沿用列表值
+        dialog.openEdit({
+          ...dept,
+          phone: fields.phone ?? "",
+          email: fields.email ?? "",
+        });
+      } catch {
+        toast.error("无法获取部门完整信息，请稍后重试");
+      }
+    },
     [dialog],
   );
   const handleCreateSub = useCallback(
