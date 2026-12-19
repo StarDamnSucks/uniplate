@@ -204,7 +204,7 @@ test("生产 compose 用受限 ACL 用户连接 Redis，且不再挂持久化卷
   assert.match(service, /tmpfs:\n\s+- \/data/);
 
   const compose = fs.readFileSync(COMPOSE, "utf8");
-  assert.doesNotMatch(compose, /^  redis_data:$/m);
+  assert.doesNotMatch(compose, /^ {2}redis_data:$/m);
   assert.match(
     compose,
     /REDIS_URL: redis:\/\/app:\$\{REDIS_APP_PASSWORD:\?/,
