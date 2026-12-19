@@ -1,10 +1,10 @@
 /**
  * @file 错误文本脱敏工具
  *
- * 操作日志的 `error_stack` 落库时已只保留 `name: message`（不写堆栈），
- * 但 Prisma/PostgreSQL 的 message 仍会带出表名、列名、约束名和源码路径。
- * 详情接口对具备 `monitor:operlog:list` 的用户开放，因此读取时再做一次
- * 关键字脱敏，避免把数据库结构信息当成调试信息外泄。
+ * 操作日志的 `error_stack` 落库前只保留 `name: message`（不写堆栈），
+ * 但 Prisma/PostgreSQL 的 message 仍会带出表名、列名、约束名、源码路径
+ * 或敏感键值，因此写入前就调用本函数脱敏；归档表、死信表与直读数据库
+ * 的角色只能看到脱敏后的文本。详情接口读取历史数据时再兜底脱敏一次。
  *
  * 与 {@link maskSensitiveFields} 的区别：后者按字段名处理结构化对象，
  * 这里处理的是自由文本。

@@ -322,8 +322,8 @@ export class SysLogService {
       ERROR_CODES.LOG_NOT_FOUND,
     );
 
-    // L17: 落库时已不写堆栈，但 Prisma/PG 的 message 仍可能带表名、
-    // 列名、约束名与源码路径，详情接口读取时再脱敏一次
+    // 落库前已脱敏且不写堆栈；历史数据可能仍是脱敏前的原文，
+    // 详情接口读取时再脱敏一次作为兜底
     return {
       ...log,
       operationParam: sanitizeLogPayload(log.operationParam),

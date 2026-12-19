@@ -11,6 +11,7 @@
  */
 
 import { maskSensitiveFields, safeStringify } from "./mask-sensitive-field";
+import { sanitizeErrorText } from "./sanitize-error-text";
 import type { OperationLogPayload } from "../interfaces/operation-log-writer";
 
 /** 操作日志保存参数 */
@@ -82,19 +83,25 @@ function maskUrlQuery(url: string): string {
 }
 
 /**
- * 序列化异常信息
+ * 序列化并脱敏异常信息
  *
  * 只保留 name/message，不写入 stack：堆栈会暴露项目绝对路径、ORM
  * 查询片段和数据库细节，而操作日志详情对持有 monitor:operlog:list
- * 的角色可见。
+ * 的角色可见。Prisma/PostgreSQL 的 message 本身也可能包含表名、列名、
+ * 约束名、源码路径或敏感键值，因此落库前先统一脱敏再按容量截断，
+ * 避免能读库、归档表或死信表的角色看到原文。
  *
  * @param error - 捕获到的异常
  */
 function serializeError(error: unknown): string {
-  if (error instanceof Error) {
-    return truncate(`${error.name}: ${error.message}`, MAX_ERROR_STACK_LENGTH);
-  }
-  return truncate(safeStringify(error), MAX_ERROR_STACK_LENGTH);
+  const raw =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : safeStringify(error);
+  return truncate(
+    sanitizeErrorText(raw, MAX_ERROR_STACK_LENGTH),
+    MAX_ERROR_STACK_LENGTH,
+  );
 }
 
 /** HTTP 方法 → 数字编码映射 */
