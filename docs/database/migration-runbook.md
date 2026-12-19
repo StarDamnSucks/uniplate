@@ -23,7 +23,7 @@
 ## 3. 本地流程
 
 ```bash
-docker compose up -d                      # PostgreSQL 16 (5432) / Redis / pgAdmin
+docker compose up -d                      # PostgreSQL 16 (5432) / Redis / pgAdmin（需先配置根目录 .env）
 pnpm -F @uniplate/database migrate         # 唯一迁移入口
 NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
 ```

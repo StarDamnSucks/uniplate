@@ -73,12 +73,16 @@ tests/
 ```bash
 pnpm install
 
-# 两个 env 文件均不入库，复制示例后按需修改
+# 三个 env 文件均不入库，复制示例后按需修改
 # install -m 600 直接以仅属主可读写创建，避免先 cp 再 chmod 之间的可读窗口
 install -m 600 apps/admin-api/.env.example apps/admin-api/.env
 install -m 600 packages/database/.env.example packages/database/.env
+# 根目录 .env 供开发 compose 插值；pgAdmin 没有默认口令，必须显式设置邮箱与口令
+install -m 600 .env.example .env
 # 已存在的 .env 也请收紧权限
-chmod 600 apps/admin-api/.env packages/database/.env
+chmod 600 .env apps/admin-api/.env packages/database/.env
+# 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD
+# 口令可用 openssl rand -hex 24 生成
 
 docker compose up -d
 pnpm -F @uniplate/database migrate
@@ -96,7 +100,9 @@ pnpm dev:web   # http://localhost:8081
 | --- | --- | --- |
 | PostgreSQL 16 | `localhost:5432` | `user` / `password`，库 `uniplate` |
 | Redis 7 | `localhost:6379` | 无认证（生产强制密码 + 应用 ACL 用户，见运维 Runbook） |
-| pgAdmin 4 | `localhost:5050` | `admin@uniplate.com` / `admin123` |
+| pgAdmin 4 | `localhost:5050` | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认口令，未设置会拒绝启动） |
+
+pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根目录 `.env` 设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`（口令可用 `openssl rand -hex 24` 生成）；未设置或为空时 `docker compose up -d` 会直接报错拒绝启动。
 
 ## 测试与质量门禁
 
