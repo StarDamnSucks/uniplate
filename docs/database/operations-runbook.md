@@ -151,10 +151,10 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | 权限、菜单树、部门树、数据范围、用户状态、部门名缓存 | `perm:*`、`cache:*` | 回源数据库重建；短暂变慢，旧权限最多陈旧到 TTL | PostgreSQL |
 | 限流窗口 | `throttle:*` | 计数清零，最宽多放行一个窗口；多副本时进程内计数兜底 | 无（短期） |
 | 登录失败计数 | `auth:fail:*` | 锁定计数清零，暴力破解窗口变宽 | 无（短期） |
-| Access Token 黑名单 | `auth:blacklist:*` | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；JWT 签名与过期校验不变 | 无（短期） |
-| Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行：短暂的并发轮换检测缺失；数据库 `refresh_token_hash` 仍是权威 | PostgreSQL + JWT |
-| Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + PostgreSQL |
-| CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，残留 key 自然过期 | Cookie / JWT |
+| Access Token 黑名单 | `auth:blacklist:*` | 黑名单丢失；标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT（状态缓存失效失败时最多再存活 30 秒 TTL）；只有写黑名单、未递增 `auth_version` 的窄路径在剩余有效期（≤15 分钟）内仍可用 | PostgreSQL `auth_version` + JWT |
+| Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行；jti 比较不承担防重放 / 防并发，不可用时跳过。旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证至多一个成功 | PostgreSQL `refresh_token_hash` |
+| Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
+| CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，评估结论为删除，残留 key 自然过期 | Cookie / Header double-submit + Origin + SameSite + `__Host-` |
 | 分布式锁 | `*:lock`、`lock:*` | 短暂失去互斥：缓存击穿回源，日志归档靠数据库事务与冲突指标兜底 | 无 |
 | 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
 
@@ -169,8 +169,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
   记录的影子，单独恢复旧 Redis 可能复活已登出的 Token 或旧 family，比冷启动更危险。
   唯一恢复流程是丢弃 Redis、由应用从数据库重建。
 - 重启后的验收：`/health` 恢复、admin 能登录、`/auth/me` 正常；个别用户需要重新登录属于预期。
-- 不需要 Redis HA：Redis 不可用时应用按 `docs/architecture/business-flows.md` 1.5 的降级表运行，
-  恢复后自动重建缓存。多副本 API 共享同一实例即可。
+- 不需要 Redis HA：Redis 不可用时应用按本节的降级表与 `SECURITY.md`「认证链路上的 Redis 边界」
+  运行，恢复后自动重建缓存。多副本 API 共享同一实例即可。
 - 原「用实际数据集测 AOF rewrite 峰值内存」一项随之作废：持久化已关闭，不存在 rewrite。
   如果将来重新开启持久化，必须在 512m cgroup 下重新实测 COW 峰值。
 - 升级后旧的 `redis_data` 卷不再挂载；确认其中的数据按设计可丢弃后再手动删除。
@@ -220,9 +220,9 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | 认证/授权缓存（权限 5 分钟、菜单树/部门树 10 分钟、用户状态 30 秒、数据范围） | 读失败回源数据库；写失败跳过；版本号递增失败时旧值存活到 TTL | 正确性通常保持（回源），但失效窗口内可能短时使用旧权限/旧菜单，数据库压力上升 |
 | 限流（`ThrottlerStorageRedisService`） | `DevSkipThrottlerGuard` 降级为进程内计数（`http_throttler_fallback_active`） | 多副本各自计数，整体阈值变宽，认证接口爆破防护变弱但不会完全放开 |
 | 登录失败锁定 | 进程内计数器兜底 | 只在单实例有效；多副本或重启后计数不共享，暴力破解窗口变宽 |
-| Token 黑名单（登出） | 写入失败只记 error 日志 | 已登出的 Access Token 在剩余有效期（≤15 分钟）内仍可用；Refresh Token 仍受数据库单会话校验拦截 |
-| Refresh Token Rotation | 降级跳过 Redis 的 jti 复用检测，只靠数据库 `refresh_token_hash` | 单会话旧 Token 仍会被拒，但重放检测精度下降 |
-| CSRF 增强校验 | 写入失败降级为基础 double-submit；读不到存储值时同样降级 | 退回 Cookie/Header 双提交，XSS 读取 Cookie 后伪造请求的额外防线消失 |
+| Token 黑名单（登出） | 写入 / 读取失败只记 error 日志 | 标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT，不依赖黑名单；仅写黑名单、未递增 `auth_version` 的窄路径最长在 Access Token 剩余寿命（≤15 分钟）内可用；Refresh Token 仍受数据库单会话校验拦截 |
+| Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
+| CSRF 增强校验 | 写入失败或读不到存储值时降级为基础 double-submit | 实际防线（double-submit + Origin + SameSite + `__Host-`）不受影响；服务端副本不构成独立防线，评估结论为删除（见 [SECURITY.md](../../SECURITY.md)） |
 | 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
 
