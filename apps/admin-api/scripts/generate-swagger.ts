@@ -17,10 +17,18 @@ dotenv.config({ path: path.resolve(__dirname, "../.env") });
 const CLOSE_TIMEOUT_MS = 5_000;
 
 async function generateSwagger() {
-  const { NestFactory } = await import("@nestjs/core");
-  const { AppModule } = await import("../src/app.module");
-  const { validateEnv } = await import("../src/config/env");
-  const { createOpenApiDocument } = await import("../src/config/swagger");
+  /**
+   * NodeNext 会在 CommonJS 文件中保留原生动态 import()，导致 ts-node 无法解析
+   * 无扩展名的 src 路径；在 dotenv 加载后用 require 保证环境变量先就绪。
+   */
+  const { NestFactory } =
+    require("@nestjs/core") as typeof import("@nestjs/core");
+  const { AppModule } =
+    require("../src/app.module") as typeof import("../src/app.module");
+  const { validateEnv } =
+    require("../src/config/env") as typeof import("../src/config/env");
+  const { createOpenApiDocument } =
+    require("../src/config/swagger") as typeof import("../src/config/swagger");
 
   validateEnv();
 
