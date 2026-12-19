@@ -18,6 +18,8 @@ describe("RedisService", () => {
       smembers: vi.fn(),
       hset: vi.fn(),
       hget: vi.fn(),
+      info: vi.fn(),
+      slowlog: vi.fn(),
       quit: vi.fn(),
       on: vi.fn(),
     };
@@ -82,6 +84,23 @@ describe("RedisService", () => {
 
     mockClient.exists.mockResolvedValue(0);
     expect(await service.exists("key")).toBe(false);
+  });
+
+  it("info 应透传 section 并返回原始文本", async () => {
+    mockClient.info.mockResolvedValue("used_memory:42\r\n");
+
+    await expect(service.info()).resolves.toBe("used_memory:42\r\n");
+    expect(mockClient.info).toHaveBeenCalledWith();
+
+    await service.info("memory");
+    expect(mockClient.info).toHaveBeenLastCalledWith("memory");
+  });
+
+  it("slowlogLength 应把 SLOWLOG LEN 的结果转为数字", async () => {
+    mockClient.slowlog.mockResolvedValue("3");
+
+    await expect(service.slowlogLength()).resolves.toBe(3);
+    expect(mockClient.slowlog).toHaveBeenCalledWith("LEN");
   });
 
   it("incr 带 TTL 应使用 Lua 脚本原子递增并设置过期", async () => {

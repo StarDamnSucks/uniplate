@@ -131,6 +131,24 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return this.ensureClient();
   }
 
+  /**
+   * 读取 INFO 原始文本
+   *
+   * 供 /metrics 采集内存、错误、持久化等运行指标；只解析白名单字段，
+   * 不把原始文本输出到日志或响应。
+   *
+   * @param section - 可选 section（如 memory、stats）；不传返回默认集合
+   */
+  async info(section?: string): Promise<string> {
+    const client = this.ensureClient();
+    return section ? client.info(section) : client.info();
+  }
+
+  /** 慢日志当前条数（SLOWLOG LEN），用于运行指标 */
+  async slowlogLength(): Promise<number> {
+    return Number(await this.ensureClient().slowlog("LEN"));
+  }
+
   // ─── 基础操作 ───
 
   /** 设置值（支持 TTL） */
