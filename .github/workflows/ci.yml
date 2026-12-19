@@ -67,6 +67,12 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
+      # 已知 high/critical 依赖漏洞必须阻断合并，同时覆盖生产与开发依赖。
+      # 仓库未启用 GitHub Dependency Graph 时 dependency-review-action 会 403，
+      # 因此用全量 audit 作为 PR 与主分支共用的等效漏洞门禁。
+      - name: 依赖漏洞扫描
+        run: pnpm audit --audit-level high
+
       - name: 准备 env 文件
         run: |
           cp apps/admin-api/.env.example apps/admin-api/.env

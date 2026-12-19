@@ -1,11 +1,17 @@
 version: 2
 
-# 固定后的 Actions SHA 与容器镜像 digest 由 Dependabot 持续升级。
+# 固定后的 Actions SHA、容器镜像 digest 与根目录 pnpm 依赖由 Dependabot 持续升级。
 # 说明：GitHub 暂不支持由 Dependabot 更新 workflow 的 services 容器镜像
 # （.github/workflows/ci.yml）和脚本内 docker run 镜像（scripts/docker-smoke.sh），
 # 这两处升级需按发布说明手动同步 digest；scripts/check-supply-chain-pinning.mjs
 # 会在 digest 缺失时让门禁失败。
 updates:
+  # 根目录 pnpm-lock.yaml 覆盖全部 workspace 的 npm 依赖。
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
