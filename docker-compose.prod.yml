@@ -336,6 +336,9 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.web
+      args:
+        # 构建期内联进前端产物；在 .env.prod 中设置，留空表示默认走同源 "/api"
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     restart: unless-stopped
     # 生产必须由前置网关终结 HTTPS 并转发 X-Forwarded-Proto: https；
     # 明文 80 仅用于内网临时验证。容器内 nginx 以非 root 监听 8080。

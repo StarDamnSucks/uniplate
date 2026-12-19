@@ -78,6 +78,8 @@ tests/
 
 Vite 会在构建期把 `VITE_*`（如 `VITE_API_BASE_URL`）内联进前端制品，所以 `turbo.json` 的 `build.env` 显式声明了 `VITE_*`，让所有当前与未来新增的 `VITE_*` 变量自动进入 Turborepo 缓存哈希，避免不同 API 地址复用同一份缓存产物。新增非 `VITE_` 前缀的构建期环境变量时，也要同步加入 `tasks.build.env` 或 `globalEnv`。
 
+`VITE_API_BASE_URL` 只在构建期生效：由 Vite 内联进前端产物，容器启动后再改环境变量无效，必须重新构建。留空时使用默认值 `/api`（同源反向代理）。本地开发可在 `apps/admin-web` 下复制 `.env.example` 为 `.env.local` 后修改（变量说明见该文件）；Docker 构建用 `--build-arg VITE_API_BASE_URL=https://api.example.com` 传入，生产 compose 从 `.env.prod` 读取同名变量并作为 build arg 传入，修改后需 `--build` 重建 web 镜像。
+
 ## 快速开始
 
 环境要求：Node.js >= 26 < 27（见 `.nvmrc`）、pnpm 11、Docker。
@@ -147,6 +149,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `SEED_ADMIN_PASSWORD` 在生产环境必填；`SEED_ALLOW_DESTRUCTIVE` 默认 `false`，确认要初始化生产数据时才显式设为 `true`。
 - API 容器启动前由 `migrate` 服务执行 `packages/database/scripts/migrate.mjs`：先对未应用迁移中的大表索引做事务外 `CREATE INDEX CONCURRENTLY`，再执行 `prisma migrate deploy`。直接调用 Prisma CLI 会绕过该步骤，在大表上阻塞写入。
 - Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 API，仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。
+- 前端 API 基础地址 `VITE_API_BASE_URL` 是**构建期**变量（Vite 内联进产物，运行时容器环境变量不生效）：默认留空时同源走 `/api` 反向代理；直连独立 API 域名时在 `.env.prod` 设置完整 URL，再用 `--build` 重建 web 镜像。直接用 Docker 构建时对应 `--build-arg VITE_API_BASE_URL=...`。
 - `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。

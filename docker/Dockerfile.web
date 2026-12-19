@@ -20,6 +20,11 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
+# 构建期 API 基础地址：Vite 在 build 时把它内联进前端产物，运行时改环境变量不会生效。
+# 留空时前端使用默认的 "/api"（同源反向代理）；修改该值必须重新构建镜像。
+ARG VITE_API_BASE_URL
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+
 RUN pnpm -F admin-web build
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS runner
