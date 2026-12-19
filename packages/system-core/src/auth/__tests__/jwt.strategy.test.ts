@@ -6,7 +6,7 @@
  * 优化后 validate() 从 JWT payload 读取用户信息，并验证用户状态
  */
 
-import { UnauthorizedException } from "@nestjs/common";
+import { Logger, UnauthorizedException } from "@nestjs/common";
 import { JwtStrategy } from "../jwt.strategy";
 import type { HttpRequestLike } from "../http-context";
 
@@ -203,6 +203,45 @@ describe("JwtStrategy", () => {
     // Access Token 只有 15 分钟有效期，登出后的窗口由它自然收敛。
     expect(result.id).toBe("1");
     expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it("Redis 持续故障时合并告警，恢复后记录一条恢复日志", async () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(Logger.prototype, "log").mockImplementation(() => {});
+    warn.mockClear();
+    log.mockClear();
+
+    const connectionError = () => {
+      const error: NodeJS.ErrnoException = new Error(
+        "connect ECONNREFUSED 127.0.0.1:6379",
+      );
+      error.code = "ECONNREFUSED";
+      return error;
+    };
+    mockRedis.get.mockRejectedValue(connectionError());
+    const payload = {
+      sub: "1",
+      username: "admin",
+      userType: "admin",
+    } as any;
+
+    for (let i = 0; i < 100; i++) {
+      await strategy.validate(mockReq, payload);
+    }
+
+    const redisWarns = warn.mock.calls.filter(([message]) =>
+      String(message).includes("Redis"),
+    );
+    expect(redisWarns).toHaveLength(1);
+
+    // Redis 恢复：下一次成功读取应输出一条恢复日志
+    mockRedis.get.mockResolvedValue(null);
+    await strategy.validate(mockReq, payload);
+
+    const recovered = log.mock.calls.filter(([message]) =>
+      String(message).includes("Redis 连接已恢复"),
+    );
+    expect(recovered).toHaveLength(1);
   });
 
   it("状态缓存为禁用时应拒绝访问", async () => {
