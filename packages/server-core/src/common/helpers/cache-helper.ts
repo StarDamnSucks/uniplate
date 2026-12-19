@@ -106,29 +106,6 @@ export class CacheHelper {
   constructor(private readonly redis: RedisService) {}
 
   /**
-   * Cache-Aside 模式：先查缓存，缓存未命中则执行 factory 并写入缓存
-   *
-   * 支持分布式锁机制，防止多个并发请求同时查库（thundering herd）。
-   *
-   * 注意：无版本号的回写无法抵御「缓存失效后并发请求回填旧值」，
-   * 对可能被失效的数据请改用 {@link getOrSetVersioned}。
-   *
-   * @param key - Redis 缓存 key
-   * @param factory - 缓存未命中时的回退函数（通常为数据库查询）
-   * @param ttl - 缓存过期时间（秒），不传则不设过期
-   * @param lockTtl - 分布式锁过期时间（秒），默认 40 秒，持锁期间自动续期
-   * @returns 缓存值或 factory 的返回值
-   */
-  async getOrSet<T>(
-    key: string,
-    factory: () => Promise<T>,
-    ttl?: number,
-    lockTtl = DEFAULT_CACHE_LOCK_TTL_SECONDS,
-  ): Promise<T> {
-    return this.getOrSetInternal(key, factory, ttl, lockTtl);
-  }
-
-  /**
    * 带版本号的 Cache-Aside
    *
    * 读取时校验缓存值中的版本号，回写前用 Lua 再次校验版本键。
@@ -148,20 +125,23 @@ export class CacheHelper {
     ttl?: number,
     lockTtl = DEFAULT_CACHE_LOCK_TTL_SECONDS,
   ): Promise<T> {
-    return this.getOrSetInternal(key, factory, ttl, lockTtl, { versionKey });
+    return this.getOrSetInternal(key, versionKey, factory, ttl, lockTtl);
   }
 
   /**
    * Cache-Aside 主流程
    *
-   * @param versioned - 带版本号的缓存；版本号与缓存值在 Redis 内原子读取
+   * 版本号与缓存值在 Redis 内原子读取；失效（递增版本号）与回写
+   * 之间的竞态由版本校验消除。
+   *
+   * @param versionKey - 版本号 key（失效时递增）
    */
   private async getOrSetInternal<T>(
     key: string,
+    versionKey: string,
     factory: () => Promise<T>,
     ttl: number | undefined,
     lockTtl: number,
-    versioned?: { versionKey: string },
   ): Promise<T> {
     /**
      * 最近一次原子读到的版本号
@@ -173,21 +153,12 @@ export class CacheHelper {
 
     const readCached = async (): Promise<T | undefined> => {
       try {
-        if (versioned) {
-          const snapshot = await this.readVersionedSnapshot<T>(
-            key,
-            versioned.versionKey,
-          );
-          version = snapshot.version;
-          this.redisLog.success();
-          return snapshot.value;
-        }
-        const cached = await this.redis.get(key);
+        const snapshot = await this.readVersionedSnapshot<T>(key, versionKey);
+        version = snapshot.version;
         this.redisLog.success();
-        if (cached === null) return undefined;
-        return JSON.parse(cached) as T;
+        return snapshot.value;
       } catch (err) {
-        if (versioned) version = undefined;
+        version = undefined;
         this.redisLog.failure(`Redis 读取失败，降级查询: ${key}`, err);
         return undefined;
       }
@@ -196,7 +167,7 @@ export class CacheHelper {
     const cached = await readCached();
     if (cached !== undefined) return cached;
     // 读不到版本号时无法保证回写安全，直接查库且不写缓存
-    if (versioned && version === undefined) return await factory();
+    if (version === undefined) return await factory();
 
     // 使用分布式锁防止 thundering herd
     const lockKey = `${key}:lock`;
@@ -256,25 +227,9 @@ export class CacheHelper {
     const runFactory = async (): Promise<T> => {
       const value = await factory();
       // 锁已丢失时写回会覆盖新持锁者刚重建的值，只返回查询结果
-      if (value !== undefined && !lockLost) {
+      if (value !== undefined && !lockLost && version !== undefined) {
         try {
-          if (versioned) {
-            if (version !== undefined) {
-              await this.writeVersioned(
-                key,
-                versioned.versionKey,
-                version,
-                value,
-                ttl,
-              );
-            }
-          } else {
-            await this.redis.set(
-              key,
-              safeStringify(value),
-              withTtlJitter(ttl),
-            );
-          }
+          await this.writeVersioned(key, versionKey, version, value, ttl);
           this.redisLog.success();
         } catch (err) {
           this.redisLog.failure(`Redis 写入失败: ${key}`, err);

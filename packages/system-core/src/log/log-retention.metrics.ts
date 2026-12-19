@@ -11,13 +11,24 @@ import { REDIS_KEYS } from "@uniplate/contracts";
 export const LOG_ARCHIVE_CONFLICT_METRIC =
   REDIS_KEYS.METRICS_LOG_ARCHIVE_CONFLICT;
 
+/**
+ * 冲突计数的滚动 TTL（7 天）
+ *
+ * 计数只在最近一个归档周期内有排查价值；不设 TTL 会变成只增不减的死 key。
+ * TTL 在首次 INCR 时设置，之后不随每次递增刷新。
+ */
+export const LOG_ARCHIVE_CONFLICT_METRIC_TTL_SECONDS = 7 * 24 * 60 * 60;
+
 export class LogRetentionMetrics {
   constructor(private readonly redis: RedisService) {}
 
-  /** 记录一次归档冲突；Redis 故障时静默忽略 */
+  /** 记录一次归档冲突（带滚动 TTL）；Redis 故障时静默忽略 */
   async recordArchiveConflict(): Promise<void> {
     try {
-      await this.redis.getClient().incr(LOG_ARCHIVE_CONFLICT_METRIC);
+      await this.redis.incr(
+        LOG_ARCHIVE_CONFLICT_METRIC,
+        LOG_ARCHIVE_CONFLICT_METRIC_TTL_SECONDS,
+      );
     } catch {
       // 指标写入失败不影响归档
     }

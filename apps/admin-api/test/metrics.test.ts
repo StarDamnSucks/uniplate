@@ -50,6 +50,7 @@ const REDIS_INFO = [
 function createRedis(info = REDIS_INFO, slowlogLength = 7) {
   return {
     getClient: () => ({ status: "ready" }),
+    get: vi.fn().mockResolvedValue(null),
     info: vi.fn().mockResolvedValue(info),
     slowlogLength: vi.fn().mockResolvedValue(slowlogLength),
   };
@@ -212,6 +213,18 @@ describe("MetricsService", () => {
     expect(output).toContain("redis_slowlog_length 7");
     expect(output).toContain("redis_rdb_last_cow_size_bytes 2048");
     expect(output).toContain("redis_aof_last_cow_size_bytes 4096");
+  });
+
+  it("归档冲突指标应读取 Redis 计数", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const redis = createRedis();
+    redis.get.mockResolvedValue("3");
+    const service = new MetricsService(undefined, redis as never);
+
+    const output = await service.metrics();
+
+    expect(redis.get).toHaveBeenCalledWith("metrics:log:archive:conflict");
+    expect(output).toContain("log_archive_conflict_total 3");
   });
 
   it("Redis 读取失败时标记不可达并保留上次采样", async () => {

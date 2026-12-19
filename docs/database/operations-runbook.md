@@ -121,7 +121,8 @@
 ### Redis 运行指标、告警与降级
 
 Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
-`INFO` 与 `SLOWLOG LEN`，转换成 Prometheus Gauge（`METRICS_ENABLED=true` 时）。
+`INFO`、`SLOWLOG LEN` 与归档冲突计数，转换成 Prometheus Gauge
+（`METRICS_ENABLED=true` 时）。
 告警规则、Grafana 面板与 80% 水位演练步骤见 `docker/monitoring/`。
 
 | 指标 | 含义 | 建议阈值 |
@@ -133,6 +134,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | `redis_evicted_keys_total` | 被淘汰的 key | 默认策略下应恒为 0 |
 | `redis_error_replies_total` | 命令错误回复（含 OOM） | 配合 OOM 一起看 |
 | `redis_slowlog_length` | 慢日志条数（上限 128） | 持续增长，详情用 `SLOWLOG GET` |
+| `log_archive_conflict_total` | 日志归档冲突累计数（主键相同但内容不同而跳过的行，计数 7 天滚动） | 5 分钟内有增量 |
 | `redis_memory_fragmentation_ratio` | RSS / used_memory | 长期 `> 1.5` |
 | `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 持久化已关闭，应恒为 0；重新开启时单次 `> 128MB` 告警 |
 | `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持久化已关闭，应恒为 0 |
@@ -222,7 +224,7 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
 | CSRF 增强校验 | 写入失败或读不到存储值时降级为基础 double-submit | 实际防线（double-submit + Origin + SameSite + `__Host-`）不受影响；服务端副本不构成独立防线，评估结论为删除（见 [SECURITY.md](../../SECURITY.md)） |
 | 缓存/归档分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库）；多副本可能同时归档，靠数据库事务与冲突指标兜底 |
-| 归档冲突指标（`metrics:log:archive:conflict`） | `INCR` 失败被忽略 | 只是少一个排查信号，不影响归档 |
+| 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
 
 #### 排查命令
 
