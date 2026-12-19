@@ -50,6 +50,46 @@ describe("validateEnv", () => {
     expect(env.JWT_SECRET).toBe(strongSecret);
   });
 
+  it("staging 不是独立 NODE_ENV 枚举，按 production 校验并允许显式开启 Swagger", () => {
+    // 方案 A：staging = NODE_ENV=production + SWAGGER_ENABLED=true
+    expect(() => validateEnv({ ...base, NODE_ENV: "staging" })).toThrow(
+      /NODE_ENV/,
+    );
+
+    const staging = validateEnv({
+      ...base,
+      NODE_ENV: "production",
+      JWT_SECRET: strongSecret,
+      CORS_ORIGIN: "https://staging-admin.example.com",
+      REDIS_URL: "redis://redis:6379",
+      SWAGGER_ENABLED: "true",
+    });
+    expect(staging.NODE_ENV).toBe("production");
+    expect(staging.SWAGGER_ENABLED).toBe("true");
+
+    // 开启 Swagger 时仍保留生产校验集合：弱密钥/回环 CORS 不会因 staging 放行
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: "short-secret",
+        CORS_ORIGIN: "https://staging-admin.example.com",
+        REDIS_URL: "redis://redis:6379",
+        SWAGGER_ENABLED: "true",
+      }),
+    ).toThrow(/32/);
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: "production",
+        JWT_SECRET: strongSecret,
+        CORS_ORIGIN: "http://localhost:8081",
+        REDIS_URL: "redis://redis:6379",
+        SWAGGER_ENABLED: "true",
+      }),
+    ).toThrow(/CORS_ORIGIN/);
+  });
+
   it("任何环境都拒绝带 credentials 的 CORS 通配符", () => {
     expect(() =>
       validateEnv({
