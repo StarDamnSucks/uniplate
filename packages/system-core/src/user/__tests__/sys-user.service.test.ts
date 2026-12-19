@@ -115,7 +115,9 @@ describe("SysUserService", () => {
     sysUser: {
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
     },
     sysUserRole: {
       create: vi.fn(),
@@ -450,7 +452,6 @@ describe("SysUserService", () => {
         userId: BigInt(2),
         isAdmin: false,
       });
-      mockPrisma.sysUser.update.mockResolvedValue({ userId: 2 });
       mockBcrypt.hash.mockResolvedValue("new-hashed");
 
       const result = await service.resetPassword(
@@ -460,7 +461,7 @@ describe("SysUserService", () => {
       );
 
       expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
-      expect(mockPrisma.sysUser.update).toHaveBeenCalledWith({
+      expect(defaultTx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(2) },
         data: {
           password: "new-hashed",
@@ -485,7 +486,6 @@ describe("SysUserService", () => {
         status: 1,
         deptId: null,
       });
-      mockPrisma.sysUser.update.mockResolvedValue({ userId: 2 });
       mockBcrypt.hash.mockResolvedValue("new-hashed");
 
       await service.resetPassword(
@@ -506,14 +506,12 @@ describe("SysUserService", () => {
       });
     });
 
-    it("并发删除导致 P2025 时应返回 404", async () => {
+    it("并发删除或移出数据范围导致命中行数为 0 时应返回 404", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({
         userId: BigInt(2),
         isAdmin: false,
       });
-      mockPrisma.sysUser.update.mockRejectedValue(
-        Object.assign(new Error("Record not found"), { code: "P2025" }),
-      );
+      defaultTx.sysUser.updateMany.mockResolvedValueOnce({ count: 0 });
       mockBcrypt.hash.mockResolvedValue("new-hashed");
 
       await expect(
@@ -522,7 +520,7 @@ describe("SysUserService", () => {
           { password: "Newpass123" },
           adminUser,
         ),
-      ).rejects.toThrow("用户不存在");
+      ).rejects.toThrow("用户不存在或无权操作");
     });
 
     it("不能通过重置接口修改自己的密码", async () => {
@@ -534,7 +532,7 @@ describe("SysUserService", () => {
       await expect(
         service.resetPassword(BigInt(1), { password: "Newpass123" }, adminUser),
       ).rejects.toThrow("请通过修改密码接口");
-      expect(mockPrisma.sysUser.update).not.toHaveBeenCalled();
+      expect(defaultTx.sysUser.updateMany).not.toHaveBeenCalled();
     });
 
     it("非超管不能重置数据范围外用户的密码", async () => {
@@ -551,14 +549,17 @@ describe("SysUserService", () => {
     it("不更新密码时不应进行哈希处理", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 1 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
-      const callArgs = mockTx.sysUser.update.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
       expect(callArgs.data.nickname).toBe("New Name");
       expect(callArgs.data.password).toBeUndefined();
     });
@@ -566,7 +567,10 @@ describe("SysUserService", () => {
     it("更新用户不应接受密码字段（由独立重置接口处理）", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 1 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -574,7 +578,7 @@ describe("SysUserService", () => {
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
       expect(mockBcrypt.hash).not.toHaveBeenCalled();
-      const callArgs = mockTx.sysUser.update.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
       expect(callArgs.data.password).toBeUndefined();
     });
 
@@ -585,7 +589,10 @@ describe("SysUserService", () => {
       });
       mockPrisma.sysUser.findFirst.mockResolvedValue(null);
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 1 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -596,21 +603,24 @@ describe("SysUserService", () => {
         where: { username: "admin", userId: { not: BigInt(1) } },
         select: { userId: true },
       });
-      expect(mockTx.sysUser.update).toHaveBeenCalled();
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalled();
     });
 
     it("部门变更时应清除数据权限缓存", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(2) });
       const mockTx = {
         $queryRaw: vi.fn().mockResolvedValue([{ dept_id: BigInt(10) }]),
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 2 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
       await service.update(BigInt(2), { deptId: "10" }, adminUser);
 
-      const callArgs = mockTx.sysUser.update.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
       expect(callArgs.data.authVersion).toEqual({ increment: 1 });
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
@@ -626,7 +636,10 @@ describe("SysUserService", () => {
       });
       const mockTx = {
         $queryRaw: vi.fn().mockResolvedValue([]),
-        sysUser: { update: vi.fn() },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn(),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -634,20 +647,23 @@ describe("SysUserService", () => {
       await expect(
         service.update(BigInt(2), { deptId: "10" }, adminUser),
       ).rejects.toThrow("部门不存在或已停用");
-      expect(mockTx.sysUser.update).not.toHaveBeenCalled();
+      expect(mockTx.sysUser.updateMany).not.toHaveBeenCalled();
     });
 
     it("停用用户时应撤销 Refresh Token", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(2) });
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 2 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
       await service.update(BigInt(2), { status: 0 }, adminUser);
 
-      const callArgs = mockTx.sysUser.update.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
       expect(callArgs.data.status).toBe(0);
       expect(callArgs.data.refreshTokenHash).toBeNull();
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
@@ -670,10 +686,33 @@ describe("SysUserService", () => {
       ).rejects.toThrow("不存在");
     });
 
+    it("检查后被并发删除或移出数据范围时事务内命中 0 行应拒绝写入", async () => {
+      mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(2) });
+      const mockTx = {
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          findFirst: vi.fn(),
+        },
+        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.update(BigInt(2), { nickname: "hacked" }, adminUser),
+      ).rejects.toThrow("用户不存在或无权操作");
+
+      // 命中 0 行时必须整体失败：不能继续分配角色或清理缓存
+      expect(mockUserRoleService.assignRoles).not.toHaveBeenCalled();
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
+    });
+
     it("指定 roleIds 时应委托 UserRoleService 分配角色", async () => {
       mockPrisma.sysUser.findUnique.mockResolvedValue({ userId: BigInt(1) });
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: 1 }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
         sysRole: { count: vi.fn() },
       };
@@ -1135,7 +1174,6 @@ describe("SysUserService", () => {
         isAdmin: true,
         status: 1,
       });
-      mockPrisma.sysUser.update.mockResolvedValue({ userId: 2 });
 
       await service.resetPassword(
         BigInt(2),
@@ -1278,7 +1316,7 @@ describe("SysUserService", () => {
       await expect(
         service.update(BigInt(2), data, scopedUser),
       ).rejects.toThrow("无权操作角色权限高于自己的用户");
-      expect(mockPrisma.sysUser.update).not.toHaveBeenCalled();
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
 
     it("非超管可以修改相同角色层级用户的资料字段", async () => {
@@ -1290,7 +1328,10 @@ describe("SysUserService", () => {
         deptId: BigInt(10),
       });
       const mockTx = {
-        sysUser: { update: vi.fn().mockResolvedValue({ userId: BigInt(2) }) },
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
+        },
         sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -1301,12 +1342,78 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      expect(mockTx.sysUser.update).toHaveBeenCalled();
-      expect(mockTx.sysUser.update.mock.calls[0][0].data).toMatchObject({
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalled();
+      expect(mockTx.sysUser.updateMany.mock.calls[0][0].data).toMatchObject({
         email: "peer@example.com",
         phoneNumber: "13800000000",
         nickname: "Peer",
       });
+    });
+
+    it("非超管更新时事务内写入应复用数据范围谓词", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        username: "peer",
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      const mockTx = {
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
+        },
+        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await service.update(BigInt(2), { nickname: "Peer" }, scopedUser);
+
+      // 授权检查与写入必须是同一个「主键 + 数据范围」谓词，
+      // 否则检查通过后目标被移出范围，写入仍会按主键执行。
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: BigInt(2),
+          deptId: { in: [BigInt(10)] },
+        },
+        data: expect.objectContaining({ nickname: "Peer" }),
+      });
+    });
+
+    it("写入后目标角色被并发提升时应整体回滚", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        username: "peer",
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      let targetRoleQueries = 0;
+      mockPrisma.sysUserRole.findMany.mockImplementation(
+        async (args: { where?: { userId?: bigint } }) => {
+          if (args?.where?.userId === BigInt(2)) {
+            targetRoleQueries += 1;
+            // 前置检查时角色相同，事务内复查时已被提升
+            return [
+              { roleId: targetRoleQueries >= 2 ? BigInt(3) : BigInt(2) },
+            ];
+          }
+          return [{ roleId: BigInt(2) }];
+        },
+      );
+      const mockTx = {
+        sysUser: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
+        },
+        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.update(BigInt(2), { roleIds: ["2"] }, scopedUser),
+      ).rejects.toThrow("无权操作角色权限高于自己的用户");
+      expect(mockUserRoleService.assignRoles).not.toHaveBeenCalled();
     });
 
     it("非超管不能修改拥有更高权限角色用户的角色", async () => {
@@ -1404,7 +1511,6 @@ describe("SysUserService", () => {
           return [{ roleId: BigInt(2) }];
         },
       );
-      mockPrisma.sysUser.update.mockResolvedValue({ userId: 2 });
 
       await service.resetPassword(
         BigInt(2),
@@ -1413,6 +1519,62 @@ describe("SysUserService", () => {
       );
 
       expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+    });
+
+    it("非超管重置密码时事务内写入应复用数据范围谓词", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+
+      await service.resetPassword(
+        BigInt(2),
+        { password: "Newpass123" },
+        scopedUser,
+      );
+
+      expect(defaultTx.sysUser.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: BigInt(2),
+          deptId: { in: [BigInt(10)] },
+        },
+        data: expect.objectContaining({
+          mustChangePassword: true,
+          authVersion: { increment: 1 },
+        }),
+      });
+    });
+
+    it("重置密码后目标角色被并发提升时应整体回滚", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      let targetRoleQueries = 0;
+      mockPrisma.sysUserRole.findMany.mockImplementation(
+        async (args: { where?: { userId?: bigint } }) => {
+          if (args?.where?.userId === BigInt(2)) {
+            targetRoleQueries += 1;
+            return [
+              { roleId: targetRoleQueries >= 2 ? BigInt(3) : BigInt(2) },
+            ];
+          }
+          return [{ roleId: BigInt(2) }];
+        },
+      );
+
+      await expect(
+        service.resetPassword(BigInt(2), { password: "Newpass123" }, scopedUser),
+      ).rejects.toThrow("无权操作角色权限高于自己的用户");
+      // 事务内复查失败：缓存不能按「成功」清理
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
     });
   });
 
