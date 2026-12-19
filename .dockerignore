@@ -25,12 +25,21 @@ backups/
 *.dump
 *.sql
 *.backup
+# 数据库恢复演练与本地 SQL 工作目录（含 IDE 连接元数据）
+.drill/
+sql/
 
 # 本地操作日志 spool（开发 / 直接运行产生的未确认记录）
 data/
 
-# 本地工具目录
+# Playwright 浏览器缓存
+playwright/.cache/
+
+# 本地工具目录与内部协作资料
 .agents/
 .superpowers/
-.dsh-worktrees
-.mnemon
+.dsh-worktrees/
+.mnemon/
+AGENTS.md
+.dsh-kanban.json
+skills-lock.json
