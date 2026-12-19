@@ -32,8 +32,9 @@ export class RoleGrantService {
   /**
    * 创建角色前的授权边界校验
    *
-   * dataScope=1（全部数据）与 dataScope=2（自定义，即使暂未选部门）
-   * 都属于数据授权，不能仅凭 role:add 创建，否则可绕过 role:grant 的授权边界。
+   * 除 dataScope=5（仅本人）外都属于数据授权：1（全部）、2（自定义，
+   * 即使暂未选部门）、3（本部门）、4（本部门及以下）都会放宽数据可见范围，
+   * 不能仅凭 role:add 创建，否则可绕过 role:grant 的授权边界。
    * 与 assignDepts 保持一致：create 携带部门同样属于数据授权，
    * 非超管不能借 role:add 创建覆盖自己不可见部门的角色。
    *
@@ -46,13 +47,13 @@ export class RoleGrantService {
     deptIds: string[] | undefined,
     currentUser: CurrentUser,
   ): Promise<void> {
-    const needsGrant =
-      dataScope === 1 || dataScope === 2 || (deptIds?.length ?? 0) > 0;
+    // 只有「仅本人」不扩大数据边界，其余范围（含 3/4）都必须具备授权权限
+    const needsGrant = dataScope !== 5 || (deptIds?.length ?? 0) > 0;
     if (
       needsGrant &&
       !(await this.authz.hasPermission(currentUser, "system:role:grant"))
     ) {
-      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "创建全部/自定义数据权限角色需要 system:role:grant 权限" });
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "创建非仅本人数据权限角色需要 system:role:grant 权限" });
     }
     if (deptIds?.length && dataScope !== 2) {
       throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "仅自定义数据权限可分配部门" });
