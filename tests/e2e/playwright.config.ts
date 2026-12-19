@@ -7,6 +7,7 @@ import {
   E2E_WEB_PORT,
   E2E_WEB_URL,
 } from "../shared/e2e-env";
+import { resolveE2eReportDir } from "../shared/e2e-report.mjs";
 
 /** E2E 服务端口，可由环境变量覆盖，避免与并行任务冲突 */
 const apiPort = E2E_API_PORT;
@@ -18,9 +19,7 @@ const outputDir = shardIndex
   ? `test-results/shard-${shardIndex}`
   : "test-results";
 // 单跑 / 分片 / CI 的冒烟与关键路径各用独立目录，避免后一次覆盖前一次报告
-const reportDirName =
-  process.env["E2E_REPORT_DIR"]?.trim() ||
-  (shardIndex ? `e2e-shard-${shardIndex}` : "e2e");
+const reportDirName = resolveE2eReportDir(process.env);
 const reportFolder = `../../playwright-report/${reportDirName}`;
 
 export default defineConfig({
