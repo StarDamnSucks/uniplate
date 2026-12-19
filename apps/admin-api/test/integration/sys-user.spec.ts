@@ -10,13 +10,39 @@
 import { INestApplication } from "@nestjs/common";
 import { describe, beforeAll, afterAll, it, expect } from "vitest";
 import request from "supertest";
-import { PrismaService } from "@uniplate/server-core";
+import { PrismaService, type CurrentUser } from "@uniplate/server-core";
+import { SysUserService } from "@uniplate/system-core";
 import { ControllersModule } from "@/controllers.module";
 import { TEST_USER } from "../helpers/mock-jwt-guard";
 import {
   createIntegrationApp,
   getTestServices,
 } from "./helpers/integration-app";
+
+/**
+ * 等待出现对 sys_user 的行锁等待
+ *
+ * 用于制造确定性的 TOCTOU 竞态：另一个事务先更新目标行并持有锁，
+ * 本断言确认业务写入已经阻塞在行锁上，再放行对方提交。
+ */
+async function waitForUserRowLockWait(
+  prisma: PrismaService,
+): Promise<void> {
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+      SELECT count(*)::int AS count
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND wait_event_type = 'Lock'
+        AND query LIKE 'UPDATE%'
+        AND query LIKE '%sys_user%'
+    `;
+    if ((rows[0]?.count ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("等待 sys_user 行锁超时");
+}
 
 describe("用户管理集成测试", () => {
   let app: INestApplication;
@@ -32,6 +58,10 @@ describe("用户管理集成测试", () => {
   afterAll(async () => {
     await prisma.sysUser.updateMany({
       where: { username: { startsWith: "itest_usr_" } },
+      data: { deletedAt: new Date() },
+    });
+    await prisma.sysDept.updateMany({
+      where: { deptName: { startsWith: "itest_usr_" } },
       data: { deletedAt: new Date() },
     });
     // 清理关联的角色数据
@@ -487,6 +517,115 @@ describe("用户管理集成测试", () => {
         "/sys-users/99999999",
       );
       expect(r.status).toBe(404);
+    });
+  });
+
+  // ===================================================================
+  // 并发授权边界（真实事务）
+  // ===================================================================
+
+  describe("并发授权边界", () => {
+    it("检查后被移出数据范围时更新应失败且不落库", async () => {
+      const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const deptIn = await prisma.sysDept.create({
+        data: { deptName: ts(), ancestors: "0", orderNum: 1, status: 1 },
+      });
+      const deptOut = await prisma.sysDept.create({
+        data: { deptName: ts(), ancestors: "0", orderNum: 2, status: 1 },
+      });
+      const operator = await prisma.sysUser.create({
+        data: {
+          username: ts(),
+          nickname: "op",
+          password: "h",
+          deptId: deptIn.deptId,
+          status: 1,
+        },
+      });
+      const role = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${suffix}`,
+          roleSort: 1,
+          status: 1,
+          // 本部门数据范围，仅能看到 deptIn
+          dataScope: 3,
+        },
+      });
+      await prisma.sysUserRole.create({
+        data: { userId: operator.userId, roleId: role.roleId },
+      });
+      const target = await prisma.sysUser.create({
+        data: {
+          username: ts(),
+          nickname: "before",
+          password: "h",
+          deptId: deptIn.deptId,
+          status: 1,
+        },
+      });
+      const operatorUser: CurrentUser = {
+        id: String(operator.userId),
+        username: operator.username,
+        nickname: operator.nickname,
+        userType: "admin",
+        isAdmin: false,
+        deptId: String(deptIn.deptId),
+        roleIds: [String(role.roleId)],
+        status: 1,
+      };
+      const userService = app.get(SysUserService);
+
+      // 另一个事务把目标移出操作者的数据范围，先不提交以持有行锁
+      let moved!: () => void;
+      const movedPromise = new Promise<void>((resolve) => {
+        moved = resolve;
+      });
+      let release!: () => void;
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const mover = prisma.$transaction(
+        async (tx) => {
+          await tx.sysUser.update({
+            where: { userId: target.userId },
+            data: { deptId: deptOut.deptId },
+          });
+          moved();
+          await releasePromise;
+        },
+        { timeout: 15_000, maxWait: 5_000 },
+      );
+      await movedPromise;
+
+      // 前置检查仍读到旧的已提交部门（deptIn），随后写入阻塞在行锁上
+      const pending = userService.update(
+        target.userId,
+        { nickname: "after" },
+        operatorUser,
+      );
+      // 先挂结果处理器，避免等待失败时留下未处理的 Promise 拒绝
+      const settled = pending.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      try {
+        await waitForUserRowLockWait(prisma);
+      } finally {
+        release();
+      }
+      await mover;
+
+      const outcome = await settled;
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(String(outcome.error)).toContain("用户不存在或无权操作");
+      }
+      const after = await prisma.sysUser.findUnique({
+        where: { userId: target.userId },
+      });
+      expect(after?.nickname).toBe("before");
+      expect(after?.deptId).toBe(deptOut.deptId);
     });
   });
 });

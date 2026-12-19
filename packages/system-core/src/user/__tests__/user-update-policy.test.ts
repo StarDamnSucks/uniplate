@@ -121,16 +121,16 @@ describe("buildUserUpdatePlan", () => {
         nickname: "n",
         email: null,
         status: 1,
-        dept: { connect: { deptId: 5n } },
+        deptId: 5n,
         authVersion: { increment: 1 },
       },
     });
   });
 
-  it("部门置空时应生成 disconnect", () => {
+  it("部门置空时应写入 deptId=null", () => {
     const plan = buildUserUpdatePlan({ deptId: null }, 10n);
 
-    expect(plan.updateData.dept).toEqual({ disconnect: true });
+    expect(plan.updateData.deptId).toBeNull();
     expect(plan.deptChanged).toBe(true);
   });
 

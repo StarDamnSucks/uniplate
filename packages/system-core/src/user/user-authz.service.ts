@@ -115,6 +115,28 @@ export class UserAuthzService {
   }
 
   /**
+   * 构造「主键 + 当前用户数据权限」的查询谓词
+   *
+   * 授权检查与事务内写入必须复用同一谓词：先检查再按主键写入会留下
+   * TOCTOU 窗口（目标被并发移出数据范围后写入仍会执行）。updateMany
+   * 在执行时对最新行版本重新求值，命中 0 行即可判定授权已失效。
+   *
+   * @param id - 用户 ID
+   * @param currentUser - 当前登录用户
+   * @returns 可直接用于 findFirst / updateMany 的 where 条件
+   */
+  async buildInScopeWhere(
+    id: bigint,
+    currentUser: CurrentUser,
+  ): Promise<Prisma.SysUserWhereInput> {
+    const where: Prisma.SysUserWhereInput = { userId: id };
+    if (!currentUser.isAdmin) {
+      await this.applyDataScopeFilter(where, currentUser);
+    }
+    return where;
+  }
+
+  /**
    * 按数据权限范围查找用户，不存在或无权访问时抛出 NotFoundException
    *
    * 超管不受数据权限限制，直接按主键查询；普通用户先注入 data scope 条件，
@@ -129,8 +151,7 @@ export class UserAuthzService {
       return this.findUserOrThrow(id);
     }
 
-    const where: Prisma.SysUserWhereInput = { userId: id };
-    await this.applyDataScopeFilter(where, currentUser);
+    const where = await this.buildInScopeWhere(id, currentUser);
     const user = await this.prisma.sysUser.findFirst({
       where,
       select: USER_ACCESS_SELECT,
