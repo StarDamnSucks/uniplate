@@ -16,8 +16,6 @@ export const REDIS_KEYS = {
   AUTH_FAIL: "auth:fail:",
   /** 账号维度登录失败计数: auth:fail:account:{username} */
   AUTH_FAIL_ACCOUNT: "auth:fail:account:",
-  /** CSRF Token 副本: csrf:{userId}[:{jti}] */
-  AUTH_CSRF: "csrf:",
   /** 用户权限: perm:user:{userId} */
   PERM_USER: "perm:user:",
   /** 用户权限版本号: perm:ver:{userId} */

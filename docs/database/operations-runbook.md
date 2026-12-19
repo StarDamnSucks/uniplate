@@ -154,7 +154,6 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | Access Token 黑名单 | `auth:blacklist:*` | 黑名单丢失；标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT（状态缓存失效失败时最多再存活 30 秒 TTL）；只有写黑名单、未递增 `auth_version` 的窄路径在剩余有效期（≤15 分钟）内仍可用 | PostgreSQL `auth_version` + JWT |
 | Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行；jti 比较不承担防重放 / 防并发，不可用时跳过。旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证至多一个成功 | PostgreSQL `refresh_token_hash` |
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
-| CSRF Token 副本 | `csrf:*` | 降级为基础 double-submit；不构成独立防线，评估结论为删除，残留 key 自然过期 | Cookie / Header double-submit + Origin + SameSite + `__Host-` |
 | 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
 | 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
 
@@ -165,7 +164,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 
 - `docker/redis-entrypoint.sh` 固定写入 `appendonly no` 与 `save ""`；`/data` 挂 tmpfs，
   不声明 `redis_data` 卷。容器重启、重建、被 OOM-kill 后数据全部清空，这是设计行为。
-- **不提供 Redis 备份/恢复脚本**：黑名单、rotation family、CSRF 都是某次会话或某条数据库
+- **不提供 Redis 备份/恢复脚本**：黑名单、rotation family 都是某次会话或某条数据库
   记录的影子，单独恢复旧 Redis 可能复活已登出的 Token 或旧 family，比冷启动更危险。
   唯一恢复流程是丢弃 Redis、由应用从数据库重建。
 - 重启后的验收：`/health` 恢复、admin 能登录、`/auth/me` 正常；个别用户需要重新登录属于预期。
@@ -181,8 +180,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 
 - `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
 - `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
-  `auth:*`、`csrf:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
-  七个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `auth:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
+  六个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
   `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
 - **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
   前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
@@ -222,7 +221,6 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | 登录失败锁定 | 进程内计数器兜底 | 只在单实例有效；多副本或重启后计数不共享，暴力破解窗口变宽 |
 | Token 黑名单（登出） | 写入 / 读取失败只记 error 日志 | 标准登出 / 改密由数据库 `auth_version` 拒绝旧 AT，不依赖黑名单；仅写黑名单、未递增 `auth_version` 的窄路径最长在 Access Token 剩余寿命（≤15 分钟）内可用；Refresh Token 仍受数据库单会话校验拦截 |
 | Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
-| CSRF 增强校验 | 写入失败或读不到存储值时降级为基础 double-submit | 实际防线（double-submit + Origin + SameSite + `__Host-`）不受影响；服务端副本不构成独立防线，评估结论为删除（见 [SECURITY.md](../../SECURITY.md)） |
 | 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
 
@@ -322,7 +320,6 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 | `cache:menus:all` | string | 10,304 B | 8,507 B | 10 分钟 | 与 tree 的底层数据相同，重复一份 |
 | `cache:depts:tree` | string | 3,136 B | 2,566 B | 10 分钟 | |
 | `perm:user:2` | set | 568 B | 24 个权限码 | 5 分钟 | 约 24 B/成员 |
-| `csrf:*` | string | 168 B | 64 B | 7 天 | 每个会话一个 |
 | `cache:user:status:*` | string | 160 B | 78–79 B | 30 秒 | |
 | `cache:datascope:2` | string | 128 B | 59 B | 5 分钟 | |
 | `auth:rt:*` | string | 96 B | 36 B | 7 天 | jti / family |
@@ -371,7 +368,7 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 完成」线。拆分目标：
 
 - **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`auth:blacklist:*`、
-  `auth:rt:*`、`csrf:*`、`auth:fail:*`、`throttle:*`、
+  `auth:rt:*`、`auth:fail:*`、`throttle:*`、
   `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
   「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的
