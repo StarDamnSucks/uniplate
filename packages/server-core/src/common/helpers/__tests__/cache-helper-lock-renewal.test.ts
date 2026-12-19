@@ -14,10 +14,11 @@ import {
 } from "../cache-helper";
 
 /**
- * 构造一个有状态的锁模拟
+ * 构造一个有状态的锁与版本化缓存模拟
  *
  * `SET NX EX` 按过期时间判断是否抢到锁，`EVAL` 按持有者比较完成续期/释放，
  * 与真实 Redis 的语义一致，从而能验证「锁过期」这类时序问题。
+ * 版本化读取/写入脚本按 `__cacheVersion` / `redis.call('SET'` 特征区分。
  */
 function createLockingRedis() {
   const cache = new Map<string, string>();
@@ -40,17 +41,34 @@ function createLockingRedis() {
       async (
         script: string,
         _numKeys: number,
-        _key: string,
-        value: string,
-        ttlSeconds?: number,
-      ): Promise<number> => {
-        if (!lock || lock.value !== value) return 0;
+        key: string,
+        first?: string,
+        second?: string,
+        third?: string,
+      ): Promise<unknown> => {
+        const text = String(script);
+
+        // 原子读取「版本号 + 缓存值」：返回 [version, raw]
+        if (text.includes("__cacheVersion")) {
+          return [cache.get(first ?? "") ?? "0", cache.get(key) ?? ""];
+        }
+
+        // 版本号一致才写入缓存
+        if (text.includes("redis.call('SET'")) {
+          if ((cache.get(first ?? "") ?? "0") === second) {
+            cache.set(key, third ?? "");
+          }
+          return 1;
+        }
+
+        // 锁续期/释放：只允许持有者操作
+        if (!lock || lock.value !== first) return 0;
         if (lock.expiresAt <= Date.now()) {
           lock = null;
           return 0;
         }
-        if (String(script).includes("expire")) {
-          lock.expiresAt = Date.now() + Number(ttlSeconds) * 1000;
+        if (text.includes("expire")) {
+          lock.expiresAt = Date.now() + Number(second) * 1000;
           return 1;
         }
         lock = null;
@@ -59,13 +77,7 @@ function createLockingRedis() {
     ),
   };
 
-  const redis = {
-    get: vi.fn(async (key: string) => cache.get(key) ?? null),
-    set: vi.fn(async (key: string, value: string) => {
-      cache.set(key, value);
-    }),
-    getClient: () => client,
-  };
+  const redis = { getClient: () => client };
 
   /** 模拟锁过期后被其他请求抢到（用于验证锁丢失后的行为） */
   const loseLock = () => {
@@ -110,12 +122,18 @@ describe("缓存锁续期", () => {
       await new Promise((resolve) => setTimeout(resolve, 15_000));
       return { id: 1 };
     });
-    const first = helper.getOrSet("slow", slowFactory, 60, 10);
+    const first = helper.getOrSetVersioned("slow", "slow:ver", slowFactory, 60, 10);
 
     // 11 秒时若锁没有续期，早已在 10 秒过期，第二个请求会抢到锁再次回源
     await vi.advanceTimersByTimeAsync(11_000);
     const secondFactory = vi.fn(async () => ({ id: 2 }));
-    const second = helper.getOrSet("slow", secondFactory, 60, 10);
+    const second = helper.getOrSetVersioned(
+      "slow",
+      "slow:ver",
+      secondFactory,
+      60,
+      10,
+    );
 
     await vi.advanceTimersByTimeAsync(15_000);
     const [firstResult, secondResult] = await Promise.all([first, second]);
@@ -133,14 +151,14 @@ describe("缓存锁续期", () => {
   });
 
   it("锁已丢失（续期返回 0）时应返回结果但不写回缓存", async () => {
-    const { redis, loseLock } = createLockingRedis();
+    const { redis, client, loseLock } = createLockingRedis();
     const helper = new CacheHelper(redis as any);
 
     const factory = vi.fn(async () => {
       await new Promise((resolve) => setTimeout(resolve, 9_000));
       return { id: 1 };
     });
-    const running = helper.getOrSet("lost", factory, 60, 10);
+    const running = helper.getOrSetVersioned("lost", "lost:ver", factory, 60, 10);
 
     // 4 秒时锁仍归本实例持有（3.3 秒的首次续期成功）
     await vi.advanceTimersByTimeAsync(4_000);
@@ -150,7 +168,10 @@ describe("缓存锁续期", () => {
 
     await expect(running).resolves.toEqual({ id: 1 });
     // 锁已不属于本实例，写回会覆盖新持锁者重建的值
-    expect(redis.set).not.toHaveBeenCalled();
+    const writeCalls = client.eval.mock.calls.filter(([script]) =>
+      String(script).includes("redis.call('SET'"),
+    );
+    expect(writeCalls).toHaveLength(0);
   });
 
   it("锁释放后应停止续期", async () => {
@@ -161,7 +182,7 @@ describe("缓存锁续期", () => {
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       return "value";
     });
-    const running = helper.getOrSet("key", factory, 60, 3);
+    const running = helper.getOrSetVersioned("key", "key:ver", factory, 60, 3);
 
     await vi.advanceTimersByTimeAsync(1_000);
     await running;
@@ -190,20 +211,21 @@ describe("抢到锁后二次读缓存", () => {
   it("首次读取未命中、抢锁期间已被其他请求回填时应直接返回缓存", async () => {
     let reads = 0;
     const redis = {
-      get: vi.fn(async () => {
-        reads++;
-        return reads === 1 ? null : JSON.stringify({ id: 9 });
-      }),
-      set: vi.fn().mockResolvedValue(undefined),
       getClient: () => ({
         set: vi.fn().mockResolvedValue("OK"),
-        eval: vi.fn().mockResolvedValue(1),
+        eval: vi.fn(async (script: string) => {
+          if (!String(script).includes("__cacheVersion")) return 1;
+          reads++;
+          return reads === 1
+            ? ["0", ""]
+            : ["0", JSON.stringify({ __cacheVersion: "0", value: { id: 9 } })];
+        }),
       }),
     };
     const helper = new CacheHelper(redis as any);
     const factory = vi.fn().mockResolvedValue({ id: 1 });
 
-    const result = await helper.getOrSet("key", factory, 60);
+    const result = await helper.getOrSetVersioned("key", "ver", factory, 60);
 
     expect(result).toEqual({ id: 9 });
     expect(factory).not.toHaveBeenCalled();

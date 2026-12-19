@@ -556,7 +556,11 @@ describe("LogRetentionService 归档", () => {
 
       await service.archiveBefore(new Date(), { domains: ["login"] });
 
-      expect(redis.incr).toHaveBeenCalledWith("metrics:log:archive:conflict");
+      // 计数带 7 天滚动 TTL，避免死 key 永久驻留
+      expect(redis.incr).toHaveBeenCalledWith(
+        "metrics:log:archive:conflict",
+        7 * 24 * 60 * 60,
+      );
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining("主键与归档相同但内容不同"),
       );
