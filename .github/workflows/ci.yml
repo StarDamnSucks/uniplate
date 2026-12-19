@@ -283,7 +283,7 @@ jobs:
       # 完整 JSON 与 HTML 报告作为 artifact 留存，供后续对比趋势。
       - name: 汇总 E2E flaky 指标
         if: always()
-        run: pnpm test:e2e:flaky
+        run: node scripts/e2e-flaky-report.mjs --all
 
       - name: 留存 E2E 报告
         if: always()

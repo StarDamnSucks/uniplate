@@ -115,14 +115,21 @@ export function summarizeReports(reports, reportPaths = []) {
     throw new Error("reports 必须是 Playwright JSON 报告数组");
   }
 
-  let expected = 0;
-  let flaky = 0;
-  let failed = 0;
-  let skipped = 0;
-  let playwrightRetries = 0;
-  let retriedTests = 0;
-  let loginRetryCount = 0;
+  const allowedStatuses = new Set([
+    "expected",
+    "unexpected",
+    "flaky",
+    "skipped",
+  ]);
 
+  /**
+   * 用例身份 map：跨报告按 file + title + project 去重
+   *
+   * @type {Map<string, { file: string, title: string, project: string, statuses: Set<string>, retries: number, loginRetries: number }>}
+   */
+  const testRecords = new Map();
+  /** @type {Array<{ report: string, message: string }>} */
+  const reportErrors = [];
   /** @type {Array<Record<string, any>>} */
   const flakyTests = [];
   /** @type {Array<Record<string, any>>} */
@@ -155,41 +162,30 @@ export function summarizeReports(reports, reportPaths = []) {
       const tests = Array.isArray(spec.tests) ? spec.tests : [];
       for (const testCase of tests) {
         const status = testCase.status;
-        if (status === "flaky") flaky += 1;
-        else if (status === "unexpected") failed += 1;
-        else if (status === "skipped") skipped += 1;
-        else expected += 1;
+        if (!allowedStatuses.has(status)) {
+          throw new Error(`未知的测试状态：${String(status)}`);
+        }
 
         const results = Array.isArray(testCase.results) ? testCase.results : [];
         const retries = countPlaywrightRetries(results);
-        playwrightRetries += retries;
-        if (retries > 0) retriedTests += 1;
-
         const title = [...nextTitles, spec.title].filter(Boolean).join(" › ");
         const project = testCase.projectName || "";
-        const item = { file, title, project, retries };
-        if (status === "flaky") flakyTests.push(item);
-        else if (status === "unexpected") failedTests.push(item);
-
-        const loginRetries = countLoginRetries(testCase);
-        if (loginRetries > 0) {
-          loginRetryCount += loginRetries;
-          const fileKey = file;
-          const existingFile = loginRetryByFile.get(fileKey);
-          if (existingFile) existingFile.count += loginRetries;
-          else loginRetryByFile.set(fileKey, { file, count: loginRetries });
-
-          const testKey = `${file}\u0000${title}\u0000${project}`;
-          const existingTest = loginRetryByTest.get(testKey);
-          if (existingTest) existingTest.count += loginRetries;
-          else
-            loginRetryByTest.set(testKey, {
-              file,
-              title,
-              project,
-              count: loginRetries,
-            });
+        const testKey = `${file}\u0000${title}\u0000${project}`;
+        let record = testRecords.get(testKey);
+        if (!record) {
+          record = {
+            file,
+            title,
+            project,
+            statuses: new Set(),
+            retries: 0,
+            loginRetries: 0,
+          };
+          testRecords.set(testKey, record);
         }
+        record.statuses.add(status);
+        record.retries += retries;
+        record.loginRetries += countLoginRetries(testCase);
       }
     }
 
@@ -198,24 +194,88 @@ export function summarizeReports(reports, reportPaths = []) {
     }
   }
 
-  for (const report of reports) {
+  for (const [index, report] of reports.entries()) {
     if (!report || !Array.isArray(report.suites)) {
       throw new Error("不是有效的 Playwright JSON 报告：缺少 suites 数组");
+    }
+    for (const error of Array.isArray(report.errors) ? report.errors : []) {
+      reportErrors.push({
+        report: reportPaths[index] ?? "",
+        message:
+          typeof error?.message === "string"
+            ? error.message
+            : String(error ?? "未知报告错误"),
+      });
     }
     for (const suite of report.suites) {
       visitSuite(suite, [], 0, report);
     }
   }
 
-  const total = expected + flaky + failed + skipped;
+  let expected = 0;
+  let flaky = 0;
+  let failed = 0;
+  let skipped = 0;
+  let playwrightRetries = 0;
+  let retriedTests = 0;
+  let loginRetryCount = 0;
+
+  for (const record of testRecords.values()) {
+    const item = {
+      file: record.file,
+      title: record.title,
+      project: record.project,
+      retries: record.retries,
+    };
+    if (record.statuses.has("unexpected")) {
+      failed += 1;
+      failedTests.push(item);
+    } else if (record.statuses.has("flaky")) {
+      flaky += 1;
+      flakyTests.push(item);
+    } else if (record.statuses.has("expected")) {
+      expected += 1;
+    } else {
+      skipped += 1;
+    }
+
+    playwrightRetries += record.retries;
+    if (record.retries > 0) retriedTests += 1;
+
+    if (record.loginRetries > 0) {
+      loginRetryCount += record.loginRetries;
+      const existingFile = loginRetryByFile.get(record.file);
+      if (existingFile) existingFile.count += record.loginRetries;
+      else
+        loginRetryByFile.set(record.file, {
+          file: record.file,
+          count: record.loginRetries,
+        });
+
+      const testKey = `${record.file}\u0000${record.title}\u0000${record.project}`;
+      const existingTest = loginRetryByTest.get(testKey);
+      if (existingTest) existingTest.count += record.loginRetries;
+      else
+        loginRetryByTest.set(testKey, {
+          file: record.file,
+          title: record.title,
+          project: record.project,
+          count: record.loginRetries,
+        });
+    }
+  }
+
+  const total = testRecords.size;
   const executed = total - skipped;
   const flakyRate = executed > 0 ? flaky / executed : 0;
   const status =
-    failed > 0 || flaky > 0
+    reportErrors.length > 0 || failed > 0 || flaky > 0
       ? "unhealthy"
-      : loginRetryCount > 0
-        ? "warning"
-        : "healthy";
+      : total === 0 || executed === 0
+        ? "no-data"
+        : loginRetryCount > 0
+          ? "warning"
+          : "healthy";
 
   /** 按文件、用例、项目排序，保证相同输入得到稳定摘要 */
   const byTestAndFile = (a, b) =>
@@ -236,6 +296,7 @@ export function summarizeReports(reports, reportPaths = []) {
   return {
     generatedAt: new Date().toISOString(),
     reports: [...reportPaths],
+    reportErrors,
     total,
     expected,
     flaky,
@@ -268,12 +329,26 @@ export function renderMarkdown(summary) {
       ? "健康"
       : summary.status === "warning"
         ? "需要关注（有 login-retry，尚无测试失败或 flaky）"
-        : "需要处理";
-  const lines = [
-    "# E2E flaky 摘要",
-    "",
-    `状态：**${statusLabel}**`,
-    "",
+        : summary.status === "no-data"
+          ? "无有效执行数据"
+          : "需要处理";
+  const lines = ["# E2E flaky 摘要", "", `状态：**${statusLabel}**`, ""];
+
+  if (summary.reportErrors.length > 0) {
+    lines.push(
+      "## 报告级错误",
+      "",
+      `共 ${summary.reportErrors.length} 条。`,
+      "",
+    );
+    for (const error of summary.reportErrors) {
+      const message = error.message.replace(/\s+/g, " ").slice(0, 300);
+      lines.push(`- ${error.report || "（未知报告）"}：${message}`);
+    }
+    lines.push("");
+  }
+
+  lines.push(
     "## 指标",
     "",
     "| 指标 | 数值 |",
@@ -291,7 +366,7 @@ export function renderMarkdown(summary) {
     "",
     "## flaky 列表（重试后通过）",
     "",
-  ];
+  );
 
   if (summary.flakyTests.length === 0) {
     lines.push("无。");
@@ -347,7 +422,10 @@ export function renderMarkdown(summary) {
   } else {
     for (const file of summary.reports) lines.push(`- ${file}`);
   }
-  lines.push("", "> 定义：flaky 率 = flaky 用例数 / 执行用例数（不含跳过）。");
+  lines.push(
+    "",
+    "> 定义：用例总数按文件 + 用例名 + 项目去重；flaky 率 = flaky 唯一用例数 / 执行唯一用例数（不含跳过）。",
+  );
   return lines.join("\n");
 }
 
@@ -379,17 +457,30 @@ export function discoverReportFiles(reportRoot) {
 }
 
 /**
+ * 默认只读取标准单跑目录，避免把旧分片或 CI 目录混入本轮摘要
+ *
+ * @param {string} reportRoot - 例如仓库的 playwright-report 目录
+ * @returns {string[]} 标准 e2e/results.json 存在时返回单元素数组
+ */
+export function defaultReportFiles(reportRoot) {
+  const file = path.join(reportRoot, "e2e", "results.json");
+  return existsSync(file) ? [file] : [];
+}
+
+/**
  * 解析命令行参数
  *
  * @param {string[]} argv - process.argv.slice(2)
- * @returns {{ inputs: string[], outputDir: string | null, help: boolean }}
+ * @returns {{ inputs: string[], outputDir: string | null, all: boolean, help: boolean }}
  */
 function parseArgs(argv) {
-  const result = { inputs: [], outputDir: null, help: false };
+  const result = { inputs: [], outputDir: null, all: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--help" || arg === "-h") {
       result.help = true;
+    } else if (arg === "--all") {
+      result.all = true;
     } else if (arg === "--output-dir") {
       const value = argv[index + 1];
       if (!value) throw new Error("--output-dir 需要一个目录参数");
@@ -447,9 +538,9 @@ function run() {
   if (options.help) {
     console.log(
       [
-        "用法：node scripts/e2e-flaky-report.mjs [报告或运行目录 ...] [--output-dir <dir>]",
+        "用法：node scripts/e2e-flaky-report.mjs [报告或运行目录 ...] [--all] [--output-dir <dir>]",
         "",
-        "不传位置参数时，自动发现 playwright-report/e2e*/results.json。",
+        "默认读取 playwright-report/e2e/results.json；--all 聚合所有 playwright-report/e2e*/results.json。",
         "摘要会写到 <output-dir>/e2e-flaky-summary.{json,md}（默认 playwright-report/），",
         "并在设置 GITHUB_STEP_SUMMARY 时追加到 GitHub Actions Job Summary。",
       ].join("\n"),
@@ -457,15 +548,25 @@ function run() {
     return;
   }
 
-  const inputs =
-    options.inputs.length > 0
-      ? options.inputs
-      : [path.join(REPO_ROOT, DEFAULT_REPORT_ROOT)];
-  const reportFiles = resolveInputs(inputs);
-  if (reportFiles.length === 0) {
-    throw new Error(
-      `未发现 Playwright JSON 报告（期望 ${DEFAULT_REPORT_ROOT}/e2e*/results.json）；请先运行 pnpm test:e2e`,
-    );
+  const reportRoot = path.join(REPO_ROOT, DEFAULT_REPORT_ROOT);
+  let reportFiles;
+  if (options.inputs.length > 0) {
+    reportFiles = resolveInputs(options.inputs);
+  } else if (options.all) {
+    reportFiles = discoverReportFiles(reportRoot);
+    if (reportFiles.length === 0) {
+      throw new Error(
+        `未发现 Playwright JSON 报告（期望 ${DEFAULT_REPORT_ROOT}/e2e*/results.json）；请先运行 pnpm test:e2e`,
+      );
+    }
+  } else {
+    reportFiles = defaultReportFiles(reportRoot);
+    if (reportFiles.length === 0) {
+      throw new Error(
+        "未发现默认报告 playwright-report/e2e/results.json；请先运行 pnpm test:e2e；" +
+          "如果是并行或 CI 的多份报告，请加 --all 或显式传入报告路径",
+      );
+    }
   }
 
   const reports = reportFiles.map((file) => {
@@ -501,6 +602,15 @@ function run() {
     appendFileSync(process.env["GITHUB_STEP_SUMMARY"], `${markdown}\n`, "utf8");
   }
   console.log(markdown);
+  if (summary.reportErrors.length > 0) {
+    console.error(
+      `❌ 报告包含 ${summary.reportErrors.length} 条报告级错误，请检查摘要。`,
+    );
+    process.exitCode = 1;
+  } else if (summary.total === 0 || summary.executed === 0) {
+    console.error("❌ 报告没有可执行的用例，无法判定健康状态。");
+    process.exitCode = 1;
+  }
 }
 
 if (isMainModule(import.meta.url)) {

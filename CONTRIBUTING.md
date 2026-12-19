@@ -110,7 +110,7 @@ E2E 首次运行前执行 `pnpm test:e2e:setup`；本地每次运行前会自动
 
 Playwright 浏览器缺失时执行 `pnpm test:e2e:install`：浏览器装在项目内 `playwright/.cache/ms-playwright`（已被忽略），E2E 脚本会自动使用；未安装时沿用默认全局缓存。
 
-CI 的 `e2e` 作业会依次执行 `pnpm test:e2e:smoke`（冒烟）与 `pnpm test:e2e:critical`（关键路径），并在结束后（即使测试失败）把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。本地在 `pnpm test:e2e` 后运行 `pnpm test:e2e:flaky` 即可生成摘要；指标口径、阈值与查看位置见 [tests/e2e/README.md](tests/e2e/README.md)。新增或修改认证、会话、权限、核心 CRUD 主流程与关键导航用例时，请按该文档的 `@critical` 判定标准打标签并同步清单。
+CI 的 `e2e` 作业会依次执行 `pnpm test:e2e:smoke`（冒烟）与 `pnpm test:e2e:critical`（关键路径），并在结束后（即使测试失败）用 `node scripts/e2e-flaky-report.mjs --all` 把多份报告的 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。本地在 `pnpm test:e2e` 后运行 `pnpm test:e2e:flaky`（仅读本轮 `e2e/results.json`）即可生成摘要；聚合并行 shard 或 CI 目录时用 `--all`。指标口径、阈值与查看位置见 [tests/e2e/README.md](tests/e2e/README.md)。新增或修改认证、会话、权限、核心 CRUD 主流程与关键导航用例时，请按该文档的 `@critical` 判定标准打标签并同步清单。
 
 ## PR 检查清单
 
