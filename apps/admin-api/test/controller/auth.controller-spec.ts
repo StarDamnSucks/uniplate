@@ -17,7 +17,7 @@ import {
 } from "@uniplate/system-core";
 import { AuthHttpService } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
-import { expectSwaggerShape } from "./helpers/swagger-contract";
+import { expectSwaggerShape } from "../helpers/swagger-contract";
 
 /** 模拟认证服务 */
 const mockAuthService = {

@@ -24,8 +24,12 @@ export default defineConfig({
     environment: "node",
     // globalSetup: 在 vitest 主进程中启动 Testcontainers（一次）
     globalSetup: ["./test/integration/helpers/testcontainers-setup.ts"],
-    // setupFiles: 在每个 worker 中读取连接信息并设置环境变量
-    setupFiles: ["./test/integration-setup.ts"],
+    // setupFiles: 在每个 worker 中读取连接信息并设置环境变量；
+    // openapi-contract-setup 注册 afterEach 钩子，断言运行时 OpenAPI 响应契约
+    setupFiles: [
+      "./test/integration-setup.ts",
+      "./test/integration/helpers/openapi-contract-setup.ts",
+    ],
     include: ["test/integration/**/*.spec.ts"],
     exclude: ["test/**/*.test.ts", "test/**/*.controller-spec.ts"],
     testTimeout: 120_000,

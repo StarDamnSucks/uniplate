@@ -22,7 +22,7 @@ import {
   type OperationLogSummaryDto,
 } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
-import { expectSwaggerShape } from "./helpers/swagger-contract";
+import { expectSwaggerShape } from "../helpers/swagger-contract";
 import { TEST_USER } from "../helpers/mock-jwt-guard";
 
 /** 模拟日志服务 */
