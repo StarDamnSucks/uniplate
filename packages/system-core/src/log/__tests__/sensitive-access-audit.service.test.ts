@@ -11,7 +11,15 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "@uniplate/server-core";
 import { SensitiveAccessAuditService } from "../sensitive-access-audit.service";
+import { PrismaOperationLogWriter } from "../operation-log-writer.service";
 import type { OperationLogWriter } from "@uniplate/server-core";
+
+/** 审计服务只依赖 writer 的三个方法，单测无需构造真实 Prisma 依赖 */
+function createService(writer: OperationLogWriter): SensitiveAccessAuditService {
+  return new SensitiveAccessAuditService(
+    writer as unknown as PrismaOperationLogWriter,
+  );
+}
 
 const USER: CurrentUser = {
   id: "1",
@@ -35,7 +43,7 @@ function createWriter() {
 describe("SensitiveAccessAuditService", () => {
   it("写入只含元数据的审计日志", async () => {
     const writer = createWriter();
-    const service = new SensitiveAccessAuditService(writer);
+    const service = createService(writer);
 
     await service.record(
       { scene: "user-list", targetId: "7", fields: ["email"] },
@@ -73,7 +81,7 @@ describe("SensitiveAccessAuditService", () => {
 
   it("无部门时跳部门名查询", async () => {
     const writer = createWriter();
-    const service = new SensitiveAccessAuditService(writer);
+    const service = createService(writer);
 
     await service.record(
       { scene: "login-log", targetId: "1", fields: ["ipAddress"] },
@@ -88,7 +96,7 @@ describe("SensitiveAccessAuditService", () => {
   it("写库失败应向上抛出", async () => {
     const writer = createWriter();
     writer.write.mockRejectedValueOnce(new Error("db down"));
-    const service = new SensitiveAccessAuditService(writer);
+    const service = createService(writer);
 
     await expect(
       service.record(
