@@ -624,6 +624,26 @@ describe("SysRoleService", () => {
       ).rejects.toThrow("system:role:grant");
       expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
     });
+
+    it.each([3, 4])(
+      "非超管无 role:grant 不能创建 dataScope=%i 的角色",
+      async (dataScope) => {
+        mockPrisma.sysRole.findFirst.mockResolvedValue(null);
+        mockPrisma.$queryRaw.mockResolvedValue([]);
+
+        await expect(
+          service.create(
+            {
+              roleName: `范围${dataScope}`,
+              roleKey: `scope_${dataScope}`,
+              dataScope,
+            },
+            normalUser,
+          ),
+        ).rejects.toThrow("system:role:grant");
+        expect(mockPrisma.sysRole.create).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("remove", () => {

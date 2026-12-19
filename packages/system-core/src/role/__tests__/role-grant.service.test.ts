@@ -62,8 +62,40 @@ describe("RoleGrantService", () => {
 
     await expect(
       service.assertCanCreateWithGrants(2, undefined, normalUser),
-    ).rejects.toThrow("创建全部/自定义数据权限角色需要 system:role:grant 权限");
+    ).rejects.toThrow("创建非仅本人数据权限角色需要 system:role:grant 权限");
     expect(prisma.$queryRaw).toHaveBeenCalled();
+  });
+
+  it.each([3, 4])(
+    "创建 dataScope=%i 的角色同样校验 role:grant",
+    async (dataScope) => {
+      const denied = createGrantService();
+      await expect(
+        denied.service.assertCanCreateWithGrants(
+          dataScope,
+          undefined,
+          normalUser,
+        ),
+      ).rejects.toThrow("创建非仅本人数据权限角色需要 system:role:grant 权限");
+
+      const allowed = createGrantService(["system:role:grant"]);
+      await expect(
+        allowed.service.assertCanCreateWithGrants(
+          dataScope,
+          undefined,
+          normalUser,
+        ),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it("创建仅本人数据权限角色不要求 role:grant", async () => {
+    const { service, prisma } = createGrantService();
+
+    await expect(
+      service.assertCanCreateWithGrants(5, undefined, normalUser),
+    ).resolves.toBeUndefined();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("创建非自定义范围时携带部门仍先校验授权", async () => {
@@ -71,7 +103,7 @@ describe("RoleGrantService", () => {
 
     await expect(
       service.assertCanCreateWithGrants(3, ["2"], normalUser),
-    ).rejects.toThrow("创建全部/自定义数据权限角色需要 system:role:grant 权限");
+    ).rejects.toThrow("创建非仅本人数据权限角色需要 system:role:grant 权限");
   });
 
   it("修改数据权限范围时校验 role:grant，拥有权限后放行", async () => {
