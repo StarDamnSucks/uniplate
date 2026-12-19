@@ -268,12 +268,32 @@ jobs:
         run: pnpm -F @uniplate/database migrate
 
       - name: E2E 冒烟
+        env:
+          E2E_REPORT_DIR: e2e-smoke
         run: pnpm test:e2e:smoke
 
       # @critical 是关键路径最小集合，失败即代表核心功能或安全回归，必须阻断合并。
       # 单独成步，便于在 PR 的作业日志中区分冒烟与关键路径的结果。
       - name: E2E 关键路径（@critical）
+        env:
+          E2E_REPORT_DIR: e2e-critical
         run: pnpm test:e2e:critical
+
+      # 即使测试失败也要留痕：Job Summary 给出本轮 flaky / login-retry 指标，
+      # 完整 JSON 与 HTML 报告作为 artifact 留存，供后续对比趋势。
+      - name: 汇总 E2E flaky 指标
+        if: always()
+        run: node scripts/e2e-flaky-report.mjs --all
+
+      - name: 留存 E2E 报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-playwright-reports
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
 
   docker:
     name: docker

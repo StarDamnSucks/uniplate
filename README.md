@@ -128,13 +128,14 @@ pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根�
 | API 集成（Testcontainers，需 Docker） | `pnpm -F admin-api test:integration` |
 | 前端测试 | `pnpm -F admin-web test` |
 | 全栈 E2E / 冒烟 / 关键路径 | `pnpm test:e2e` / `pnpm test:e2e:smoke` / `pnpm test:e2e:critical` |
+| E2E flaky 摘要 | `pnpm test:e2e:flaky`（在 `pnpm test:e2e` 后运行） |
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
 | 覆盖率门禁 | `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage` |
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`）。关键路径清单与 `@critical` 判定标准见 [tests/e2e/README.md](tests/e2e/README.md)。
+CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
 
 若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
 

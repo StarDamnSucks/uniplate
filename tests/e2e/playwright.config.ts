@@ -14,10 +14,14 @@ const webPort = E2E_WEB_PORT;
 const apiUrl = E2E_API_URL;
 const webUrl = E2E_WEB_URL;
 const shardIndex = process.env["E2E_SHARD_INDEX"];
-const shardSuffix = shardIndex ? `-shard-${shardIndex}` : "";
 const outputDir = shardIndex
   ? `test-results/shard-${shardIndex}`
   : "test-results";
+// 单跑 / 分片 / CI 的冒烟与关键路径各用独立目录，避免后一次覆盖前一次报告
+const reportDirName =
+  process.env["E2E_REPORT_DIR"]?.trim() ||
+  (shardIndex ? `e2e-shard-${shardIndex}` : "e2e");
+const reportFolder = `../../playwright-report/${reportDirName}`;
 
 export default defineConfig({
   testDir: "./",
@@ -46,8 +50,14 @@ export default defineConfig({
     [
       "html",
       {
-        outputFolder: `../../playwright-report/e2e${shardSuffix}`,
+        outputFolder: reportFolder,
         open: "never",
+      },
+    ],
+    [
+      "json",
+      {
+        outputFile: `${reportFolder}/results.json`,
       },
     ],
   ],

@@ -8,6 +8,51 @@
 - **本地**：`pnpm test:e2e:critical`。首次运行前需 `pnpm test:e2e:setup` 并执行 `pnpm test:e2e:install`；命令会先重置 / seed `uniplate_e2e` 测试库并清空 Redis db1。
 - **完整套件**：`pnpm test:e2e` 仍走本地 / 并行分片，不整体并入 CI。
 
+## Flaky 统计与观测
+
+E2E 每次运行会在 `playwright-report/e2e*/results.json` 写入 JSON 报告，HTML
+报告位于同一目录。`pnpm test:e2e` 后执行一条命令即可查看本次运行的摘要：
+
+```bash
+pnpm test:e2e:flaky
+# 聚合所有 e2e* 目录（CI 的冒烟 + 关键路径，或本地并行 shard）
+node scripts/e2e-flaky-report.mjs --all
+# 也可显式指定报告/运行目录
+node scripts/e2e-flaky-report.mjs playwright-report/e2e-shard-*/results.json
+```
+
+默认命令只读取本轮标准目录 `playwright-report/e2e/results.json`，不会把旧分片或
+CI 目录的残留报告混入；`--all` 会按用例身份合并多份报告，同一用例只计一次。
+摘要同时输出到终端与 `playwright-report/e2e-flaky-summary.{json,md}`；设置
+`GITHUB_STEP_SUMMARY` 时会追加到 Actions Job Summary。
+
+指标口径：
+
+- **用例总数 / 执行用例**：按文件 + 用例名 + 项目去重后的唯一用例数（跨报告
+  状态优先级：失败 > flaky > 通过 > 跳过）；执行用例 = 总数 - 跳过数。
+- **Playwright 重试次数**：`retry > 0` 的 attempt 数；flaky 列表为重试后通过的
+  唯一用例，失败列表为最终仍失败的唯一用例。
+- **flaky 率**：`flaky 唯一用例数 / 执行唯一用例数`，跳过用例不进入分母。
+- **login-retry**：对每个 attempt 的 `results[].annotations` 中
+  `type: "login-retry"` 计数并按文件 / 用例分布；不读取会被后续重试覆盖的
+  测试级注解副本。`loginAs` 的重试策略本身不受本统计影响。
+- **报告级错误**：Playwright JSON 顶层 `errors` 会展示并在摘要中标记为
+  `unhealthy`；零用例或零执行用例标记为 `no-data`，CLI 以非零退出（摘要仍会
+  先写出，保留诊断）。
+
+阈值与查看位置：
+
+- **硬门禁**：失败、flaky 或报告级错误 > 0 时摘要状态为 `unhealthy`；
+  Playwright 已配置 `failOnFlakyTests: true`，重试后通过同样会让运行失败。
+- **无数据保护**：用例总数为 0 或执行用例为 0 时状态为 `no-data`，不能当作
+  健康成功。
+- **告警线**：`login-retry >= 1` 或 `flaky 率 > 0%` 即需要排查。`login-retry`
+  本轮只记为 `warning`，不新增失败门禁，先通过数据决定是否收紧。
+- **当前看板位置**：GitHub Actions 的 `CI / e2e` 作业 **Job Summary**（每轮自动
+  追加摘要）与同名作业的 **Artifacts → `e2e-playwright-reports`**（保留 14 天，
+  含冒烟 / 关键路径的 JSON、HTML 与摘要）。当前不接外部时序看板，用历次
+  workflow run 的 artifact 对比趋势。
+
 ## `@critical` 判定标准
 
 `@critical` 表示「这条用例失败即说明核心功能不可用或存在安全回归，合并前必须守住」。新增或修改 E2E 用例时，命中以下任一类别即应加 `@critical` 标签（可与 `@smoke`、`@auth`、`@slow` 等叠加）：
