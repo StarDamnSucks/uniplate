@@ -10,7 +10,7 @@
  * - DELETE /sys-logs/operations/batch 批量清理操作日志（异步任务）
  * - DELETE /sys-logs/logins/batch     批量清理登录日志（异步任务）
  * - GET    /sys-logs/cleanup-tasks/:taskId 查询日志批量清理任务状态
- * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
+ * - GET    /sys-logs/logins/:id/sensitive 查看登录日志敏感字段
  */
 
 import { INestApplication, NotFoundException } from "@nestjs/common";
@@ -35,6 +35,7 @@ const mockSysLogService = {
   deleteLoginLog: vi.fn(),
   batchDeleteLoginLogs: vi.fn(),
   getCleanupTask: vi.fn(),
+  revealLoginLogSensitiveFields: vi.fn(),
 };
 
 /** 测试操作日志数据 */
@@ -392,39 +393,73 @@ describe("日志管理模块 (controller)", () => {
     });
   });
 
-  describe("POST /sys-logs/sensitive-access", () => {
-    it("合法请求应返回成功标记", () => {
+  describe("GET /sys-logs/logins/:id/sensitive", () => {
+    it("应返回服务端读取的敏感字段并带上请求上下文", () => {
+      mockSysLogService.revealLoginLogSensitiveFields.mockResolvedValue({
+        fields: { ipAddress: "127.0.0.1" },
+      });
+
       return request(app.getHttpServer())
-        .post("/sys-logs/sensitive-access")
-        .send({ scene: "user-list", field: "email", targetId: "1" })
+        .get("/sys-logs/logins/1/sensitive?field=ipAddress")
         .expect(200)
         .expect((res) => {
           expect(res.body.code).toBe(0);
-          expect(res.body.data.success).toBe(true);
+          expect(res.body.data.fields.ipAddress).toBe("127.0.0.1");
+          expect(
+            mockSysLogService.revealLoginLogSensitiveFields,
+          ).toHaveBeenCalledWith(
+            BigInt(1),
+            "ipAddress",
+            TEST_USER,
+            expect.objectContaining({
+              method: "GET",
+              url: expect.stringContaining("/sys-logs/logins/1/sensitive"),
+            }),
+          );
+          expectSwaggerShape("SensitiveFieldsResponseDto", res.body.data);
         });
     });
 
-    it("targetId 可省略", () => {
+    it("省略 field 时请求全部可查看字段", () => {
+      mockSysLogService.revealLoginLogSensitiveFields.mockResolvedValue({
+        fields: { ipAddress: "127.0.0.1" },
+      });
+
       return request(app.getHttpServer())
-        .post("/sys-logs/sensitive-access")
-        .send({ scene: "login-log", field: "ipaddr" })
+        .get("/sys-logs/logins/1/sensitive")
         .expect(200)
-        .expect((res) => {
-          expect(res.body.code).toBe(0);
+        .expect(() => {
+          expect(
+            mockSysLogService.revealLoginLogSensitiveFields,
+          ).toHaveBeenCalledWith(
+            BigInt(1),
+            undefined,
+            TEST_USER,
+            expect.anything(),
+          );
         });
     });
 
-    it("缺少必填字段应返回 400", () => {
+    it("目标不在数据范围内应返回 404", () => {
+      mockSysLogService.revealLoginLogSensitiveFields.mockRejectedValue(
+        new NotFoundException({
+          code: 16001,
+          message: "登录日志不存在",
+        }),
+      );
+
       return request(app.getHttpServer())
-        .post("/sys-logs/sensitive-access")
-        .send({ field: "email" })
-        .expect(400);
+        .get("/sys-logs/logins/999/sensitive")
+        .expect(404)
+        .expect((res) => {
+          expect(res.body.code).toBe(16001);
+          expect(res.body.data).toBeNull();
+        });
     });
 
-    it("拒绝未声明的字段", () => {
+    it("字段名超长应返回 400", () => {
       return request(app.getHttpServer())
-        .post("/sys-logs/sensitive-access")
-        .send({ scene: "user-list", field: "email", value: "a@b.com" })
+        .get(`/sys-logs/logins/1/sensitive?field=${"a".repeat(65)}`)
         .expect(400);
     });
   });

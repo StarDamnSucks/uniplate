@@ -2,9 +2,9 @@
  * @file 敏感信息展示组件测试
  *
  * 覆盖：
- * - 默认只展示掩码
- * - 有权限时可展开，且展开前先写审计
- * - 审计失败时不展示明文
+ * - 默认只展示掩码（服务端掩码 + 前端兜底掩码）
+ * - 有权限时可展开，且明文来自服务端读取接口
+ * - 读取失败时不展示明文
  * - 无权限时不提供展开入口
  * - 空值不提供展开入口
  */
@@ -13,13 +13,13 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { createAuthStore } from "@/stores/auth/auth-store";
-import { recordSensitiveAccess } from "@/services/log";
+import { revealSensitiveField } from "@/services/sensitive";
 import { toast } from "sonner";
 import { renderWithProviders } from "@test/utils";
 import { SensitiveValue } from "../sensitive-value";
 
-vi.mock("@/services/log", () => ({
-  recordSensitiveAccess: vi.fn(),
+vi.mock("@/services/sensitive", () => ({
+  revealSensitiveField: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -35,8 +35,8 @@ const allowedStore = () =>
 
 describe("SensitiveValue", () => {
   beforeEach(() => {
-    vi.mocked(recordSensitiveAccess).mockReset();
-    vi.mocked(recordSensitiveAccess).mockResolvedValue({ success: true });
+    vi.mocked(revealSensitiveField).mockReset();
+    vi.mocked(revealSensitiveField).mockResolvedValue("13800138000");
     vi.mocked(toast.error).mockReset();
   });
 
@@ -57,11 +57,28 @@ describe("SensitiveValue", () => {
     expect(screen.queryByText("13800138000")).not.toBeInTheDocument();
   });
 
-  it("展开前写审计并展示明文，再次点击隐藏", async () => {
+  it("已掩码的值不会二次变形", () => {
+    renderWithProviders(
+      <SensitiveValue
+        value="192.168.*.*"
+        kind="ip"
+        scene="login-log"
+        field="ipAddress"
+        targetId="2"
+        permission="system:user:list"
+      />,
+      { authStore: allowedStore() },
+    );
+
+    expect(screen.getByText("192.168.*.*")).toBeInTheDocument();
+  });
+
+  it("展开时从服务端读取明文，再次点击隐藏", async () => {
+    vi.mocked(revealSensitiveField).mockResolvedValue("alice@example.com");
     const user = userEvent.setup();
     renderWithProviders(
       <SensitiveValue
-        value="alice@example.com"
+        value="a***@example.com"
         kind="email"
         scene="user-list"
         field="email"
@@ -76,11 +93,11 @@ describe("SensitiveValue", () => {
 
     await user.click(toggle);
 
-    expect(recordSensitiveAccess).toHaveBeenCalledWith({
-      scene: "user-list",
-      field: "email",
-      targetId: "1",
-    });
+    expect(revealSensitiveField).toHaveBeenCalledWith(
+      "user-list",
+      "1",
+      "email",
+    );
     expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "隐藏邮箱" })).toHaveAttribute(
       "aria-pressed",
@@ -89,19 +106,19 @@ describe("SensitiveValue", () => {
 
     await user.click(screen.getByRole("button", { name: "隐藏邮箱" }));
     expect(screen.getByText("a***@example.com")).toBeInTheDocument();
-    expect(recordSensitiveAccess).toHaveBeenCalledTimes(1);
+    expect(revealSensitiveField).toHaveBeenCalledTimes(1);
   });
 
-  it("审计失败时不展示明文并提示", async () => {
+  it("读取失败时不展示明文并提示", async () => {
     const user = userEvent.setup();
-    vi.mocked(recordSensitiveAccess).mockRejectedValue(new Error("boom"));
+    vi.mocked(revealSensitiveField).mockRejectedValue(new Error("boom"));
 
     renderWithProviders(
       <SensitiveValue
-        value="192.168.1.10"
+        value="192.168.*.*"
         kind="ip"
         scene="login-log"
-        field="ipaddr"
+        field="ipAddress"
         targetId="2"
         permission="system:user:list"
       />,
@@ -111,9 +128,7 @@ describe("SensitiveValue", () => {
     await user.click(screen.getByRole("button", { name: "查看IP 地址" }));
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(
-        "审计记录失败，无法查看完整信息",
-      );
+      expect(toast.error).toHaveBeenCalledWith("无法获取完整信息，请稍后重试");
     });
     expect(screen.queryByText("192.168.1.10")).not.toBeInTheDocument();
     expect(screen.getByText("192.168.*.*")).toBeInTheDocument();
@@ -126,6 +141,7 @@ describe("SensitiveValue", () => {
         kind="email"
         scene="user-list"
         field="email"
+        targetId="1"
         permission="system:user:list"
       />,
       {
@@ -148,6 +164,7 @@ describe("SensitiveValue", () => {
         kind="phone"
         scene="user-list"
         field="phoneNumber"
+        targetId="1"
         permission="system:user:list"
       />,
       { authStore: allowedStore() },

@@ -26,7 +26,7 @@ import { UpdateUserDto } from "./dto/update-user.dto";
 import { ResetUserPasswordDto } from "./dto/reset-user-password.dto";
 import { BatchRemoveUserDto } from "./dto/batch-remove-user.dto";
 import { BatchUpdateUserStatusDto } from "./dto/batch-update-user-status.dto";
-import { USER_SELECT } from "./user-read-model";
+import { USER_SELECT, maskUserPii } from "./user-read-model";
 import {
   buildUserUpdatePlan,
   resolveUserCacheFields,
@@ -117,7 +117,8 @@ export class UserWriteService {
           );
         }
 
-        return user;
+        // 响应与列表口径一致：PII 只下发掩码值
+        return maskUserPii(user);
       });
     } catch (e: unknown) {
       handlePrismaError(e, {
@@ -187,7 +188,7 @@ export class UserWriteService {
           rolesChanged = true;
         }
 
-        return user;
+        return maskUserPii(user);
       });
 
       // 缓存清除在事务提交之后执行

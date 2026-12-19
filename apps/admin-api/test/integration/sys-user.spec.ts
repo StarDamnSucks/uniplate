@@ -244,6 +244,77 @@ describe("用户管理集成测试", () => {
   });
 
   // ===================================================================
+  // Sensitive fields
+  // ===================================================================
+
+  describe("GET /sys-users/:id/sensitive", () => {
+    it("列表掩码 PII，敏感字段接口返回完整值并写审计", async () => {
+      const username = ts();
+      const created = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username,
+          nickname: "敏感字段",
+          password: "Abc12345",
+          email: "alice@example.com",
+          phoneNumber: "13800138000",
+        });
+      expect(created.status).toBe(201);
+      const userId = created.body.data.userId as string;
+      // 写入响应同样只返回掩码值
+      expect(created.body.data.email).toBe("a***@example.com");
+
+      const list = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ keyword: username, pageNum: 1, pageSize: 10 });
+      const row = list.body.data.rows.find(
+        (item: { userId: string }) => item.userId === userId,
+      );
+      expect(row.email).toBe("a***@example.com");
+      expect(row.phoneNumber).toBe("138****8000");
+
+      const reveal = await request(app.getHttpServer()).get(
+        `/sys-users/${userId}/sensitive`,
+      );
+      expect(reveal.status).toBe(200);
+      expect(reveal.body.data.fields).toEqual({
+        email: "alice@example.com",
+        phoneNumber: "13800138000",
+        loginIp: null,
+      });
+
+      // 审计由服务端读取路径写入：操作日志里能找到本次查看
+      const audit = await prisma.sysOperationLog.findFirst({
+        where: {
+          requestModule: "敏感信息查看",
+          operationParam: { contains: `"targetId":"${userId}"` },
+        },
+        orderBy: { operationId: "desc" },
+      });
+      expect(audit).toBeTruthy();
+      expect(audit?.username).toBe(TEST_USER.username);
+      // 审计里不落明文
+      expect(audit?.operationParam).not.toContain("alice@example.com");
+      expect(audit?.operationResult).not.toContain("alice@example.com");
+
+      const single = await request(app.getHttpServer())
+        .get(`/sys-users/${userId}/sensitive`)
+        .query({ field: "email" });
+      expect(single.body.data.fields).toEqual({ email: "alice@example.com" });
+
+      const invalid = await request(app.getHttpServer())
+        .get(`/sys-users/${userId}/sensitive`)
+        .query({ field: "password" });
+      expect(invalid.status).toBe(400);
+
+      const missing = await request(app.getHttpServer()).get(
+        "/sys-users/999999999/sensitive",
+      );
+      expect(missing.status).toBe(404);
+    });
+  });
+
+  // ===================================================================
   // Update
   // ===================================================================
 

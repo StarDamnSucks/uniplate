@@ -136,6 +136,55 @@ describe("部门管理集成测试", () => {
     });
   });
 
+  describe("GET /sys-depts/:id/sensitive", () => {
+    it("列表掩码联系方式，敏感字段接口返回完整值", async () => {
+      // 必须走 API 创建：直接写库不会失效部门树缓存，列表读到的仍是旧树
+      const created = await request(app.getHttpServer())
+        .post("/sys-depts")
+        .send({
+          deptName: ts(),
+          parentId: "0",
+          orderNum: 1,
+          status: 1,
+          leader: "张三",
+          phone: "13800138000",
+          email: "dept@example.com",
+        });
+      expect(created.status).toBe(201);
+      const deptId = created.body.data.deptId;
+
+      const list = await request(app.getHttpServer()).get("/sys-depts");
+      const findDept = (nodes: any[]): any => {
+        for (const node of nodes) {
+          if (String(node.deptId) === String(deptId)) return node;
+          const child = findDept(node.children ?? []);
+          if (child) return child;
+        }
+        return undefined;
+      };
+      const row = findDept(list.body.data);
+      expect(row).toBeTruthy();
+      expect(row.phone).toBe("138****8000");
+      expect(row.email).toBe("d***@example.com");
+      // 负责人姓名不属于需要隐藏的联系方式
+      expect(row.leaderName).toBe("张三");
+
+      const reveal = await request(app.getHttpServer()).get(
+        `/sys-depts/${deptId}/sensitive`,
+      );
+      expect(reveal.status).toBe(200);
+      expect(reveal.body.data.fields).toEqual({
+        phone: "13800138000",
+        email: "dept@example.com",
+      });
+
+      const missing = await request(app.getHttpServer()).get(
+        "/sys-depts/999999999/sensitive",
+      );
+      expect(missing.status).toBe(404);
+    });
+  });
+
   // ===================================================================
   // Update
   // ===================================================================

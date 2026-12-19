@@ -6,7 +6,12 @@
  */
 
 import { Prisma } from "@prisma/client";
-import type { DtoConforms, Expect } from "@uniplate/server-core";
+import { maskPii } from "@uniplate/server-core";
+import type {
+  DtoConforms,
+  Expect,
+  PiiKind,
+} from "@uniplate/server-core";
 import type {
   UserDetailResponseDto,
   UserListItemResponseDto,
@@ -41,6 +46,38 @@ type _UserSelectMatchesDto = Expect<
   DtoConforms<UserSelectRow, UserDetailResponseDto>
 >;
 
+/**
+ * 用户响应中需要掩码的 PII 字段
+ *
+ * 列表、创建/更新响应一律下发掩码值；完整值只能通过带审计的
+ * `GET /sys-users/:id/sensitive` 获取。
+ */
+export const USER_PII_FIELDS = {
+  email: "email",
+  phoneNumber: "phone",
+  loginIp: "ip",
+} as const satisfies Record<string, PiiKind>;
+
+/** 用户可显式查看的敏感字段名 */
+export const USER_SENSITIVE_FIELDS = Object.keys(
+  USER_PII_FIELDS,
+) as (keyof typeof USER_PII_FIELDS)[];
+
+/**
+ * 掩码用户行中的 PII
+ *
+ * @param row - USER_SELECT 查询结果
+ * @returns 掩码后的同一行（结构不变）
+ */
+export function maskUserPii(row: UserSelectRow): UserSelectRow {
+  return {
+    ...row,
+    email: maskPii(row.email, USER_PII_FIELDS.email) ?? null,
+    phoneNumber: maskPii(row.phoneNumber, USER_PII_FIELDS.phoneNumber) ?? null,
+    loginIp: maskPii(row.loginIp, USER_PII_FIELDS.loginIp) ?? null,
+  };
+}
+
 /** 列表项的运行时形态：USER_SELECT 全部列（dept 扁平化）加角色信息 */
 export type UserListItemRow = Omit<UserSelectRow, "dept"> & {
   deptName: string | null;
@@ -66,7 +103,7 @@ export function toUserListItem(
   user: UserSelectRow,
   roles: UserRoleBriefResponseDto[],
 ): UserListItemRow {
-  const { dept, ...base } = user;
+  const { dept, ...base } = maskUserPii(user);
   return {
     ...base,
     deptName: dept?.deptName ?? null,

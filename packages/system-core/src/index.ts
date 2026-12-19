@@ -113,7 +113,10 @@ export {
   OperationLogSummaryDto,
 } from "./log/dto/log-response.dto";
 export { CleanLogQueryDto } from "./log/dto/clean-log-query.dto";
-export { SensitiveAccessDto } from "./log/dto/sensitive-access.dto";
+export {
+  SensitiveFieldQueryDto,
+  SensitiveFieldsResponseDto,
+} from "./log/dto/sensitive-access.dto";
 export {
   LogCleanupTaskAcceptedDto,
   LogCleanupTaskResponseDto,

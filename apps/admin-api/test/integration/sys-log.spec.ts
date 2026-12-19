@@ -251,6 +251,32 @@ describe("日志管理集成测试", () => {
       }
     });
 
+    it("列表掩码 IP，敏感字段接口返回完整值", async () => {
+      const log = await prisma.sysLoginInfo.create({
+        data: {
+          username: `itest_lg_reveal_${ts}`,
+          ipAddress: "203.0.113.9",
+          status: 1,
+          msg: "test reveal",
+          loginTime: new Date(),
+        },
+      });
+
+      const list = await request(app.getHttpServer())
+        .get("/sys-logs/logins")
+        .query({ username: log.username, pageNum: 1, pageSize: 10 });
+      const row = list.body.data.rows.find(
+        (item: { infoId: string }) => item.infoId === String(log.infoId),
+      );
+      expect(row.ipAddress).toBe("203.0.*.*");
+
+      const reveal = await request(app.getHttpServer()).get(
+        `/sys-logs/logins/${log.infoId}/sensitive`,
+      );
+      expect(reveal.status).toBe(200);
+      expect(reveal.body.data.fields).toEqual({ ipAddress: "203.0.113.9" });
+    });
+
     it("DELETE /sys-logs/logins/:id 物理删除登录日志", async () => {
       const log = await prisma.sysLoginInfo.create({
         data: {

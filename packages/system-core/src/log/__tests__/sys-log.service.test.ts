@@ -45,6 +45,10 @@ const mockRetention = {
   archiveSingleLog: vi.fn(),
 };
 
+const mockSensitiveAudit = {
+  record: vi.fn().mockResolvedValue(undefined),
+};
+
 const mockCleanupTasks = {
   enqueue: vi.fn(),
   getTask: vi.fn(),
@@ -115,6 +119,7 @@ describe("SysLogService", () => {
       mockRetention as any,
       mockCacheHelper as any,
       mockCleanupTasks as any,
+      mockSensitiveAudit as any,
     );
   });
 
@@ -761,6 +766,70 @@ describe("SysLogService", () => {
       await expect(
         service.getCleanupTask("missing", adminUser),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe("敏感字段", () => {
+    const requestInfo = {
+      method: "GET",
+      url: "/sys-logs/logins/1/sensitive",
+      ip: "127.0.0.1",
+    };
+    const loginLogRow = {
+      infoId: 1n,
+      username: "admin",
+      ipAddress: "192.168.1.10",
+      loginLocation: "内网IP",
+      browser: "Chrome",
+      operationSystem: "Mac OS",
+      status: 1,
+      msg: "登录成功",
+      loginTime: new Date("2026-01-01T00:00:00.000Z"),
+    };
+
+    it("登录日志列表应对 IP 掩码", async () => {
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([loginLogRow]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(1);
+
+      const result = await service.getLoginLogs({}, adminUser);
+
+      expect(result.rows[0].ipAddress).toBe("192.168.*.*");
+    });
+
+    it("应返回范围内日志的完整 IP 并写审计", async () => {
+      mockPrisma.sysLoginInfo.findFirst.mockResolvedValue({
+        ipAddress: "192.168.1.10",
+      });
+
+      const result = await service.revealLoginLogSensitiveFields(
+        1n,
+        "ipAddress",
+        adminUser,
+        requestInfo,
+      );
+
+      expect(result).toEqual({ fields: { ipAddress: "192.168.1.10" } });
+      expect(mockSensitiveAudit.record).toHaveBeenCalledWith(
+        { scene: "login-log", targetId: "1", fields: ["ipAddress"] },
+        adminUser,
+        requestInfo,
+      );
+    });
+
+    it("范围外或不存在时返回 404 且不写审计", async () => {
+      mockDataScope(3);
+      mockPrisma.sysUser.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.revealLoginLogSensitiveFields(
+          1n,
+          "ipAddress",
+          scopedUser,
+          requestInfo,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });
 });

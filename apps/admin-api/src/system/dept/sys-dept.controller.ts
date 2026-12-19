@@ -16,10 +16,12 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Req,
 } from "@nestjs/common";
 import {
   ParseBigIntPipe,
+  getClientIp,
   type AuthenticatedRequest,
 } from "@uniplate/server-core";
 import {
@@ -37,6 +39,8 @@ import {
   DeptRemoveResponseDto,
   DeptResponseDto,
 } from "@uniplate/system-core";
+import { SensitiveFieldQueryDto } from "@uniplate/system-core";
+import { SensitiveFieldsResponseDto } from "@uniplate/system-core";
 import { CreateDeptDto } from "@uniplate/system-core";
 import { UpdateDeptDto } from "@uniplate/system-core";
 import {
@@ -73,6 +77,35 @@ export class SysDeptController {
   @ApiOkResponse({ type: [DeptResponseDto] })
   async list(@Req() req: AuthenticatedRequest) {
     return this.sysDeptService.list(req.user!);
+  }
+
+  /**
+   * 查看部门敏感字段
+   *
+   * 部门树只下发掩码值；本接口在数据权限范围内读取目标部门，
+   * 由服务端写入审计后才返回完整负责人/电话/邮箱。
+   */
+  @Get(":id/sensitive")
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @RequirePermissions("system:dept:list")
+  @ApiOperation({ summary: "查看部门敏感字段" })
+  @ApiOkResponse({ type: SensitiveFieldsResponseDto })
+  @ApiParam({ name: "id", type: String, description: "主键 ID" })
+  async revealSensitive(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Query() query: SensitiveFieldQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysDeptService.revealSensitiveFields(
+      id,
+      query.field,
+      req.user!,
+      {
+        method: req.method,
+        url: req.originalUrl,
+        ip: getClientIp(req),
+      },
+    );
   }
 
   /** 创建部门 */

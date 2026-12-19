@@ -4,6 +4,7 @@
  * 职责：用户列表展示、搜索、分页、CRUD 操作编排。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import {
   getCoreRowModel,
@@ -33,6 +34,7 @@ import { useCrudSearch } from "@/hooks/use-crud-search";
 import { useDeleteHandler } from "@/hooks/use-delete-handler";
 import { usePaginationChange } from "@/hooks/use-pagination-change";
 import { DEFAULT_PAGE_SIZE } from "@/lib/constants";
+import { revealSensitiveFields } from "@/services/sensitive";
 import { deleteUser, type ListUserParams, type SysUser } from "@/services/user";
 import { useAuthStore } from "@/stores/auth/auth-provider";
 
@@ -125,9 +127,22 @@ export function UsersTable({
 
   // 操作列回调
   const handleAction = useCallback(
-    (actionType: UserAction, user: SysUser) => {
-      if (actionType === "edit") dialog.openEdit(user);
-      else if (actionType === "delete") dialog.openDelete(user);
+    async (actionType: UserAction, user: SysUser) => {
+      if (actionType === "edit") {
+        // 列表只下发掩码值；编辑表单必须拿到完整值，否则保存会把掩码写回数据库
+        try {
+          const fields = await revealSensitiveFields("user-list", user.id);
+          dialog.openEdit({
+            ...user,
+            email: fields.email ?? "",
+            phoneNumber: fields.phoneNumber ?? "",
+          });
+        } catch {
+          toast.error("无法获取用户完整信息，请稍后重试");
+        }
+      } else if (actionType === "delete") {
+        dialog.openDelete(user);
+      }
     },
     [dialog],
   );
