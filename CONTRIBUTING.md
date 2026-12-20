@@ -108,6 +108,19 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility）先 `docker compose up -d` 并完成 migrate / seed。
 
+### CI 作业与分支保护
+
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 4 个作业：
+
+| 作业 | 作用 |
+| --- | --- |
+| `integration` | 集成测试并上传集成覆盖率 |
+| `unit` | 全量门禁（`needs: integration`，下载集成覆盖率后合并并校验覆盖率） |
+| `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
+| `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`） |
+
+分支保护的必需状态检查为 `unit`、`integration`、`e2e`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除；`docker` 会运行但不是必需检查。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e` 全部变绿 → 合并；`main` 不能直接 push。
+
 变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
 按改动类型至少额外跑：
