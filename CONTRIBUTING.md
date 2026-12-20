@@ -106,20 +106,21 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 覆盖率门禁消费合并结果：`test:api:cov` 与 `test:integration` 产出原始覆盖率后，必须运行 `pnpm merge:coverage` 生成 `coverage/merged/<包>/`，再由 `pnpm check:coverage` 校验并检测过期产物；CI 中由 `integration` 作业上传集成覆盖率，`unit` 作业下载并合并。
 
-需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility）先 `docker compose up -d` 并完成 migrate / seed。
+需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility、视觉回归）先 `docker compose up -d` 并完成 migrate / seed。
 
 ### CI 作业与分支保护
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 4 个作业：
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 5 个作业：
 
 | 作业 | 作用 |
 | --- | --- |
 | `integration` | 集成测试并上传集成覆盖率 |
 | `unit` | 全量门禁（`needs: integration`，下载集成覆盖率后合并并校验覆盖率） |
 | `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
+| `visual` | 在固定 Playwright 容器内执行视觉回归，失败时上传截图差异产物 |
 | `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`） |
 
-分支保护的必需状态检查为 `unit`、`integration`、`e2e`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除；`docker` 会运行但不是必需检查。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e` 全部变绿 → 合并；`main` 不能直接 push。
+分支保护的必需状态检查为 `unit`、`integration`、`e2e`、`visual`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除；`docker` 会运行但不是必需检查。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e`、`visual` 全部变绿 → 合并；`main` 不能直接 push。
 
 变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
@@ -130,7 +131,7 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 | controller / 包导出 | `pnpm check:structure` |
 | DTO / OpenAPI | `pnpm gen:swagger && pnpm check:api-types` |
 | 数据库迁移 | `pnpm check:migrations`（大表重写、非并发索引、非 `NOT VALID` 约束会被拦截）；大表索引需登记到 `packages/database/scripts/lib/prebuild-indexes.mjs`，由迁移入口在部署前自动并发预建 |
-| 前端页面 / 组件 | `pnpm -F admin-web test` + 相关 E2E |
+| 前端页面 / 组件 | `pnpm -F admin-web test` + 相关 E2E；影响布局或样式时再跑 `pnpm test:visual` |
 | API 生产代码 | `pnpm -F admin-api typecheck` 等三个包的类型检查 |
 
 E2E 首次运行前执行 `pnpm test:e2e:setup`；本地每次运行前会自动重置 / seed `uniplate_e2e` 测试库并 FLUSH Redis db1，不影响开发库。
@@ -138,6 +139,8 @@ E2E 首次运行前执行 `pnpm test:e2e:setup`；本地每次运行前会自动
 Playwright 浏览器缺失时执行 `pnpm test:e2e:install`：浏览器装在项目内 `playwright/.cache/ms-playwright`（已被忽略），E2E 脚本会自动使用；未安装时沿用默认全局缓存。
 
 CI 的 `e2e` 作业会依次执行 `pnpm test:e2e:smoke`（冒烟）与 `pnpm test:e2e:critical`（关键路径），并在结束后（即使测试失败）用 `node scripts/e2e-flaky-report.mjs --all` 把多份报告的 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。本地在 `pnpm test:e2e` 后运行 `pnpm test:e2e:flaky`（仅读本轮 `e2e/results.json`）即可生成摘要；聚合并行 shard 或 CI 目录时用 `--all`。指标口径、阈值与查看位置见 [tests/e2e/README.md](tests/e2e/README.md)。新增或修改认证、会话、权限、核心 CRUD 主流程与关键导航用例时，请按该文档的 `@critical` 判定标准打标签并同步清单。
+
+视觉回归 `pnpm test:visual` 在固定 Playwright 容器（`docker/Dockerfile.visual`，基础镜像 digest、Playwright、Node 与 pnpm 版本均固定）中执行；CI 的 `visual` 作业运行同一命令。需要更新基线时先运行 `pnpm test:visual:update`，候选截图只写入被忽略的 `test-results/visual/snapshots/`，不会直接覆盖已提交基线。必须按 [tests/visual/README.md](tests/visual/README.md) 审查后再复制到 `tests/visual/*-snapshots/` 并重跑 `pnpm test:visual`；不要让截图断言在 CI 中静默跳过，也不要直接提交新截图。
 
 ## PR 检查清单
 
