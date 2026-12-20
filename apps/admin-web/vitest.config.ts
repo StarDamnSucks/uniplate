@@ -45,6 +45,8 @@ const uiCoverageExcludes = fs.existsSync(uiDir)
   : [];
 
 export default defineConfig({
+  // 固定以本包目录为根：从仓库根通过 --config 引用时也能正确解析 setupFiles 与 include
+  root: import.meta.dirname,
   test: {
     globals: true,
     environment: "jsdom",

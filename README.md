@@ -132,8 +132,11 @@ pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根�
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
 | 覆盖率门禁 | `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage` |
+| 变异测试（试点，仅报告） | `pnpm test:mutation`（或 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`） |
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+变异测试使用 StrykerJS 对 4 个关键试点文件验证断言有效性，报告写入 `reports/mutation/<包>/index.html`。试点阶段阈值设为高 80 / 低 70、`break: null`，只报告不阻断；夜间工作流 `.github/workflows/mutation.yml` 每天定时运行并上传报告，不占用 PR 必需的 `unit` 作业。试点范围、报告查看方式与等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
 CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
 

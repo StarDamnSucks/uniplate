@@ -1,0 +1,67 @@
+name: Mutation
+
+on:
+  schedule:
+    # 每天北京时间 03:30（UTC 前一日 19:30）运行夜间变异测试
+    - cron: "30 19 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 要运行的试点目标
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - server-core
+          - system-core
+          - admin-web
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 运行变异测试（试点：仅报告不阻断）
+        env:
+          MUTATION_TARGET: ${{ github.event.inputs.target || 'all' }}
+        run: |
+          case "$MUTATION_TARGET" in
+            server-core) pnpm test:mutation:server-core ;;
+            system-core) pnpm test:mutation:system-core ;;
+            admin-web) pnpm test:mutation:admin-web ;;
+            *) pnpm test:mutation ;;
+          esac
+
+      - name: 留存变异测试报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-reports
+          path: reports/mutation/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
