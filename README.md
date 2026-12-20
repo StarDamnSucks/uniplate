@@ -142,6 +142,8 @@ API 覆盖率会合并单测与集成测试结果：`pnpm test:api:cov` 产出�
 
 CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
 
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 `unit`、`integration`、`e2e`、`docker` 四个作业；其中 `unit`、`integration`、`e2e` 是 `main` 分支保护的必需检查（strict），`docker` 为非必需。详见 [CONTRIBUTING.md](CONTRIBUTING.md#ci-作业与分支保护)。
+
 若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
 
 ## 部署
