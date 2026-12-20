@@ -316,3 +316,28 @@ test("冒烟脚本构建并实际执行 migrate 与 seed，且校验镜像体积
   assert.match(source, /require\("@prisma\/client"\)/);
   assert.match(source, /SELECT 1/);
 });
+
+test("API 镜像 HEALTHCHECK 只探活 /health/live，不把依赖故障当作进程死亡", () => {
+  const dockerfile = fs.readFileSync(
+    new URL("../../docker/Dockerfile.api", import.meta.url),
+    "utf8",
+  );
+  const lines = dockerfile.split("\n");
+  const healthcheckLine = lines.findIndex((line) =>
+    /^HEALTHCHECK\s/.test(line),
+  );
+  assert.ok(healthcheckLine >= 0, "Dockerfile.api 必须保留 HEALTHCHECK");
+  const instruction = lines
+    .slice(healthcheckLine, healthcheckLine + 2)
+    .join("\n");
+  assert.match(instruction, /\/health\/live/);
+  assert.doesNotMatch(instruction, /\/health\/ready|\/health['"]/);
+});
+
+test("冒烟脚本用 /health/ready 验证镜像就绪，而非只检查进程存活", () => {
+  assert.match(
+    source,
+    /curl -fsS "http:\/\/127\.0\.0\.1:\$\{PORT\}\/health\/ready"/,
+  );
+  assert.match(source, /等待 http:\/\/127\.0\.0\.1:\$\{PORT\}\/health\/ready/);
+});

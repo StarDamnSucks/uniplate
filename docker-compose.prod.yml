@@ -248,6 +248,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile.api
     restart: unless-stopped
+    # 容器 HEALTHCHECK 继承 Dockerfile.api 的 /health/live（只看进程，失败才重启）；
+    # 编排器/负载均衡的就绪检查指向 /health/ready（依赖故障或优雅关闭时 503 摘流）。
     # 作为 PID 1 转发信号：Nest 的 shutdown hooks 依赖 SIGTERM 才能执行
     init: true
     # 优雅关闭窗口 = statement_timeout(30s) + pool timeout(10s) + 5s 余量：

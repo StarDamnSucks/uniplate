@@ -26,7 +26,7 @@ test.describe('XSS 防护', () => {
   });
 
   test('API 响应应设置正确的安全头', async ({ request }) => {
-    const response = await request.get(`${API_BASE_URL}/health`);
+    const response = await request.get(`${API_BASE_URL}/health/live`);
 
     // 检查安全头
     const headers = response.headers();
