@@ -41,6 +41,9 @@
   },
   "devDependencies": {
     "@nestjs/testing": "catalog:",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/context-async-hooks": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@types/bcryptjs": "catalog:",
     "@types/node": "catalog:",
     "@types/passport-jwt": "^4.0.1",

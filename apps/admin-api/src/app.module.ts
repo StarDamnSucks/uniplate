@@ -28,6 +28,7 @@ import { MetricsMiddleware } from "@/metrics/metrics.middleware";
 import { createPinoHttpOptions } from "@/config/logger";
 import { getEnv } from "@/config/env";
 import { createErrorReporter } from "@/error-reporting/create-error-reporter";
+import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
 
 @Module({
   imports: [
@@ -83,6 +84,8 @@ import { createErrorReporter } from "@/error-reporting/create-error-reporter";
     },
     // ── 全局管道 / 过滤器 / 拦截器（与测试构建器共用） ──
     ...CORE_GLOBAL_PROVIDERS,
+    // 应用关闭时 flush 尚未导出的 OpenTelemetry span
+    TracingLifecycleService,
     // 操作日志通过 OPERATION_LOG_WRITER（system-core 实现）落库，放在拦截器链末尾
     {
       provide: APP_INTERCEPTOR,

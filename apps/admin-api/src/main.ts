@@ -12,14 +12,9 @@
  * APP_PIPE / APP_INTERCEPTOR / APP_FILTER / APP_GUARD 注册，便于依赖注入与测试复用。
  */
 
-// 加载 .env 文件。注意：esbuild 会将 import 提升到本调用之前，
-// 因此其他模块不能在顶层读取并缓存 process.env；运行期读取才可靠。
-// ts-node 运行时 CWD 可能是项目根目录，需要用绝对路径定位到本模块
-import * as path from "path";
-import * as dotenv from "dotenv";
-const envPath = path.resolve(__dirname, "../.env");
-dotenv.config({ path: envPath });
-
+// 必须保持为第一个 import：内部先加载 .env 并启动 OpenTelemetry，
+// 之后才会求值 AppModule / express / ioredis / @prisma/client。
+import "./bootstrap-tracing";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "@/app.module";
 import {
@@ -30,6 +25,7 @@ import {
 import { validateEnv } from "@/config/env";
 import { SwaggerModule } from "@nestjs/swagger";
 import { createOpenApiDocument } from "@/config/swagger";
+import { shutdownTracing } from "@/config/tracing";
 import { Logger } from "@nestjs/common";
 import { Logger as PinoLogger } from "nestjs-pino";
 import cookieParser from "cookie-parser";
@@ -148,7 +144,8 @@ async function bootstrap() {
   }
 }
 
-bootstrap().catch((error) => {
+bootstrap().catch(async (error) => {
+  await shutdownTracing().catch(() => undefined);
   const logger = new Logger("Bootstrap");
   logger.error(
     "Admin API 启动失败",

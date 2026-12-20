@@ -212,6 +212,15 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 - **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出 `慢查询 <耗时>ms ...`，只记录带 `$1` 占位符的 SQL 模板，不记录参数值。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
 - **pg_stat_statements**：compose 的 postgres 已配置 `shared_preload_libraries`，执行迁移后可 `SELECT * FROM pg_stat_statements LIMIT 1;` 查询语句级统计；`pnpm audit:indexes` 也会使用它。迁移账号不是超级用户时（生产常见），需由 DBA 手动执行 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`。
 
+#### 链路追踪（OpenTelemetry）
+
+默认关闭，不产生任何额外导出或日志字段。在 `.env.prod` / `.env.staging` 配置 `OTEL_EXPORTER_OTLP_ENDPOINT`（如 `http://otel-collector:4318`，SDK 自动追加 `/v1/traces`）后启用，OTLP/HTTP（protobuf）可对接 OpenTelemetry Collector 或 Jaeger all-in-one；`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 可指定完整 traces 端点（优先于基础端点），`OTEL_SERVICE_NAME` 默认 `admin-api`，`OTEL_SDK_DISABLED=true` 可强制关闭。
+
+- 自动插桩 HTTP、Express、Prisma、ioredis 与 Node `fetch`（undici），W3C `traceparent` 默认透传；`/health*` 与 `/metrics` 不采样。
+- 每个 HTTP server span 写入 `http.request_id` 属性（即 `X-Request-Id`）；pino 每条日志在启用时自动附带 `trace_id` / `span_id`，后台任务额外附带 `job_run_id`。
+- 定时任务与后台作业（日志归档/保留清理、日志批量清理、RBAC 缓存版本补递增重试）各自包裹一个 `job.*` span，并写入 `job.name`、`job.run_id`、`job.type` 属性；可用 `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` 控制采样。
+- 关闭（未配置端点）时 `@opentelemetry/api` 走 no-op，日志格式与原行为保持一致；应用关闭时通过 Nest 生命周期 flush 尚未导出的 span。
+
 #### 操作日志持久性与丢失判定标准
 
 操作日志的投递语义是 **at-least-once（至少一次）**，不是 exactly-once，也不是绝对零丢失。具体判定标准如下：

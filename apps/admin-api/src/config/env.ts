@@ -9,6 +9,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { logEnvSchema } from "@uniplate/server-core";
 import { isValidSentryDsn } from "./sentry-dsn";
+import { tracingEnvSchema } from "./tracing-env";
 
 /** 将空字符串环境变量视为未设置，兼容 compose 的空默认值 */
 const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
@@ -215,6 +216,8 @@ const envSchema = z
     THROTTLE_ENABLED: optionalBooleanString,
     /** 日志保留/归档配置：与业务层共用 server-core 的同一份 schema */
     ...logEnvSchema.shape,
+    /** OpenTelemetry 追踪配置（默认关闭；OTEL_EXPORTER_OTLP_ENDPOINT 为空不启用） */
+    ...tracingEnvSchema.shape,
     /** 是否启用 Prometheus 指标端点 */
     METRICS_ENABLED: optionalBooleanString,
     /** 指标端点访问令牌（Bearer） */
