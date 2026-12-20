@@ -2,7 +2,8 @@
 /**
  * @file 覆盖率门禁
  *
- * 读取各包 coverage/coverage-summary.json，校验全局阈值与关键文件阈值。
+ * 读取后端包的合并覆盖率（单测 + 集成测试，位于 coverage/merged/<包>/）
+ * 与 admin-web 的单测覆盖率，校验全局阈值与关键文件阈值。
  * 默认 `--max-age=1440`（24 小时）：产物早于源码修改或超过时长即失败，
  * 避免「上次跑过后又改了代码」产生假绿。
  */
@@ -28,6 +29,67 @@ export function isCoverageStale({
 }) {
   if (summaryMtime < latestSourceMtime) return true;
   return maxAgeMs > 0 && now - summaryMtime > maxAgeMs;
+}
+
+/**
+ * 判断合并覆盖率产物及其原始输入是否过期
+ *
+ * @param {{
+ *   summaryMtime: number,
+ *   sourceMtime: number | null,
+ *   now: number,
+ *   maxAgeMs: number,
+ *   inputs?: Array<{ label: string, path: string, mtime: number }>
+ * }} input
+ * @returns {string[]} 过期原因；空数组表示新鲜
+ */
+export function staleReasons({
+  summaryMtime,
+  sourceMtime,
+  now,
+  maxAgeMs,
+  inputs = [],
+}) {
+  if (sourceMtime === null) return ["源码目录不存在或为空"];
+
+  const reasons = [];
+  if (
+    isCoverageStale({
+      summaryMtime,
+      latestSourceMtime: sourceMtime,
+      now,
+      maxAgeMs,
+    })
+  ) {
+    reasons.push(
+      summaryMtime < sourceMtime
+        ? "合并覆盖率产物早于源码修改"
+        : `合并覆盖率产物超过 ${Math.round(maxAgeMs / 60000)} 分钟`,
+    );
+  }
+
+  for (const input of inputs) {
+    if (
+      isCoverageStale({
+        summaryMtime: input.mtime,
+        latestSourceMtime: sourceMtime,
+        now,
+        maxAgeMs,
+      })
+    ) {
+      reasons.push(
+        input.mtime < sourceMtime
+          ? `${input.label}覆盖率产物早于源码修改（${input.path}）`
+          : `${input.label}覆盖率产物超过 ${Math.round(maxAgeMs / 60000)} 分钟（${input.path}）`,
+      );
+    }
+    if (summaryMtime < input.mtime) {
+      reasons.push(
+        `合并覆盖率产物早于${input.label}覆盖率产物，需要重新运行 pnpm merge:coverage`,
+      );
+    }
+  }
+  return [...new Set(reasons)];
 }
 
 /**
@@ -86,20 +148,50 @@ function run() {
   const targets = [
     {
       name: "server-core",
-      summary: "packages/server-core/coverage/coverage-summary.json",
+      summary: "coverage/merged/server-core/coverage-summary.json",
       source: "packages/server-core/src",
+      inputs: [
+        {
+          label: "单测",
+          path: "packages/server-core/coverage/coverage-final.json",
+        },
+        {
+          label: "集成",
+          path: "apps/admin-api/coverage-integration/coverage-final.json",
+        },
+      ],
       thresholds: thresholds["server-core"],
     },
     {
       name: "system-core",
-      summary: "packages/system-core/coverage/coverage-summary.json",
+      summary: "coverage/merged/system-core/coverage-summary.json",
       source: "packages/system-core/src",
+      inputs: [
+        {
+          label: "单测",
+          path: "packages/system-core/coverage/coverage-final.json",
+        },
+        {
+          label: "集成",
+          path: "apps/admin-api/coverage-integration/coverage-final.json",
+        },
+      ],
       thresholds: thresholds["system-core"],
     },
     {
       name: "admin-api",
-      summary: "apps/admin-api/coverage/coverage-summary.json",
+      summary: "coverage/merged/admin-api/coverage-summary.json",
       source: "apps/admin-api/src",
+      inputs: [
+        {
+          label: "单测",
+          path: "apps/admin-api/coverage/coverage-final.json",
+        },
+        {
+          label: "集成",
+          path: "apps/admin-api/coverage-integration/coverage-final.json",
+        },
+      ],
       thresholds: thresholds["admin-api"],
     },
     {
@@ -131,23 +223,38 @@ function run() {
         `✖ ${target.name}: 源码目录不存在或为空（${target.source}），覆盖率产物不可信`,
       );
       failed = true;
-    } else if (
-      isCoverageStale({
+    } else {
+      const inputs = [];
+      for (const input of target.inputs ?? []) {
+        const inputFile = path.join(root, input.path);
+        if (!existsSync(inputFile)) {
+          console.error(
+            `✖ ${target.name}: 缺少${input.label}覆盖率文件 ${input.path}`,
+          );
+          targetOk = false;
+          failed = true;
+          continue;
+        }
+        inputs.push({
+          label: input.label,
+          path: input.path,
+          mtime: statSync(inputFile).mtimeMs,
+        });
+      }
+      const reasons = staleReasons({
         summaryMtime,
-        latestSourceMtime: sourceMtime,
+        sourceMtime,
         now: Date.now(),
         maxAgeMs,
-      })
-    ) {
-      const reason =
-        summaryMtime < sourceMtime
-          ? "源码在覆盖率产物之后被修改"
-          : `产物超过 ${Math.round(maxAgeMs / 60000)} 分钟`;
-      console.error(
-        `✖ ${target.name}: 覆盖率产物已过期（${reason}），请重新运行对应 test:cov`,
-      );
-      targetOk = false;
-      failed = true;
+        inputs,
+      });
+      if (reasons.length > 0) {
+        for (const reason of reasons) {
+          console.error(`✖ ${target.name}: 覆盖率产物已过期（${reason}）`);
+        }
+        targetOk = false;
+        failed = true;
+      }
     }
 
     const summary = JSON.parse(readFileSync(file, "utf-8"));
