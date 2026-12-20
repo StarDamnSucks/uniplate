@@ -86,6 +86,15 @@ git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次�
 
 ## 合并前检查
 
+### 覆盖率阈值（棘轮）
+
+`coverage-thresholds.json` 是门禁地板，不是测试目标：
+
+- 全局阈值与 `criticalFiles` 阈值**只能上调，不能下调**。实测值下降时补测试或调整实现，不要为了变绿降低门槛。
+- 调整阈值前先重跑覆盖率（`pnpm test:api:cov && pnpm test:web:cov`），以最新实测值为准留小幅余量（通常 1–2 个百分点；已达成 100% 的核心文件可直接钉在 100）。PR 描述记录调整前后的阈值与实测值，并同步更新 `baseline` 日期。
+- `criticalFiles` 条目必须同时配置 `lines` 与 `branches` 阈值（必要时再加 `functions` / `statements`），不能只设行阈值。
+- 源码修改后必须重跑覆盖率，`pnpm check:coverage` 会拒绝早于源码修改的产物。
+
 一次性跑全套门禁（需要已安装依赖）：
 
 ```bash

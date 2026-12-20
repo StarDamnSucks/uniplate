@@ -6,6 +6,10 @@ import {
 } from "../../shared/e2e-env";
 import { capturePageState, formatPageState } from "../fixtures/page-state";
 import { redactText } from "../fixtures/redact";
+import {
+  isDefaultAdminCredentials,
+  syncAdminSessionToContext,
+} from "./admin-session";
 
 /**
  * 读取登录重试次数上限
@@ -63,6 +67,11 @@ export async function loginViaApi(
     password = E2E_ADMIN_PASSWORD,
     direct = false,
   } = options;
+  // 默认管理员复用 worker 级共享会话（#329）：不重新登录，避免覆盖
+  // 单会话策略下的 refreshTokenHash 并把已登录的页面踢下线。
+  if (isDefaultAdminCredentials(username, password)) {
+    return syncAdminSessionToContext(page.context());
+  }
   // 直连 API 时没有 /api 前缀；通过 Vite 代理时才需要 /api
   const url = direct
     ? new URL("/auth/login", E2E_API_URL).toString()
