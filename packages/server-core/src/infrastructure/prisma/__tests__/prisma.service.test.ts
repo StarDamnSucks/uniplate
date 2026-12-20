@@ -4,10 +4,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildDatabaseUrl,
+  classifyPrismaQuery,
   createSlowQueryHandler,
   DEFAULT_SLOW_QUERY_MS,
   extractPoolMetrics,
+  notifyPrismaQuery,
   PrismaService,
+  registerPrismaQueryObserver,
   resolveSlowQueryThreshold,
   SLOW_QUERY_MAX_LENGTH,
 } from "../prisma.service";
@@ -204,5 +207,64 @@ describe("extractPoolMetrics", () => {
         gauges: [{ key: "prisma_pool_connections_open", value: 1 }],
       }),
     ).toBeNull();
+  });
+});
+
+describe("classifyPrismaQuery", () => {
+  it("只返回白名单内的 SQL 操作类型", () => {
+    expect(classifyPrismaQuery("SELECT * FROM sys_user")).toBe("SELECT");
+    expect(classifyPrismaQuery("  insert into t values ($1)")).toBe("INSERT");
+    expect(classifyPrismaQuery("UPDATE t SET a = $1")).toBe("UPDATE");
+    expect(classifyPrismaQuery("DELETE FROM t")).toBe("DELETE");
+    expect(classifyPrismaQuery("BEGIN")).toBe("BEGIN");
+    expect(classifyPrismaQuery("COMMIT")).toBe("COMMIT");
+    expect(classifyPrismaQuery("ROLLBACK")).toBe("ROLLBACK");
+  });
+
+  it("跳过前导注释，未知或 CTE 语句归一为 OTHER", () => {
+    expect(classifyPrismaQuery("-- 注释\nSELECT 1")).toBe("SELECT");
+    expect(classifyPrismaQuery("/* 注释 */ UPDATE t SET a = 1")).toBe("UPDATE");
+    expect(classifyPrismaQuery("WITH x AS (SELECT 1) SELECT * FROM x")).toBe(
+      "OTHER",
+    );
+    expect(classifyPrismaQuery("SHOW search_path")).toBe("OTHER");
+    expect(classifyPrismaQuery("-- 只有注释")).toBe("OTHER");
+    expect(classifyPrismaQuery("")).toBe("OTHER");
+  });
+});
+
+describe("registerPrismaQueryObserver", () => {
+  it("应通知已注册观测器，异常观测器不影响其它观测器与查询", () => {
+    const received: Array<[string, number]> = [];
+    const offBad = registerPrismaQueryObserver(() => {
+      throw new Error("observer failed");
+    });
+    const offGood = registerPrismaQueryObserver((operation, duration) => {
+      received.push([operation, duration]);
+    });
+    try {
+      notifyPrismaQuery("SELECT", 0.125);
+      notifyPrismaQuery("UPDATE", Number.NaN);
+      notifyPrismaQuery("DELETE", -1);
+    } finally {
+      offBad();
+      offGood();
+    }
+
+    expect(received).toEqual([
+      ["SELECT", 0.125],
+      ["UPDATE", 0],
+      ["DELETE", 0],
+    ]);
+  });
+
+  it("注销后不再收到通知", () => {
+    const observer = vi.fn();
+    const off = registerPrismaQueryObserver(observer);
+    off();
+
+    notifyPrismaQuery("SELECT", 0.01);
+
+    expect(observer).not.toHaveBeenCalled();
   });
 });
