@@ -234,6 +234,50 @@ describe("健康检查服务 (HealthService)", () => {
     expect(ping).not.toHaveBeenCalled();
   });
 
+  it("未探测过依赖时进入优雅关闭也直接返回未就绪", async () => {
+    const { service, queryRaw, ping } = createService();
+
+    service.beforeApplicationShutdown("SIGTERM");
+
+    await expect(service.checkReadiness()).resolves.toEqual({
+      ready: false,
+      checks: { database: "connected", redis: "connected" },
+      failed: [],
+      draining: true,
+    });
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(ping).not.toHaveBeenCalled();
+  });
+
+  it("探测进行中进入优雅关闭时不写入成功缓存", async () => {
+    let resolveDb!: (value: unknown) => void;
+    const { service, queryRaw } = createService({
+      queryRaw: () =>
+        new Promise((resolve) => {
+          resolveDb = resolve;
+        }),
+    });
+
+    const pending = service.checkReadiness();
+    service.beforeApplicationShutdown("SIGTERM");
+    resolveDb([{ "?column?": 1 }]);
+
+    await expect(pending).resolves.toEqual({
+      ready: false,
+      checks: { database: "connected", redis: "connected" },
+      failed: [],
+      draining: true,
+    });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+
+    // 关闭状态持续生效，后续请求不会因成功结果被缓存而恢复 ready
+    await expect(service.checkReadiness()).resolves.toMatchObject({
+      ready: false,
+      draining: true,
+    });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
   it("故障期间 60 秒内只记录一次失败日志", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(0));
