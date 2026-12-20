@@ -1,14 +1,10 @@
-import { test, expect } from "./fixtures/base";
+import { test, expect } from "./fixtures/auth";
 import { loginAs, loginViaApi } from "./helpers/auth";
 import { uniqueId, waitForApiResponse } from "./helpers/common";
 
 test.describe("边界与异常场景", () => {
   /** 本文件创建的用户名，测试结束后统一清理，避免污染后续精确计数用例 */
   const createdUsernames: string[] = [];
-
-  test.beforeEach(async ({ page }) => {
-    await loginAs(page);
-  });
 
   test.afterEach(async ({ page }) => {
     const usernames = createdUsernames.splice(0);
@@ -361,7 +357,7 @@ test.describe("边界与异常场景", () => {
     ];
 
     await test.step("在登录页面尝试 SQL 注入", async () => {
-      // beforeEach 已登录；已登录访问 /auth/login 会跳首页，先清会话再测登录页
+      // 认证 fixture 默认已登录；已登录访问 /auth/login 会跳首页，先清会话再测登录页
       await page.context().clearCookies();
       await page.goto("/auth/login");
       await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
@@ -401,7 +397,7 @@ test.describe("边界与异常场景", () => {
 
   test("Unicode 规范化尝试", { tag: ["@edge"] }, async ({ page }) => {
     await test.step("使用全角字符尝试登录", async () => {
-      // beforeEach 已登录；已登录访问 /auth/login 会跳首页，先清会话再测登录页
+      // 认证 fixture 默认已登录；已登录访问 /auth/login 会跳首页，先清会话再测登录页
       await page.context().clearCookies();
       await page.goto("/auth/login");
       await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();

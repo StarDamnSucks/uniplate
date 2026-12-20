@@ -11,6 +11,7 @@ dist/
 coverage/
 reports/
 .stryker-tmp/
+coverage-integration/
 test-results/
 playwright-report/
 playwright/.cache/

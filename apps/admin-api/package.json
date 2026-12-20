@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts --coverage",
     "test:integration:setup": "echo '集成测试使用 Testcontainers 自动管理数据库容器，无需手动 setup。运行 pnpm -F admin-api test:integration 即可。'",
     "lint": "tsc --noEmit -p tsconfig.typecheck.json"
   },

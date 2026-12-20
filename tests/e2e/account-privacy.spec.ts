@@ -5,7 +5,7 @@
  * - 个人数据导出（账户页下载 JSON）
  * - 自助注销（一次性账号注销后无法再登录）
  */
-import { test, expect } from "./fixtures/base";
+import { test, expect } from "./fixtures/auth";
 import { loginAs, loginViaApi } from "./helpers/auth";
 
 test.describe("账户隐私", () => {
@@ -13,7 +13,6 @@ test.describe("账户隐私", () => {
     "账户页可导出个人数据",
     { tag: ["@auth"] },
     async ({ page }) => {
-      await loginAs(page);
       await page.goto("/account");
       await expect(
         page.getByRole("heading", { name: "账户设置" }),

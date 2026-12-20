@@ -24,6 +24,7 @@
     "test": "pnpm -r run test",
     "test:api": "pnpm -F @uniplate/database test && pnpm -F @uniplate/server-core test && pnpm -F @uniplate/system-core test && pnpm -F admin-api test",
     "test:api:cov": "pnpm -F @uniplate/server-core test:cov && pnpm -F @uniplate/system-core test:cov && pnpm -F admin-api test:cov",
+    "merge:coverage": "node scripts/merge-coverage.mjs",
     "test:web": "pnpm -F admin-web test",
     "test:web:cov": "pnpm -F admin-web test:cov",
     "test:mutation": "stryker run stryker.server-core.config.mjs && stryker run stryker.system-core.config.mjs && stryker run stryker.admin-web.config.mjs",

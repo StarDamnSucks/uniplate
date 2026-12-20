@@ -39,7 +39,7 @@ pnpm test:mutation:admin-web
 
 | 文件 | 基线变异分数 | 修复后 | 说明 |
 | --- | --- | --- | --- |
-| `packages/server-core/src/infrastructure/prisma/extensions/audit-fields.extension.ts` | 24.22% | 97.66% | 125 killed / 3 survived / 0 no coverage；补齐 5 个 hook、部分审计字段模型、显式值、无上下文与无效 userId 等用例 |
+| `packages/server-core/src/infrastructure/prisma/extensions/audit-fields.extension.ts` | 24.22% | 96.88% | 124 killed / 4 survived / 0 no coverage；补齐 5 个 hook、部分审计字段模型、显式值、无上下文与无效 userId 等用例 |
 | `packages/system-core/src/auth/auth-token.service.ts` | 67.23% | 100.00% | 177 killed；补齐 payload 全字段、绝对会话上限边界、错误码、旧 bcrypt 迁移、条件更新、`clearRefreshToken` 等断言 |
 | `packages/system-core/src/rbac/data-scope.ts` | 82.17% | 92.36% | 145 killed / 12 survived；补齐 `mergeRoleScopes` 直接单测、scope 3 不展开子树、仅本人忽略残留部门、默认参数与非法 scope 等 |
 | `apps/admin-web/src/lib/refresh-lock.ts` | 67.72% | 90.55% | 113 killed / 2 timeout / 11 survived / 1 no coverage；补齐计时器清理、稳定窗口、剩余过期轮询、TTL/fence、租约释放边界、403 重试、超时 deadline 等 |
@@ -47,10 +47,11 @@ pnpm test:mutation:admin-web
 
 ## 剩余存活变异（均为等价/防御性变异）
 
-### server-core · audit-fields.extension.ts（3）
+### server-core · audit-fields.extension.ts（4）
 
 - `73:7` `if (cached !== undefined) return cached` → `if (false)`：仅绕过模块级缓存，每次重算 DMMF，结果相同
 - `79:23` `(model?.fields ?? [])` → `["Stryker was here"]`：空数组 fallback 被替换后经过 `.filter(AUDIT_FIELDS.has)` 仍为空集
+- `79:5` `(model?.fields ?? []).map(...)` → 外层多加一对括号：表达式语义完全等价
 - `84:3` 移除 `auditModelCache.set(modelName, fields)`：仅失去缓存，行为不变
 
 ### system-core · data-scope.ts（12）

@@ -86,13 +86,25 @@ git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次�
 
 ## 合并前检查
 
+### 覆盖率阈值（棘轮）
+
+`coverage-thresholds.json` 是门禁地板，不是测试目标：
+
+- 全局阈值与 `criticalFiles` 阈值**只能上调，不能下调**。实测值下降时补测试或调整实现，不要为了变绿降低门槛。
+- 调整阈值前先重跑覆盖率（`pnpm test:api:cov && pnpm test:web:cov`），以最新实测值为准留小幅余量（通常 1–2 个百分点；已达成 100% 的核心文件可直接钉在 100）。PR 描述记录调整前后的阈值与实测值，并同步更新 `baseline` 日期。
+- `criticalFiles` 条目必须同时配置 `lines` 与 `branches` 阈值（必要时再加 `functions` / `statements`），不能只设行阈值。
+- 源码修改后必须重跑覆盖率，`pnpm check:coverage` 会拒绝早于源码修改的产物。
+
 一次性跑全套门禁（需要已安装依赖）：
 
 ```bash
 pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
   && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build \
-  && pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage
+  && pnpm test:api:cov && pnpm -F admin-api test:integration \
+  && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage
 ```
+
+覆盖率门禁消费合并结果：`test:api:cov` 与 `test:integration` 产出原始覆盖率后，必须运行 `pnpm merge:coverage` 生成 `coverage/merged/<包>/`，再由 `pnpm check:coverage` 校验并检测过期产物；CI 中由 `integration` 作业上传集成覆盖率，`unit` 作业下载并合并。
 
 需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility）先 `docker compose up -d` 并完成 migrate / seed。
 
