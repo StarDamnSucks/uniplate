@@ -19,7 +19,13 @@ import {
   Optional,
 } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
-import { getLogEnv, PrismaService, RedisService } from "@uniplate/server-core";
+import {
+  getLogEnv,
+  PrismaService,
+  recordActiveSpanError,
+  RedisService,
+  runInJobSpan,
+} from "@uniplate/server-core";
 
 import { LogArchiveRepository } from "./log-archive.repository";
 import {
@@ -119,20 +125,29 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
 
   /** 定时任务入口：在线归档与归档表清理各自独立重试 */
   async handleCron(): Promise<void> {
-    const env = getLogEnv();
-    const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
-    // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
-    if (days <= 0) return;
+    // 一次定时触发包成一个 job span，日志按 trace_id/span_id/job_run_id 串联
+    await runInJobSpan(
+      { name: "log-retention", type: "scheduled" },
+      async () => {
+        const env = getLogEnv();
+        const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
+        // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
+        if (days <= 0) return;
 
-    await this.runWithRetry("定时归档过期日志失败", () => this.cleanup(days));
+        await this.runWithRetry("定时归档过期日志失败", () =>
+          this.cleanup(days),
+        );
 
-    // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
-    const archiveDays =
-      env.LOG_ARCHIVE_RETENTION_DAYS ?? DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
-    if (archiveDays <= 0) return;
+        // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
+        const archiveDays =
+          env.LOG_ARCHIVE_RETENTION_DAYS ??
+          DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
+        if (archiveDays <= 0) return;
 
-    await this.runWithRetry("定时清理归档日志失败", () =>
-      this.purgeArchives(archiveDays),
+        await this.runWithRetry("定时清理归档日志失败", () =>
+          this.purgeArchives(archiveDays),
+        );
+      },
     );
   }
 
@@ -163,7 +178,11 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
           failureMessage,
           error instanceof Error ? error.stack : String(error),
         );
-        if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) return;
+        if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) {
+          // 异常已由重试循环兜底，但 span 仍应体现任务最终失败
+          recordActiveSpanError(error);
+          return;
+        }
         await this.sleep(LogRetentionService.RETRY_BASE_DELAY_MS * attempt);
       }
     }

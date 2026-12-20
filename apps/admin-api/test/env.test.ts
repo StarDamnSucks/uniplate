@@ -90,6 +90,30 @@ describe("validateEnv", () => {
     ).toThrow(/CORS_ORIGIN/);
   });
 
+  it("接受合法的 OpenTelemetry 端点并透传", () => {
+    const env = validateEnv({
+      ...base,
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      OTEL_SERVICE_NAME: "admin-api-staging",
+    });
+    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://collector:4318");
+    expect(env.OTEL_SERVICE_NAME).toBe("admin-api-staging");
+  });
+
+  it("拒绝非法的 OpenTelemetry 端点，空值视为关闭", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "ftp://collector",
+      }),
+    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    const disabled = validateEnv({
+      ...base,
+      OTEL_EXPORTER_OTLP_ENDPOINT: "",
+    });
+    expect(disabled.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+  });
+
   it("任何环境都拒绝带 credentials 的 CORS 通配符", () => {
     expect(() =>
       validateEnv({

@@ -1,10 +1,25 @@
 /**
  * @file Request-Id 中间件测试
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { context, trace, type Span } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { RequestIdMiddleware } from "../request-id.middleware";
 
 describe("RequestIdMiddleware", () => {
+  let contextManager: AsyncLocalStorageContextManager;
+
+  beforeAll(() => {
+    contextManager = new AsyncLocalStorageContextManager();
+    contextManager.enable();
+    context.setGlobalContextManager(contextManager);
+  });
+
+  afterAll(() => {
+    contextManager.disable();
+    context.disable();
+  });
+
   const middleware = new RequestIdMiddleware();
 
   function run(header?: string) {
@@ -30,5 +45,25 @@ describe("RequestIdMiddleware", () => {
   it("超长 Request-Id 应替换为 UUID", () => {
     const { req } = run("a".repeat(200));
     expect(req.headers["x-request-id"]).not.toBe("a".repeat(200));
+  });
+
+  it("存在活动 span 时把 Request-Id 写入 http.request_id 属性", () => {
+    const attributes: Record<string, unknown> = {};
+    const span = {
+      spanContext: () => ({
+        traceId: "0af7651916cd43dd8448eb211c80319c",
+        spanId: "b7ad6b7169203331",
+        traceFlags: 1,
+      }),
+      setAttribute: (key: string, value: unknown) => {
+        attributes[key] = value;
+      },
+    } as unknown as Span;
+
+    context.with(trace.setSpan(context.active(), span), () => {
+      run("client-request-id");
+    });
+
+    expect(attributes["http.request_id"]).toBe("client-request-id");
   });
 });
