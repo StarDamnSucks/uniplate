@@ -90,6 +90,30 @@ describe("validateEnv", () => {
     ).toThrow(/CORS_ORIGIN/);
   });
 
+  it("接受合法的 OpenTelemetry 端点并透传", () => {
+    const env = validateEnv({
+      ...base,
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      OTEL_SERVICE_NAME: "admin-api-staging",
+    });
+    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://collector:4318");
+    expect(env.OTEL_SERVICE_NAME).toBe("admin-api-staging");
+  });
+
+  it("拒绝非法的 OpenTelemetry 端点，空值视为关闭", () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "ftp://collector",
+      }),
+    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    const disabled = validateEnv({
+      ...base,
+      OTEL_EXPORTER_OTLP_ENDPOINT: "",
+    });
+    expect(disabled.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
+  });
+
   it("任何环境都拒绝带 credentials 的 CORS 通配符", () => {
     expect(() =>
       validateEnv({
@@ -439,5 +463,43 @@ describe("validateEnv", () => {
         REDIS_URL: "redis://redis:6379",
       }),
     ).toThrow(/占位口令/);
+  });
+
+  it("SENTRY_DSN 为空按未设置处理，合法 DSN 原样保留", () => {
+    expect(validateEnv({ ...base, SENTRY_DSN: "" }).SENTRY_DSN).toBeUndefined();
+
+    const dsn = "https://public-key@errors.example.com/42";
+    expect(validateEnv({ ...base, SENTRY_DSN: dsn }).SENTRY_DSN).toBe(dsn);
+  });
+
+  it("非法 SENTRY_DSN 应在启动阶段拒绝", () => {
+    for (const invalid of [
+      "not-a-url",
+      "ftp://key@errors.example.com/42",
+      "https://errors.example.com/42",
+      "https://key@errors.example.com/",
+    ]) {
+      expect(() => validateEnv({ ...base, SENTRY_DSN: invalid })).toThrow(
+        /SENTRY_DSN/,
+      );
+    }
+  });
+
+  it("SENTRY_ENVIRONMENT 与 SENTRY_RELEASE 可选，空值按未设置处理", () => {
+    const env = validateEnv({
+      ...base,
+      SENTRY_ENVIRONMENT: "",
+      SENTRY_RELEASE: "",
+    });
+    expect(env.SENTRY_ENVIRONMENT).toBeUndefined();
+    expect(env.SENTRY_RELEASE).toBeUndefined();
+
+    const configured = validateEnv({
+      ...base,
+      SENTRY_ENVIRONMENT: "staging",
+      SENTRY_RELEASE: "release-2026-12-20",
+    });
+    expect(configured.SENTRY_ENVIRONMENT).toBe("staging");
+    expect(configured.SENTRY_RELEASE).toBe("release-2026-12-20");
   });
 });

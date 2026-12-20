@@ -41,6 +41,9 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | `REQUEST_TIMEOUT_MS` | 否 | 默认 30000，0 关闭 |
 | `THROTTLE_ENABLED` | 否 | `false` 只在非生产生效 |
 | `METRICS_ENABLED` / `METRICS_TOKEN` | 否/生产必填 | `/metrics` 开关与 Bearer 保护（常量时间比较） |
+| `SENTRY_DSN` | 否 | 错误聚合 DSN（Sentry / 自托管 GlitchTip 兼容）；仅 `NODE_ENV=production` 且非空时启用，格式非法启动失败 |
+| `SENTRY_ENVIRONMENT` | 否 | 上报环境名，默认 `NODE_ENV`（即 `production`）；staging 建议显式设为 `staging` |
+| `SENTRY_RELEASE` | 否 | 上报 release，建议使用 commit SHA / 镜像 tag；未设置时上报 `unknown` |
 | `ADMIN_IP_ALLOWLIST` | 否 | 逗号分隔 IP/CIDR；需配合正确的 `TRUST_PROXY` |
 | `IP_GEO_API_URL` | 否 | 登录日志归属地查询，`{ip}` 占位；默认不外发 |
 | `SWAGGER_ENABLED` | 否 | 生产与 staging 默认关闭；staging 显式设为 `true` 开启 `/swagger` |
@@ -123,12 +126,31 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 
 日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。
 
+#### 错误聚合（Sentry / GlitchTip）
+
+`AllExceptionsFilter` 对 5xx 与未捕获异常做 best-effort 上报；4xx（含映射后的 Prisma 业务错误）不上报。只有 `NODE_ENV=production` 且设置 `SENTRY_DSN` 时启用；staging 通过 `NODE_ENV=production` + `SENTRY_ENVIRONMENT=staging` 区分，development/test 即使误配 DSN 也不会外发。实现不依赖 Sentry SDK，直接按 Sentry Envelope 协议 POST 到 DSN 对应的 `/api/<project-id>/envelope/`，兼容 Sentry SaaS 与自托管 GlitchTip。
+
+上报 payload 只包含白名单字段：
+
+- 异常 `type`、脱敏后的 `message` 与多行 `stack`（复用 `sanitizeErrorText` / `sanitizeStackTrace`；绝对路径、反引号标识符与敏感键值已打码）；
+- `request_id`、`route`（优先 Express 路由模板，否则为不含查询串的 path）、`http_method`、`status_code` tag；
+- `user.id`（仅内部用户 ID）、`environment`、`release`。
+
+**不会**上报 `Authorization`、Cookie、请求头、查询串、请求体、用户名/部门或原始请求对象。发送失败静默降级并最多每分钟一条通用告警，不重试、不阻塞错误响应；API 容器必须能访问 DSN 主机（外部 Sentry 需出网，自托管实例可通过内网或独立代理网络）。
+
+验收与排查：
+
+1. 在 staging 的 `.env.staging` 中设置 `SENTRY_DSN`、`SENTRY_ENVIRONMENT=staging` 与 `SENTRY_RELEASE`（commit SHA / 镜像 tag），重启 API。
+2. 在聚合平台按 `environment:staging` 过滤。仅在 staging 人工制造一次 500（例如临时收回测试库权限或断开测试依赖），确认 issue 带 `request_id` / `route` / `release`，且其 `tags.request_id` 与错误响应体/响应头中的 `X-Request-Id` 一致。
+3. 本地回归：`pnpm -F admin-api test test/sentry-reporting.test.ts test/error-reporting.integration.test.ts`（后者通过本地 mock ingest 服务验证真实 Envelope 与脱敏）。
+
 ### Redis 运行指标、告警与降级
 
 Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
 `INFO`、`SLOWLOG LEN` 与归档冲突计数，转换成 Prometheus Gauge
 （`METRICS_ENABLED=true` 时）。
-告警规则、Grafana 面板与 80% 水位演练步骤见 `docker/monitoring/`。
+Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
+[`docker/monitoring/README.md`](../../docker/monitoring/README.md)。
 
 | 指标 | 含义 | 建议阈值 |
 | --- | --- | --- |

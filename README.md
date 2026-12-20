@@ -186,6 +186,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 
 ### 监控与告警
 
+完整的 Prometheus 抓取、黑盒健康探测、Alertmanager 规则与 Grafana 面板接入步骤见 [docker/monitoring/README.md](docker/monitoring/README.md)。所有阈值均为起始值，需按实际流量与 SLO 调整：
+
+- [Prometheus 抓取示例](docker/monitoring/prometheus/prometheus.yml) 与 [blackbox 健康探测配置](docker/monitoring/prometheus/blackbox.yml)
+- 告警规则：[API / 健康检查 / 操作日志 / Cron](docker/monitoring/prometheus/api-alerts.yml)、[Redis](docker/monitoring/prometheus/redis-alerts.yml)、[数据库备份 Cron](docker/monitoring/prometheus/backup-alerts.yml)
+- Grafana 面板：[Uniplate API 概览](docker/monitoring/grafana/uniplate-dashboard.json)、[Uniplate Redis](docker/monitoring/grafana/redis-dashboard.json)
+
 `METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入：投递前先落本地 spool，写入失败会重试、重试耗尽后进入死信表，在线表或死信确认成功后才删除 spool 文件；相关指标：
 
 | 指标 | 含义 | 建议告警 |
@@ -208,6 +214,15 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 - **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出 `慢查询 <耗时>ms ...`，只记录带 `$1` 占位符的 SQL 模板，不记录参数值。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
 - **pg_stat_statements**：compose 的 postgres 已配置 `shared_preload_libraries`，执行迁移后可 `SELECT * FROM pg_stat_statements LIMIT 1;` 查询语句级统计；`pnpm audit:indexes` 也会使用它。迁移账号不是超级用户时（生产常见），需由 DBA 手动执行 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`。
 
+#### 链路追踪（OpenTelemetry）
+
+默认关闭，不产生任何额外导出或日志字段。在 `.env.prod` / `.env.staging` 配置 `OTEL_EXPORTER_OTLP_ENDPOINT`（如 `http://otel-collector:4318`，SDK 自动追加 `/v1/traces`）后启用，OTLP/HTTP（protobuf）可对接 OpenTelemetry Collector 或 Jaeger all-in-one；`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 可指定完整 traces 端点（优先于基础端点），`OTEL_SERVICE_NAME` 默认 `admin-api`，`OTEL_SDK_DISABLED=true` 可强制关闭。
+
+- 自动插桩 HTTP、Express、Prisma、ioredis 与 Node `fetch`（undici），W3C `traceparent` 默认透传；`/health*` 与 `/metrics` 不采样。
+- 每个 HTTP server span 写入 `http.request_id` 属性（即 `X-Request-Id`）；pino 每条日志在启用时自动附带 `trace_id` / `span_id`，后台任务额外附带 `job_run_id`。
+- 定时任务与后台作业（日志归档/保留清理、日志批量清理、RBAC 缓存版本补递增重试）各自包裹一个 `job.*` span，并写入 `job.name`、`job.run_id`、`job.type` 属性；可用 `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` 控制采样。
+- 关闭（未配置端点）时 `@opentelemetry/api` 走 no-op，日志格式与原行为保持一致；应用关闭时通过 Nest 生命周期 flush 尚未导出的 span。
+
 #### 操作日志持久性与丢失判定标准
 
 操作日志的投递语义是 **at-least-once（至少一次）**，不是 exactly-once，也不是绝对零丢失。具体判定标准如下：
@@ -223,6 +238,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 ## 隐私与第三方请求
 
 - API 默认不向任何第三方发送数据；登录地点查询（`IP_GEO_API_URL`）默认关闭。
+- 错误聚合（`SENTRY_DSN`）默认关闭；仅在 `NODE_ENV=production` 且显式配置 DSN 时，5xx/未捕获异常会以脱敏摘要与 requestId 发送到该 DSN 对应的 Sentry/自托管 GlitchTip。不会发送请求头、Cookie、查询串或请求体；配置前请确认接收方与合规要求。
 - 一旦配置 `IP_GEO_API_URL`，每次公网登录都会把客户端 IP 发送给该服务以查询归属地。启用前请确认接收方、用途与跨境传输要求，并在自己的隐私政策中向用户披露。
 - 更推荐自建或本地 GeoIP 库/服务，把 `IP_GEO_API_URL` 指向自己可控的地址；保留地址、内网与非法 IP 不会外发。
 

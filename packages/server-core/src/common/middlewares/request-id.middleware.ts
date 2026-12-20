@@ -11,6 +11,7 @@
 
 import { Injectable, NestMiddleware } from "@nestjs/common";
 import { Request, Response, NextFunction } from "express";
+import { setRequestIdOnActiveSpan } from "../../infrastructure/tracing/trace-context";
 import { resolveRequestId } from "../utils/request-id";
 
 @Injectable()
@@ -24,6 +25,9 @@ export class RequestIdMiddleware implements NestMiddleware {
 
     // 响应头返回 Request-Id
     res.setHeader('X-Request-Id', requestId);
+
+    // 已启用 OpenTelemetry 时把 Request-Id 写入当前 server span，便于指标/日志/链路互查
+    setRequestIdOnActiveSpan(requestId);
 
     next();
   }

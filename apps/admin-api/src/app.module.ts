@@ -14,6 +14,7 @@ import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis"
 import { LoggerModule } from "nestjs-pino";
 import {
   CORE_GLOBAL_PROVIDERS,
+  ERROR_REPORTER,
   NamespacedThrottlerStorage,
   OperationLogInterceptor,
   RedisService,
@@ -25,6 +26,9 @@ import { ControllersModule } from "@/controllers.module";
 import { MetricsModule } from "@/metrics/metrics.module";
 import { MetricsMiddleware } from "@/metrics/metrics.middleware";
 import { createPinoHttpOptions } from "@/config/logger";
+import { getEnv } from "@/config/env";
+import { createErrorReporter } from "@/error-reporting/create-error-reporter";
+import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
 
 @Module({
   imports: [
@@ -64,8 +68,24 @@ import { createPinoHttpOptions } from "@/config/logger";
     }),
   ],
   providers: [
+    {
+      provide: ERROR_REPORTER,
+      // dotenv 已在 main 入口加载；在工厂执行期读取 env，避免 esbuild 提升 import
+      // 导致模块求值早于环境变量就绪。
+      useFactory: () => {
+        const env = getEnv();
+        return createErrorReporter({
+          nodeEnv: env.NODE_ENV,
+          dsn: env.SENTRY_DSN,
+          environment: env.SENTRY_ENVIRONMENT,
+          release: env.SENTRY_RELEASE,
+        });
+      },
+    },
     // ── 全局管道 / 过滤器 / 拦截器（与测试构建器共用） ──
     ...CORE_GLOBAL_PROVIDERS,
+    // 应用关闭时 flush 尚未导出的 OpenTelemetry span
+    TracingLifecycleService,
     // 操作日志通过 OPERATION_LOG_WRITER（system-core 实现）落库，放在拦截器链末尾
     {
       provide: APP_INTERCEPTOR,

@@ -1,7 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { createPinoHttpOptions } from "@/config/logger";
 
 describe("createPinoHttpOptions", () => {
+  let contextManager: AsyncLocalStorageContextManager;
+
+  beforeAll(() => {
+    contextManager = new AsyncLocalStorageContextManager();
+    contextManager.enable();
+    context.setGlobalContextManager(contextManager);
+  });
+
+  afterAll(() => {
+    contextManager.disable();
+    context.disable();
+  });
+
   it("生产环境使用 info 级别", () => {
     expect(createPinoHttpOptions("production").level).toBe("info");
   });
@@ -149,5 +164,28 @@ describe("createPinoHttpOptions", () => {
     expect(requestId).toEqual(expect.any(String));
     expect(requestId).not.toBe("");
     expect(res.setHeader).toHaveBeenCalledWith("X-Request-Id", requestId);
+  });
+
+  it("无活动 span 时日志 mixin 不增加字段", () => {
+    const options = createPinoHttpOptions("production");
+    const mixin = options.mixin as unknown as () => Record<string, unknown>;
+    expect(mixin()).toEqual({});
+  });
+
+  it("有活动 span 时日志 mixin 输出 trace_id 与 span_id", () => {
+    const span = trace.wrapSpanContext({
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+      spanId: "b7ad6b7169203331",
+      traceFlags: 1,
+    });
+    const options = createPinoHttpOptions("production");
+    const mixin = options.mixin as unknown as () => Record<string, unknown>;
+    const fields = context.with(trace.setSpan(context.active(), span), () =>
+      mixin(),
+    );
+    expect(fields).toEqual({
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+      span_id: "b7ad6b7169203331",
+    });
   });
 });

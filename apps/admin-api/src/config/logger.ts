@@ -7,7 +7,7 @@
 
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { Options } from "pino-http";
-import { resolveRequestId } from "@uniplate/server-core";
+import { getTraceLogFields, resolveRequestId } from "@uniplate/server-core";
 
 /**
  * 允许落盘的请求头白名单。
@@ -125,6 +125,8 @@ export function createPinoHttpOptions(nodeEnv: string): Options {
 
       return requestId;
     },
+    // 启用 OTel 时每条日志自动附带 trace_id/span_id（后台任务额外带 job_run_id）
+    mixin: () => getTraceLogFields(),
     customProps: () => ({ service: "admin-api" }),
   };
 }

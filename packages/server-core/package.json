@@ -23,6 +23,7 @@
     "@nestjs/core": "catalog:",
     "@nestjs/swagger": "catalog:",
     "@nestjs/throttler": "catalog:",
+    "@opentelemetry/api": "catalog:",
     "@prisma/client": "catalog:",
     "@uniplate/contracts": "workspace:*",
     "class-transformer": "catalog:",
@@ -36,6 +37,8 @@
   },
   "devDependencies": {
     "@nestjs/testing": "catalog:",
+    "@opentelemetry/context-async-hooks": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
