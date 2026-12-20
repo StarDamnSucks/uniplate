@@ -86,10 +86,13 @@ import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
     ...CORE_GLOBAL_PROVIDERS,
     // 应用关闭时 flush 尚未导出的 OpenTelemetry span
     TracingLifecycleService,
+    // 先注册为普通 provider，入口层才能在信号关闭时取得与全局拦截器相同的实例，
+    // 在 Prisma/Redis 断开前显式 drain 操作日志队列
+    OperationLogInterceptor,
     // 操作日志通过 OPERATION_LOG_WRITER（system-core 实现）落库，放在拦截器链末尾
     {
       provide: APP_INTERCEPTOR,
-      useClass: OperationLogInterceptor,
+      useExisting: OperationLogInterceptor,
     },
     // ── 全局守卫（顺序由 system-core 的 CORE_GUARDS 统一维护） ──
     ...buildCoreGuardProviders(),

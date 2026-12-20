@@ -50,7 +50,7 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | `LOG_RETENTION_DAYS` | 否 | 在线日志保留天数，默认 180，`0` 关闭整套保留任务 |
 | `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
 | `LOG_ARCHIVE_BATCH_SIZE` / `LOG_ARCHIVE_MAX_BATCHES` | 否 | 归档批量，默认 5000 / 100 |
-| `API_STOP_GRACE_PERIOD` | 否 | 优雅关闭窗口，默认 45s |
+| `API_STOP_GRACE_PERIOD` | 否 | 容器优雅关闭窗口，默认 60s；须 ≥ `REQUEST_TIMEOUT_MS` 秒数 + 20s 的日志 drain 上限 |
 | `POSTGRES_WAL_ARCHIVE_DIR` | 否 | WAL 归档宿主目录（bind mount），默认 `./backups/wal-archive`；内容等同数据库，见第 5.2 节 |
 
 完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
@@ -585,7 +585,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
 docker compose -f docker-compose.prod.yml --env-file .env.prod restart api
 ```
 
-API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 Prisma/Redis 连接，并等待操作日志投递队列 drain（上限 20s，与 45s 关闭窗口对齐）。
+API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等待在途请求结束，再并发 drain 操作日志与登录日志（各自上限 20s），最后关闭应用释放 Prisma/Redis 连接。默认关闭窗口 60s = 请求超时 30s + 日志并发 drain 20s + 10s 余量；调大 `REQUEST_TIMEOUT_MS` 时要同步调大 `API_STOP_GRACE_PERIOD`。
 
 ## 7. 常见故障排查
 

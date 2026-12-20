@@ -91,9 +91,18 @@ export class LoginLogWriter implements OnApplicationShutdown {
     });
   }
 
-  /** 应用关闭时等待已入队的登录日志完成有限重试 */
-  async onApplicationShutdown(): Promise<void> {
+  /**
+   * 等待已入队的登录日志完成有限重试
+   *
+   * 由入口层在停止接收请求后、释放 Prisma 连接前调用。
+   */
+  async drain(): Promise<void> {
     await this.dispatcher.drain();
+  }
+
+  /** 应用关闭钩子：保留兼容能力，确保独立关闭时也会等待登录日志排空 */
+  async onApplicationShutdown(): Promise<void> {
+    await this.drain();
   }
 
   /**

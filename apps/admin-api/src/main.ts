@@ -33,7 +33,12 @@ import compression from "compression";
 import helmet from "helmet";
 import type { NextFunction, Request, Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { createRequestTimeoutMiddleware } from "@uniplate/server-core";
+import {
+  createRequestTimeoutMiddleware,
+  OperationLogInterceptor,
+} from "@uniplate/server-core";
+import { LoginLogWriter } from "@uniplate/system-core";
+import { registerGracefulShutdown } from "@/config/graceful-shutdown";
 
 // BigInt 序列化在 ResponseTransformInterceptor 中处理，避免修改全局原型影响第三方库
 
@@ -133,9 +138,16 @@ async function bootstrap() {
   app.useBodyParser("urlencoded", { limit: "1mb", extended: true });
 
   const port = env.PORT;
-  // 允许 Nest 在 SIGTERM/SIGINT 时执行 onModuleDestroy（关闭 Prisma/Redis 连接）
-  app.enableShutdownHooks();
+  const operationLogs = app.get(OperationLogInterceptor);
+  const loginLogs = app.get(LoginLogWriter);
   await app.listen(port);
+  // 关闭顺序需显式编排：停止接收请求并等待在途请求 → 并发 drain 日志 →
+  // app.close() 释放 Prisma/Redis，避免 Nest 默认的 onModuleDestroy 先断开连接
+  registerGracefulShutdown({
+    httpServer: app.getHttpServer(),
+    drains: [() => operationLogs.drain(), () => loginLogs.drain()],
+    closeApp: () => app.close(),
+  });
   const logger = new Logger("Bootstrap");
   logger.log(`运行环境: ${env.NODE_ENV}`);
   logger.log(`Admin API running on http://localhost:${port}`);
