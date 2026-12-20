@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 本地镜像启动冒烟：证明「生产镜像能起来、API /health 与 web 首页真的可达」。
+# 本地镜像启动冒烟：证明「生产镜像能起来、API /health/ready 与 web 首页真的可达」。
 #
 # 背景：这件事原本由 CI 的 docker-build 作业负责，但它用
 # `NODE_ENV=production` + `CORS_ORIGIN=http://localhost:8080` 起容器，而
@@ -29,7 +29,7 @@
 #   SMOKE_CORS_ORIGIN    生产模式下必须是非回环的 scheme+host
 #   SMOKE_JWT_SECRET     至少 32 位
 #   SMOKE_ADMIN_PASSWORD 冒烟 seed 写入的 admin 口令（默认满足强度策略）
-#   SMOKE_HEALTH_TIMEOUT /health 等待上限（秒，默认 40）
+#   SMOKE_HEALTH_TIMEOUT /health/ready 等待上限（秒，默认 40）
 #   SMOKE_API_MAX_MB     API 镜像体积上限（MB，默认 400，须严格小于）
 #   SMOKE_SEED_MAX_MB    seed 镜像体积上限（MB，默认 400，须严格小于）
 set -euo pipefail
@@ -83,7 +83,7 @@ docker info >/dev/null 2>&1 || {
   exit 1
 }
 command -v curl >/dev/null 2>&1 || {
-  fail "未找到 curl，无法探测 /health"
+  fail "未找到 curl，无法探测 /health/ready"
   exit 1
 }
 
@@ -208,10 +208,10 @@ docker run -d --name "$API_NAME" --network "$NETWORK" --network-alias api \
   -e CORS_ORIGIN="$CORS_ORIGIN" \
   "$IMAGE" >/dev/null
 
-# --- 5. 等 /health -------------------------------------------------------
+# --- 5. 等 /health/ready -------------------------------------------------------
 # 容器提前退出时立刻报错并打日志：环境变量非法这类问题 2 秒就能定位，
 # 不该让调用方干等满 40 秒超时。
-log "等待 http://127.0.0.1:${PORT}/health（上限 ${HEALTH_TIMEOUT}s）"
+log "等待 http://127.0.0.1:${PORT}/health/ready（上限 ${HEALTH_TIMEOUT}s）"
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
 api_ready=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -220,8 +220,8 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     docker logs "$API_NAME" 2>&1 | tail -40
     exit 1
   fi
-  if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
-    log "✔ /health 通过"
+  if curl -fsS "http://127.0.0.1:${PORT}/health/ready" >/dev/null 2>&1; then
+    log "✔ /health/ready 通过"
     api_ready=1
     break
   fi
@@ -229,11 +229,11 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 
 if [ "$api_ready" -ne 1 ]; then
-  fail "/health 在 ${HEALTH_TIMEOUT}s 内未通过，日志："
+  fail "/health/ready 在 ${HEALTH_TIMEOUT}s 内未通过，日志："
   docker logs "$API_NAME" 2>&1 | tail -40
   exit 1
 fi
-curl -fsS "http://127.0.0.1:${PORT}/health"
+curl -fsS "http://127.0.0.1:${PORT}/health/ready"
 printf '\n'
 
 # --- 6. 起 web 并校验首页 ------------------------------------------------
@@ -269,4 +269,4 @@ if [ "$web_ready" -ne 1 ]; then
   exit 1
 fi
 
-log "✔ 冒烟通过：API /health 与 web 首页均可达"
+log "✔ 冒烟通过：API /health/ready 与 web 首页均可达"

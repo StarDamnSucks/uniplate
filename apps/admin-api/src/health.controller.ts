@@ -47,7 +47,7 @@ export class HealthController {
   /**
    * 就绪检查
    *
-   * 检查数据库和 Redis 连通性，任一不可用时返回 503。
+   * 检查数据库和 Redis 连通性，任一不可用或实例进入优雅关闭时返回 503。
    * /health 保持与 /health/ready 等价的旧行为，避免既有探针失效。
    */
   @Get(["health", "health/ready"])
