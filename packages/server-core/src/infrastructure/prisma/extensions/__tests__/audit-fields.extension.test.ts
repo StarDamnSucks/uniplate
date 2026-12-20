@@ -131,6 +131,10 @@ function dataOf(result: AuditArgs, key = "data"): AuditArgs {
 }
 
 describe("Prisma 审计字段扩展（真实扩展）", () => {
+  it("扩展名为 audit-fields", () => {
+    expect(auditFieldsExtension.name).toBe("audit-fields");
+  });
+
   beforeAll(() => {
     originalModelCount = dmmfModels.length;
     dmmfModels.push(...syntheticModels);
@@ -212,6 +216,13 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
       expect(dataOf(partialTime.result).createTime).toBe(existingTime);
     });
 
+    it("保留显式提供的 0n creatorId（不能被默认审计用户覆盖）", async () => {
+      const { result } = await runAuditHook("create", MODELS.all, {
+        data: { creatorId: 0n },
+      });
+      expect(dataOf(result).creatorId).toBe(0n);
+    });
+
     it("args 缺少 data 时也能补全审计字段", async () => {
       const { result, query } = await runAuditHook("create", MODELS.all, {});
       expect(query).toHaveBeenCalledTimes(1);
@@ -241,6 +252,13 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
       expect(rows[1]!.createTime).toBeInstanceOf(Date);
       expect(rows[2]!.creatorId).toBe(8n);
       expect(rows[2]!.createTime).toBe(existingTime);
+    });
+
+    it("保留显式提供的 0n creatorId", async () => {
+      const { result } = await runAuditHook("createMany", MODELS.all, {
+        data: [{ name: "a", creatorId: 0n }],
+      });
+      expect((result.data as AuditArgs[])[0]!.creatorId).toBe(0n);
     });
 
     it("单条对象 data 保持对象形态并填充", async () => {
@@ -336,6 +354,13 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
       expect(dataOf(partialTime.result).updaterId).toBe(42n);
       expect(dataOf(partialTime.result).updateTime).toBe(existingTime);
     });
+
+    it("保留显式提供的 0n updaterId", async () => {
+      const { result } = await runAuditHook(operation, MODELS.all, {
+        data: { updaterId: 0n },
+      });
+      expect(dataOf(result).updaterId).toBe(0n);
+    });
   });
 
   describe("upsert", () => {
@@ -419,9 +444,39 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
       expect(dataOf(partial.result, "update").updaterId).toBe(42n);
       expect(dataOf(partial.result, "update").updateTime).toBe(existingTime);
     });
+
+    it("保留显式提供的 0n creatorId 与 updaterId", async () => {
+      const { result } = await runAuditHook("upsert", MODELS.all, {
+        create: { creatorId: 0n },
+        update: { updaterId: 0n },
+      });
+      expect(dataOf(result, "create").creatorId).toBe(0n);
+      expect(dataOf(result, "update").updaterId).toBe(0n);
+    });
   });
 
   describe("请求上下文", () => {
+    it.each(OPERATIONS)(
+      "%s 对无审计字段模型在缺少上下文时直接透传且不记录 debug",
+      async (operation) => {
+        const debug = vi
+          .spyOn(Logger.prototype, "debug")
+          .mockImplementation(() => undefined);
+        const args = baseArgs(operation);
+        const snapshot = structuredClone(args);
+        const { result, query } = await runAuditHook(
+          operation,
+          MODELS.none,
+          args,
+          null,
+        );
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(query).toHaveBeenCalledWith(args);
+        expect(result).toEqual(snapshot);
+        expect(debug).not.toHaveBeenCalled();
+      },
+    );
+
     it.each(OPERATIONS)(
       "%s 在无请求上下文时不改动参数并记录 debug",
       async (operation) => {
@@ -438,7 +493,13 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
         );
         expect(query).toHaveBeenCalledTimes(1);
         expect(result).toEqual(snapshot);
-        expect(debug).toHaveBeenCalledWith(expect.stringContaining(MODELS.all));
+        expect(debug).toHaveBeenCalledWith(
+          `审计字段未填充：${MODELS.all} 缺少有效请求上下文`,
+        );
+        expect(
+          (debug.mock.contexts[0] as { context?: string } | undefined)
+            ?.context,
+        ).toBe("AuditFieldsExtension");
       },
     );
 
@@ -455,7 +516,13 @@ describe("Prisma 审计字段扩展（真实扩展）", () => {
           userId,
         );
         expect(dataOf(result)).toEqual({ name: "x" });
-        expect(debug).toHaveBeenCalledWith(expect.stringContaining(MODELS.all));
+        expect(debug).toHaveBeenCalledWith(
+          `审计字段未填充：${MODELS.all} 缺少有效请求上下文`,
+        );
+        expect(
+          (debug.mock.contexts[0] as { context?: string } | undefined)
+            ?.context,
+        ).toBe("AuditFieldsExtension");
       }
     });
   });

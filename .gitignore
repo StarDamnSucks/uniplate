@@ -9,6 +9,8 @@ dist/
 !.env.prod.example
 !.env.staging.example
 coverage/
+reports/
+.stryker-tmp/
 coverage-integration/
 test-results/
 playwright-report/

@@ -132,8 +132,11 @@ pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根�
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
 | 覆盖率门禁 | `pnpm test:api:cov && pnpm -F admin-api test:integration && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage` |
+| 变异测试（试点，仅报告） | `pnpm test:mutation`（或 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`） |
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+变异测试使用 StrykerJS 对 4 个关键试点文件验证断言有效性，报告写入 `reports/mutation/<包>/index.html`。试点阶段阈值设为高 80 / 低 70、`break: null`，只报告不阻断；夜间工作流 `.github/workflows/mutation.yml` 每天定时运行并上传报告，不占用 PR 必需的 `unit` 作业。试点范围、报告查看方式与等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
 API 覆盖率会合并单测与集成测试结果：`pnpm test:api:cov` 产出各包单测覆盖率，`pnpm -F admin-api test:integration` 产出 `apps/admin-api/coverage-integration/`，`pnpm merge:coverage` 将其合并到 `coverage/merged/<包>/` 供 `pnpm check:coverage` 校验；`admin-web` 仍使用单测覆盖率。集成覆盖率排除项（入口、公共出口、测试文件与纯 DTO）在 `apps/admin-api/vitest.integration.config.ts` 中显式列出。
 

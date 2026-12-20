@@ -108,6 +108,8 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility）先 `docker compose up -d` 并完成 migrate / seed。
 
+变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
+
 按改动类型至少额外跑：
 
 | 改动 | 必须跑 |
