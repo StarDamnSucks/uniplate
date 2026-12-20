@@ -221,6 +221,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 ## 隐私与第三方请求
 
 - API 默认不向任何第三方发送数据；登录地点查询（`IP_GEO_API_URL`）默认关闭。
+- 错误聚合（`SENTRY_DSN`）默认关闭；仅在 `NODE_ENV=production` 且显式配置 DSN 时，5xx/未捕获异常会以脱敏摘要与 requestId 发送到该 DSN 对应的 Sentry/自托管 GlitchTip。不会发送请求头、Cookie、查询串或请求体；配置前请确认接收方与合规要求。
 - 一旦配置 `IP_GEO_API_URL`，每次公网登录都会把客户端 IP 发送给该服务以查询归属地。启用前请确认接收方、用途与跨境传输要求，并在自己的隐私政策中向用户披露。
 - 更推荐自建或本地 GeoIP 库/服务，把 `IP_GEO_API_URL` 指向自己可控的地址；保留地址、内网与非法 IP 不会外发。
 

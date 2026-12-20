@@ -11,9 +11,11 @@
 - staging 保留全部生产校验与保护：JWT 密钥长度/熵/占位值校验、数据库占位口令拒绝、
   显式且非默认的 `REDIS_URL`、非回环且不带通配符的 `CORS_ORIGIN`、
   `TRUST_PROXY=true` 拒绝、Secure Cookie、限流、生产错误信息隐藏等。
-- 与生产的唯一显式差异是 `SWAGGER_ENABLED=true`：生产环境默认关闭 `/swagger`，
+- 与生产的必选差异是 `SWAGGER_ENABLED=true`：生产环境默认关闭 `/swagger`，
   staging 在明确配置后开启。`/swagger` 本身没有认证，必须由前置网关
   （VPN、网关 Basic Auth 或来源限制）保护，不能直接暴露到公网。
+- 如启用错误聚合（`SENTRY_DSN`），额外设置 `SENTRY_ENVIRONMENT=staging`
+  并在聚合平台按环境过滤；其余生产校验与保护不变。
 - 复用 `docker-compose.prod.yml`，不创建 staging 专用 compose；`api` 与 `seed`
   服务固定 `NODE_ENV=production`，`api` 会把 `SWAGGER_ENABLED` 传入容器。
 
@@ -56,6 +58,9 @@ compose 或 API 的启动校验直接拒绝）：
    `uniplate_migrator`，口令与下面角色脚本设置的一致，不能保留 `change-me`。
 4. `CORS_ORIGIN`：staging Web 的实际 `scheme+host(+port)`，不能是
    `localhost` / `127.0.0.1`；保留 `SWAGGER_ENABLED=true`。
+5. 错误聚合（可选）：设置 `SENTRY_DSN`、`SENTRY_ENVIRONMENT=staging` 与
+   `SENTRY_RELEASE`（commit SHA / 镜像 tag）；staging 与生产共用
+   `NODE_ENV=production`，必须用 `SENTRY_ENVIRONMENT` 区分环境。
 
 先只启动 PostgreSQL，沿用生产的最小权限角色模板创建数据库角色：
 

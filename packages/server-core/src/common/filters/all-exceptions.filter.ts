@@ -23,6 +23,8 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
+  Inject,
 } from "@nestjs/common";
 import { Request, Response } from "express";
 import {
@@ -30,7 +32,20 @@ import {
   isErrorCode,
   type ErrorCode,
 } from "@uniplate/contracts";
-import { sanitizeErrorText } from "../utils/sanitize-error-text";
+import { REQUEST_ID_PATTERN } from "../constants/request-id";
+import {
+  ERROR_REPORTER,
+  NOOP_ERROR_REPORTER,
+  type ErrorReport,
+  type ErrorReportContext,
+  type ErrorReporter,
+} from "../error-reporting/error-reporter";
+import type { AuthenticatedRequest } from "../types/authenticated-request";
+import {
+  sanitizeErrorText,
+  sanitizeRoutePath,
+  sanitizeStackTrace,
+} from "../utils/sanitize-error-text";
 
 /** 将常见 Prisma 错误码映射为 HTTP 状态与通用消息 */
 function mapPrismaError(
@@ -91,6 +106,87 @@ function mapPrismaError(
   }
 }
 
+/** 解析可安全上报的 requestId；缺失或格式非法时返回 undefined */
+function resolveReportRequestId(
+  incoming?: string | string[],
+): string | undefined {
+  const candidate = Array.isArray(incoming) ? incoming[0] : incoming;
+  return candidate && REQUEST_ID_PATTERN.test(candidate)
+    ? candidate
+    : undefined;
+}
+
+/** 读取上报用 route：优先 Express 路由模板，其次不含查询串的 path */
+function resolveReportRoute(request: Request | undefined): string | undefined {
+  if (!request) return undefined;
+  const candidate = request as unknown as {
+    route?: { path?: unknown };
+    baseUrl?: unknown;
+    path?: unknown;
+  };
+  const route = candidate.route;
+  if (route && typeof route.path === "string" && route.path.length > 0) {
+    const baseUrl =
+      typeof candidate.baseUrl === "string" ? candidate.baseUrl : "";
+    return sanitizeRoutePath(`${baseUrl}${route.path}`);
+  }
+  return sanitizeRoutePath(candidate.path);
+}
+
+/** 读取上报用 HTTP 方法，仅保留合法的大写 token */
+function resolveReportMethod(request: Request | undefined): string | undefined {
+  const method = request?.method;
+  return typeof method === "string" && /^[A-Z]{1,16}$/.test(method)
+    ? method
+    : undefined;
+}
+
+/** 读取上报用用户 ID（不包含用户名、角色、部门等身份信息） */
+function resolveReportUserId(request: Request | undefined): string | undefined {
+  const id = (request as AuthenticatedRequest | undefined)?.user?.id;
+  if (typeof id !== "string" || id.length === 0) return undefined;
+  return id.slice(0, 128);
+}
+
+/** 将任意异常转换为脱敏后的上报 payload */
+function buildErrorReport(
+  exception: unknown,
+  context: ErrorReportContext,
+): ErrorReport {
+  if (exception instanceof Error) {
+    const type = sanitizeErrorText(exception.name, 100) || "Error";
+    const message = sanitizeErrorText(exception.message) || type;
+    const stack = sanitizeStackTrace(exception.stack);
+    return {
+      type,
+      message,
+      ...(stack ? { stack } : {}),
+      context,
+    };
+  }
+
+  let rawMessage: string;
+  if (exception === null) {
+    rawMessage = "null";
+  } else if (
+    typeof exception === "string" ||
+    typeof exception === "number" ||
+    typeof exception === "boolean" ||
+    typeof exception === "bigint" ||
+    typeof exception === "symbol" ||
+    typeof exception === "undefined"
+  ) {
+    rawMessage = String(exception);
+  } else {
+    rawMessage = "Unknown exception";
+  }
+  return {
+    type: "UnknownException",
+    message: sanitizeErrorText(rawMessage) || "Unknown exception",
+    context,
+  };
+}
+
 /**
  * 全局异常过滤器
  *
@@ -101,6 +197,45 @@ function mapPrismaError(
 @Injectable()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
+
+  /** 错误聚合上报器；未配置时使用无操作实现 */
+  private readonly errorReporter: ErrorReporter;
+
+  /**
+   * @param errorReporter - 由 admin-api 在 production 装配的上报器；测试/未配置时为 no-op
+   */
+  constructor(
+    @Optional() @Inject(ERROR_REPORTER) errorReporter?: ErrorReporter,
+  ) {
+    this.errorReporter = errorReporter ?? NOOP_ERROR_REPORTER;
+  }
+
+  /**
+   * 将脱敏后的异常交给聚合上报器
+   *
+   * 上报失败绝不能影响原始错误响应；兼容同步抛错与异步 rejected Promise。
+   *
+   * @param exception - 捕获到的原始异常
+   * @param context - 仅含白名单字段的请求上下文
+   */
+  private reportException(
+    exception: unknown,
+    context: ErrorReportContext,
+  ): void {
+    try {
+      const report = buildErrorReport(exception, context);
+      const result = this.errorReporter.report(report) as unknown;
+      if (
+        result !== null &&
+        (typeof result === "object" || typeof result === "function") &&
+        typeof (result as { then?: unknown }).then === "function"
+      ) {
+        void Promise.resolve(result).catch(() => undefined);
+      }
+    } catch {
+      // 聚合服务故障不得影响原始错误响应
+    }
+  }
 
   /**
    * 记录异常摘要
@@ -139,6 +274,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // 响应已发出时（例如请求超时中间件已写入 503）不能再写第二次，
     // 否则会抛 ERR_HTTP_HEADERS_SENT 并把原错误掩盖掉。
     if (httpResponse.headersSent) return;
+
+    // 日志、错误响应与聚合上报共用同一个 Request-Id
+    const rawRequestId = httpRequest?.headers?.["x-request-id"];
+    const requestId = Array.isArray(rawRequestId)
+      ? rawRequestId[0]
+      : rawRequestId;
 
     // 判断异常类型并获取对应的 HTTP 状态码
     let status =
@@ -240,12 +381,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.debug(`${status} ${message}`);
     }
 
-    // 错误体带上请求 ID：跨域前端通过响应体/响应头拿到它，
-    // 用户报错时可直接与服务端日志关联，不必再靠时间点猜。
-    const rawRequestId = httpRequest?.headers?.["x-request-id"];
-    const requestId = Array.isArray(rawRequestId)
-      ? rawRequestId[0]
-      : rawRequestId;
+    // 5xx 统一进入错误聚合；4xx 属于可预期业务错误，不制造告警噪音。
+    // 上报内容只包含脱敏后的异常摘要与白名单上下文，不传请求对象/请求体/请求头。
+    if (status >= 500) {
+      const context: ErrorReportContext = { statusCode: status };
+      const safeRequestId = resolveReportRequestId(requestId);
+      if (safeRequestId) context.requestId = safeRequestId;
+      const route = resolveReportRoute(httpRequest);
+      if (route) context.route = route;
+      const method = resolveReportMethod(httpRequest);
+      if (method) context.method = method;
+      const userId = resolveReportUserId(httpRequest);
+      if (userId) context.userId = userId;
+      this.reportException(exception, context);
+    }
 
     // 返回统一格式的错误响应
     httpResponse.status(status).json({
