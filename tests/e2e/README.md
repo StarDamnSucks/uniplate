@@ -89,3 +89,10 @@ CI 目录的残留报告混入；`--all` 会按用例身份合并多份报告，
 ## 已知缺口
 
 判定标准包含权限与核心 CRUD 主流程，但当前 `@critical` 仅覆盖认证、会话与两条主导航；RBAC / 数据范围，以及用户、角色、菜单、部门 CRUD 主流程尚未标记 `@critical`。补充或调整这些用例时按上述标准加标签并更新本清单；在此之前，完整套件仍是这些路径的回归手段。
+
+## 认证 fixture 与共享会话（#329）
+
+- **默认已登录的 spec**：从 [`./fixtures/auth`](./fixtures/auth.ts) 导入 `test`，不再在 `test.beforeEach` 里调用 `loginAs()`。每个用例仍使用独立的 `BrowserContext`，但管理员共享会话在同一个 Playwright worker 内只登录一次（[`helpers/admin-session.ts`](./helpers/admin-session.ts)）。
+- **复用方式**：共享会话用独立的 `APIRequestContext` 持有管理员 Cookie，并通过拦截浏览器上下文的 `/api/auth/refresh` 下发访问令牌；Refresh Token 只由共享会话自己轮换，不会把旧 token 发给后端触发复用检测。
+- **单会话策略**：共享会话只存在于当前 worker 进程内存，不落盘、不跨 shard / worker；`apiLogin()` / `loginViaApi()` / `loginAs()` 的默认管理员分支复用同一会话，其他账号仍真实登录。
+- **仍需显式登录**：登录页 / 登录失败 / 登出 / 切换用户等场景继续从 [`./fixtures/base`](./fixtures/base.ts) 导入并调用 `loginAs()` / `tryLogin()`；`auth*`、`data-scope`、`rbac-permissions`、`keyboard-accessibility` 等 spec 保持原行为。

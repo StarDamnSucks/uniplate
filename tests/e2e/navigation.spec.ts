@@ -1,14 +1,9 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 
 /** 应用名称 - 从侧边栏获取，如需修改品牌名只需改此处 */
 const APP_NAME = "Uniplate";
 
 test.describe("侧边栏导航", () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAs(page);
-  });
-
   test("侧边栏显示应用名称", { tag: ["@smoke"] }, async ({ page }) => {
     await page.goto("/dashboard/default");
     // 应用名称显示在侧边栏头部

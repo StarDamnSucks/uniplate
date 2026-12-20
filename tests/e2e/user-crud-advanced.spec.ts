@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import { uniqueId, waitForApiResponse, openRowActions } from "./helpers/common";
 import { E2E_API_URL } from "../shared/e2e-env";
 
@@ -7,7 +6,6 @@ test.describe("用户管理 - 高级操作", () => {
   /** 跟踪本 describe 中创建的用户名，用于 afterEach 自动清理 */
   const createdUsernames: string[] = [];
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/users");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

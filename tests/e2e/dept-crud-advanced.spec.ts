@@ -1,10 +1,8 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import { submitAndExpectSuccess } from "./helpers/common";
 
 test.describe("部门管理 - 高级操作", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/depts");
     await expect(
       page.locator('[data-slot="card-title"]', { hasText: "部门管理" }),
