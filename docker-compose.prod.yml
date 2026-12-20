@@ -250,12 +250,13 @@ services:
     restart: unless-stopped
     # 容器 HEALTHCHECK 继承 Dockerfile.api 的 /health/live（只看进程，失败才重启）；
     # 编排器/负载均衡的就绪检查指向 /health/ready（依赖故障或优雅关闭时 503 摘流）。
-    # 作为 PID 1 转发信号：Nest 的 shutdown hooks 依赖 SIGTERM 才能执行
+    # 作为 PID 1 转发信号：优雅关闭编排依赖 SIGTERM/SIGINT 才能执行
     init: true
-    # 优雅关闭窗口 = statement_timeout(30s) + pool timeout(10s) + 5s 余量：
-    # 正在执行的 SQL 与排队等连接的请求都能在 SIGKILL 前结束，
-    # 否则仍会丢掉正在写的事务与操作日志。
-    stop_grace_period: ${API_STOP_GRACE_PERIOD:-45s}
+    # 优雅关闭窗口 = 在途请求上限 REQUEST_TIMEOUT_MS(30s) + 日志并发 drain(20s)
+    # + 10s 余量。入口先停止接收新请求并等待在途请求，再并发 drain 操作/登录日志，
+    # 最后释放 Prisma/Redis；调大 REQUEST_TIMEOUT_MS 时须同步调大该窗口
+    #（至少请求超时秒数 + 20s），否则仍可能在审计日志落库前被 SIGKILL。
+    stop_grace_period: ${API_STOP_GRACE_PERIOD:-60s}
     environment:
       NODE_ENV: production
       DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
@@ -276,8 +277,8 @@ services:
       # 数据库连接池大小与等待超时（秒）
       DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
       DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
-      # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS，
-      # 并与上面的 stop_grace_period 对齐，避免关闭时被强杀
+      # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS；
+      # stop_grace_period 需覆盖 REQUEST_TIMEOUT_MS + 日志 drain(20s)
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
       # Prisma 慢查询日志阈值（毫秒，0 关闭）；SQL 模板落 pino，不含参数值
       DB_SLOW_QUERY_MS: ${DB_SLOW_QUERY_MS:-200}

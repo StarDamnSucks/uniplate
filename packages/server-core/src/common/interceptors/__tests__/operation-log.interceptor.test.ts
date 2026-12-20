@@ -140,7 +140,7 @@ describe("OperationLogInterceptor", () => {
     });
   });
 
-  it("应用关闭时应等待未完成的日志写入", async () => {
+  it("drain 应等待未完成的日志写入", async () => {
     let resolveCreate: (() => void) | undefined;
     mockWrite.mockImplementationOnce(
       () =>
@@ -170,7 +170,7 @@ describe("OperationLogInterceptor", () => {
     await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
 
     let shutdownDone = false;
-    const shutdown = interceptor.onApplicationShutdown().then(() => {
+    const shutdown = interceptor.drain().then(() => {
       shutdownDone = true;
     });
 

@@ -138,16 +138,22 @@ export class OperationLogInterceptor
   }
 
   /**
-   * 应用关闭时等待所有日志落地
+   * 等待所有在途日志完成构建并入队，再排空投递队列
    *
    * 先等仍在构建中的记录入队，再排空投递队列（含重试与死信写入），
-   * 避免关闭时把还没写完的审计记录直接丢掉。
+   * 避免关闭时把还没写完的审计记录直接丢掉。由入口层在停止接收请求后、
+   * 释放 Prisma/Redis 连接前调用。
    */
-  async onApplicationShutdown(): Promise<void> {
+  async drain(): Promise<void> {
     if (this.pendingBuilds.size > 0) {
       await Promise.allSettled([...this.pendingBuilds]);
     }
     await this.dispatcher.drain();
+  }
+
+  /** 应用关闭钩子：保留兼容能力，确保独立关闭时也会等待日志队列排空 */
+  async onApplicationShutdown(): Promise<void> {
+    await this.drain();
   }
 
   /**

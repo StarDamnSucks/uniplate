@@ -165,7 +165,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
 - 前置网关不在 `127.0.0.1` 时，在 `docker/trusted-proxies/` 下按网关写 `*.conf`（每条 `set_real_ip_from <IP/CIDR>;`）。compose 已默认挂载该目录；不声明时 nginx 会忽略 `X-Forwarded-For`，客户端 IP 全部变成 nginx 自身地址。详见 [docker/trusted-proxies/README.md](docker/trusted-proxies/README.md)。
-- API 的优雅关闭窗口默认 45s（`API_STOP_GRACE_PERIOD`），与 `DB_STATEMENT_TIMEOUT_MS` + `DB_POOL_TIMEOUT` 对齐；调大数据库超时时要同步调大，否则关闭时会被 SIGKILL。
+- API 的优雅关闭窗口默认 60s（`API_STOP_GRACE_PERIOD`）：收到 SIGTERM/SIGINT 后先停止接收新请求并等待在途请求（上限由 `REQUEST_TIMEOUT_MS` 控制，默认 30s），再并发 drain 操作日志与登录日志（上限 20s），最后释放 Prisma/Redis。调大 `REQUEST_TIMEOUT_MS` 时须按「请求超时秒数 + 20s」同步调大该窗口并保留余量，否则仍可能在审计日志落库前被 SIGKILL。
 - 健康检查：`GET /health/live` 只反映进程存活，恒返回 200 且不访问 DB/Redis，镜像 `HEALTHCHECK`（以及 k8s `livenessProbe`）应使用它，依赖抖动不会触发容器重启风暴；`GET /health/ready`（`GET /health` 为兼容别名）并行探测 PostgreSQL 与 Redis，每个依赖独立 1.5s 超时，成功结果缓存 1s、失败结果短缓存 5s，任一依赖不可用或实例进入优雅关闭后立即返回 503，应作为 k8s `readinessProbe` / 负载均衡健康检查。
 - postgres 默认开启 WAL 归档（`archive_mode=on`、`wal_level=replica`、`archive_timeout=60`），归档目录由 `POSTGRES_WAL_ARCHIVE_DIR` 指定（默认 `./backups/wal-archive`，内容等同数据库本身，权限 700）。这是时间点恢复（PITR）的前提；目录需要定期同步到异地存储。验证：`docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "SHOW archive_mode;" -c "SELECT * FROM pg_stat_archiver;"'`。
 - PITR 工具：`pnpm db:basebackup` 生成基线备份（保留 14 天），`DRY_RUN=1 pnpm db:wal:prune` 预览旧 WAL 清理（确认已异地保存后加 `CONFIRM_WAL_PRUNE=yes`），`pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08'` 在临时实例里恢复到指定时间点供核对（不触碰生产数据卷）。逻辑备份/恢复仍是 `pnpm db:backup` / `pnpm db:restore`。
