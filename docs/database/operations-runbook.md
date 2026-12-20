@@ -119,9 +119,9 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET /health` | 汇总：database + redis |
-| `GET /health/live` | 存活探针 |
-| `GET /health/ready` | 就绪探针 |
+| `GET /health` | 汇总健康（`/health/ready` 兼容别名）：database + redis |
+| `GET /health/live` | 存活探针：恒 200，不访问依赖；镜像 `HEALTHCHECK` 与 k8s `livenessProbe` 使用 |
+| `GET /health/ready` | 就绪探针：DB/Redis 并行探测（单依赖 1.5s 超时、成功缓存 1s、失败缓存 5s），依赖不可用或优雅关闭中返回 503；k8s `readinessProbe` / 负载均衡使用 |
 | `GET /metrics` | Prometheus 指标（生产需 `Authorization: Bearer $METRICS_TOKEN`） |
 
 日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。

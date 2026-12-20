@@ -6,6 +6,7 @@
  * - ready 检查 DB/Redis，任一不可用时返回 503；匿名响应只给通用文案，
  *   故障组件只写入服务端日志
  * - /health 与 /health/ready 行为一致（向后兼容）
+ * - 优雅关闭开始后 ready 立即 503，live 仍返回 200
  */
 
 import { INestApplication, Logger } from "@nestjs/common";
@@ -142,5 +143,35 @@ describe("健康检查 (controller)", () => {
     });
 
     await request(app.getHttpServer()).get("/health").expect(503);
+  });
+
+  it("优雅关闭开始后 ready 与 /health 立即返回 503，live 仍返回 200", async () => {
+    const { queryRaw, ping } = await createApp();
+    const health = app.get(HealthService);
+
+    // 先产生一次成功缓存，确认关闭状态优先于缓存
+    await health.checkReadiness();
+    queryRaw.mockClear();
+    ping.mockClear();
+
+    health.beforeApplicationShutdown("SIGTERM");
+
+    await request(app.getHttpServer())
+      .get("/health/ready")
+      .expect(503)
+      .expect((res) => {
+        expect(res.body.code).toBe(10010);
+        expect(res.body.message).toBe("服务暂时不可用，请稍后重试");
+      });
+    await request(app.getHttpServer()).get("/health").expect(503);
+    await request(app.getHttpServer())
+      .get("/health/live")
+      .expect(200)
+      .expect((res) => {
+        expect(res.body.data).toEqual({ status: "ok" });
+      });
+
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(ping).not.toHaveBeenCalled();
   });
 });
