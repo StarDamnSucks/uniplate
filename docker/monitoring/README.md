@@ -99,7 +99,7 @@ node --test scripts/__tests__/monitoring-assets.test.mjs
 | `UniplateLoginLogLost` | 10 分钟 `increase(login_log_lost_total)` > 0 | 登录日志没有死信表，丢失即 critical |
 | `UniplateLogArchiveConflict` | 10 分钟 `increase(log_archive_conflict_total)` > 0 | 归档主键冲突，记录被跳过未删除 |
 | `UniplateThrottlerFallbackActive` | `http_throttler_fallback_active == 1` 持续 2 分钟 | Redis 限流存储不可用，已降级为单进程计数 |
-| `UniplateLogArchiveCronStale` | 超过 26 小时没有新的成功时间，持续 10 分钟 | 应用内日志归档每天 03:00 运行，26 小时 = 日周期 + 2 小时宽限；规则依赖 #355 约定的 `log_archive_last_success_timestamp_seconds` 指标，当前版本尚未导出该序列时不会产生结果 |
+| `UniplateLogArchiveCronStale` | 超过 26 小时没有新的成功时间，持续 10 分钟 | 应用内日志归档每天 03:00 运行，26 小时 = 日周期 + 2 小时宽限；依赖 admin-api 导出的 `log_archive_last_success_timestamp_seconds`，首次成功前不会产生序列 |
 
 5xx 比例与 P95 规则都带 **0.1 req/s** 的最低流量门槛，避免低流量下一条失败请求就把比例推到 100%。业务量低时请降低门槛，或改用绝对错误数告警。
 
@@ -166,9 +166,9 @@ receivers:
 ## 多副本与指标口径说明
 
 - **HTTP 5xx 比例与延迟**：对所有实例做 `sum` 后计算，避免对每个实例的比例再取平均导致失真；按路由排查时使用 `route` 标签（服务端已把未匹配路由归一化为 `unmatched`，不直接使用原始 path）。
-- **操作日志 / 登录日志 / 限流降级**：统计对象在进程内，`instance` 标签区分副本；告警使用 `increase()`/`rate()`，不要用绝对值判断增量，进程重启后累计值会清零。当前 `*_total` 以 Gauge 导出（命名改造见 #355），PromQL 的 `increase` 能识别复位。
+- **操作日志 / 登录日志 / 限流降级**：统计对象在进程内，`instance` 标签区分副本；告警使用 `increase()`/`rate()`，不要用绝对值判断增量，进程重启后累计值会清零。累计指标 `*_total` 以 Counter 导出，`increase()`/`rate()` 能识别复位；`operation_log_pending`、`operation_log_spool_pending` 等当前积压保持 Gauge。
 - **Redis 内存水位**：多副本会各自抓到同一 Redis 的相同指标（`instance` 不同），告警用 `max` 或去重，**不要对内存水位求和**。
-- **日志归档 Cron**：`UniplateLogArchiveCronStale` 依赖 #355 约定导出的 `log_archive_last_success_timestamp_seconds`；在指标上线前规则不会产生结果。上线后请确认 `/metrics` 能看到该序列，并等待一次每日归档成功后再依赖此告警。
+- **日志归档 Cron**：`UniplateLogArchiveCronStale` 依赖 admin-api `/metrics` 导出的 `log_archive_last_success_timestamp_seconds`。上线后请确认 `/metrics` 能看到该序列，并等待一次每日归档成功后再依赖此告警；另可结合 `log_archive_running` 与 `log_archive_running_duration_seconds` 判断任务是否卡死。`LOG_RETENTION_DAYS=0` 关闭保留任务时该序列不会推进，请同时停用此告警。
 
 ## 80% Redis 水位告警演练
 

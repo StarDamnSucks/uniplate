@@ -215,10 +215,10 @@ groups:
 
   - name: uniplate-log-retention
     rules:
-      # 约定指标由 issue #355 补齐：log_archive_last_success_timestamp_seconds
-      # 表示最近一次日志保留 Cron 成功完成的 Unix 时间戳（秒）。
-      # 在指标尚未导出前，本表达式为空向量，不会误报；max_over_time 兼容
-      # 进程重启后 Gauge 清零，process_start_time 给新启动进程 26 小时观察窗。
+      # log_archive_last_success_timestamp_seconds 表示最近一次日志保留 Cron
+      # 成功完成的 Unix 时间戳（秒），由 admin-api 的 /metrics 导出。
+      # max_over_time 兼容进程重启后 Gauge 清零，process_start_time 给新启动
+      # 进程 26 小时观察窗。
       - alert: UniplateLogArchiveCronStale
         expr: |
           (
@@ -239,4 +239,4 @@ groups:
           severity: critical
         annotations:
           summary: "日志归档 Cron 超过 26 小时没有成功"
-          description: "应用内日志归档每天 03:00 运行，26 小时未成功可能表示 Cron 未注册、进程错过调度或持续失败。该规则依赖 #355 约定的 log_archive_last_success_timestamp_seconds 指标；当前版本尚未导出时不会产生结果。"
+          description: "应用内日志归档每天 03:00 运行，26 小时未成功可能表示 Cron 未注册、进程错过调度或持续失败。该指标由 admin-api 的 /metrics 导出；首次成功前不会产生序列。"

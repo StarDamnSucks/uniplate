@@ -138,6 +138,115 @@ export function createSlowQueryHandler(
   };
 }
 
+/**
+ * Prisma 查询指标允许的操作类型
+ *
+ * 只使用 SQL 首个关键字作为标签：原始 SQL 文本包含参数值且基数不可控，
+ * 不能作为 Prometheus 标签。未知语句统一归一为 OTHER。
+ */
+export type PrismaQueryOperation =
+  | "SELECT"
+  | "INSERT"
+  | "UPDATE"
+  | "DELETE"
+  | "BEGIN"
+  | "COMMIT"
+  | "ROLLBACK"
+  | "OTHER";
+
+const PRISMA_QUERY_OPERATIONS = new Set<string>([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "BEGIN",
+  "COMMIT",
+  "ROLLBACK",
+]);
+
+/**
+ * 从 SQL 文本提取首个关键字作为低基数指标标签
+ *
+ * 跳过前导空白、行注释与块注释；`WITH` 等 CTE 或无法识别的语句归为 OTHER。
+ *
+ * @param query - Prisma query 事件里的 SQL 模板
+ * @returns 白名单内的操作类型或 OTHER
+ */
+export function classifyPrismaQuery(query: string): PrismaQueryOperation {
+  let rest = query.trimStart();
+  // 去掉前导 SQL 注释，避免注释后的第一个关键字被误判
+  while (rest.length > 0) {
+    if (rest.startsWith("--")) {
+      const newline = rest.indexOf("\n");
+      if (newline < 0) return "OTHER";
+      rest = rest.slice(newline + 1).trimStart();
+      continue;
+    }
+    if (rest.startsWith("/*")) {
+      const end = rest.indexOf("*/", 2);
+      if (end < 0) return "OTHER";
+      rest = rest.slice(end + 2).trimStart();
+      continue;
+    }
+    break;
+  }
+  const keyword = rest.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase();
+  return keyword && PRISMA_QUERY_OPERATIONS.has(keyword)
+    ? (keyword as PrismaQueryOperation)
+    : "OTHER";
+}
+
+/** Prisma 查询观测回调（操作类型 + 耗时秒） */
+export type PrismaQueryObserver = (
+  operation: PrismaQueryOperation,
+  durationSeconds: number,
+) => void;
+
+/** 跨包注册的 Prisma 查询观测器（admin-api 的指标服务读取） */
+const prismaQueryObservers = new Set<PrismaQueryObserver>();
+
+/**
+ * 注册 Prisma 查询观测器
+ *
+ * 供 admin-api 指标服务注册，包之间不直接依赖 prom-client；返回注销函数。
+ *
+ * @param observer - 查询完成时回调
+ * @returns 注销函数
+ */
+export function registerPrismaQueryObserver(
+  observer: PrismaQueryObserver,
+): () => void {
+  prismaQueryObservers.add(observer);
+  return () => {
+    prismaQueryObservers.delete(observer);
+  };
+}
+
+/**
+ * 通知全部已注册的 Prisma 查询观测器
+ *
+ * 单个观测器异常不能影响查询本身或其它观测器。
+ *
+ * @param operation - SQL 操作类型标签
+ * @param durationSeconds - 查询耗时（秒）
+ */
+export function notifyPrismaQuery(
+  operation: PrismaQueryOperation,
+  durationSeconds: number,
+): void {
+  const safeDuration =
+    Number.isFinite(durationSeconds) && durationSeconds >= 0
+      ? durationSeconds
+      : 0;
+  for (const observer of prismaQueryObservers) {
+    try {
+      observer(operation, safeDuration);
+    } catch {
+      // 指标观测失败不影响查询结果
+    }
+  }
+}
+
 /** 连接池指标快照 */
 export interface PrismaPoolMetrics {
   /** 已打开的连接数 */
@@ -206,16 +315,34 @@ export class PrismaService
 
     // 慢查询阈值在构造时固定：0 表示不注册 query 事件，避免无谓的事件序列化
     const slowQueryMs = resolveSlowQueryThreshold();
+    // 启用指标时需要全部查询耗时（不依赖慢查询阈值），否则只按慢查询开关决定
+    const queryMetricsEnabled = process.env["METRICS_ENABLED"] === "true";
+    const observeQueries = slowQueryMs > 0 || queryMetricsEnabled;
 
     // 1. 创建基类客户端（配置连接池参数提升并发能力）
     super({
       datasources: {
         db: { url: buildDatabaseUrl(process.env["DATABASE_URL"]) },
       },
-      ...(slowQueryMs > 0
+      ...(observeQueries
         ? { log: [{ emit: "event" as const, level: "query" as const }] }
         : {}),
     });
+
+    // 查询耗时指标：使用 query 事件（引擎侧耗时），标签只保留操作类型白名单
+    if (queryMetricsEnabled) {
+      (
+        this.$on as (
+          event: "query",
+          listener: (event: SlowQueryEvent) => void,
+        ) => void
+      )("query", (event) => {
+        notifyPrismaQuery(
+          classifyPrismaQuery(event.query),
+          event.duration / 1000,
+        );
+      });
+    }
 
     // 慢查询日志：$on 走基类客户端，日志经 pino 输出
     if (slowQueryMs > 0) {

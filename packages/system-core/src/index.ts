@@ -44,7 +44,9 @@ export { RBAC_CACHE_STATS } from "./rbac/rbac-cache.service";
 export {
   LOG_ARCHIVE_CONFLICT_METRIC,
   LOG_ARCHIVE_CONFLICT_METRIC_TTL_SECONDS,
+  LOG_ARCHIVE_STATS,
 } from "./log/log-retention.metrics";
+export type { LogArchiveStats } from "./log/log-retention.metrics";
 
 // ── 响应辅助 ──
 export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";

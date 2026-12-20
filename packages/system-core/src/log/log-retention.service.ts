@@ -134,19 +134,43 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
         // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
         if (days <= 0) return;
 
-        await this.runWithRetry("定时归档过期日志失败", () =>
-          this.cleanup(days),
-        );
+        const startedAtMs = Date.now();
+        this.metrics.beginRun(startedAtMs);
+        let succeeded = false;
+        try {
+          const archive = await this.runWithRetry(
+            "定时归档过期日志失败",
+            () => this.cleanup(days),
+          );
+          if (archive.value) {
+            this.metrics.recordArchived(
+              archive.value.operationLogs,
+              archive.value.loginLogs,
+            );
+          }
 
-        // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
-        const archiveDays =
-          env.LOG_ARCHIVE_RETENTION_DAYS ??
-          DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
-        if (archiveDays <= 0) return;
-
-        await this.runWithRetry("定时清理归档日志失败", () =>
-          this.purgeArchives(archiveDays),
-        );
+          // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
+          let purgeOk = true;
+          const archiveDays =
+            env.LOG_ARCHIVE_RETENTION_DAYS ??
+            DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
+          if (archiveDays > 0) {
+            const purge = await this.runWithRetry(
+              "定时清理归档日志失败",
+              () => this.purgeArchives(archiveDays),
+            );
+            if (purge.value) {
+              this.metrics.recordPurged(
+                purge.value.operationLogs,
+                purge.value.loginLogs,
+              );
+            }
+            purgeOk = purge.ok;
+          }
+          succeeded = archive.ok && purgeOk;
+        } finally {
+          this.metrics.finishRun(startedAtMs, succeeded);
+        }
       },
     );
   }
@@ -160,19 +184,19 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    * @param failureMessage - 失败日志文案
    * @param task - 要执行的任务
    */
-  private async runWithRetry(
+  private async runWithRetry<T>(
     failureMessage: string,
-    task: () => Promise<unknown>,
-  ): Promise<void> {
+    task: () => Promise<T>,
+  ): Promise<{ ok: boolean; value?: T }> {
     for (
       let attempt = 1;
       attempt <= LogRetentionService.RETRY_MAX_ATTEMPTS;
       attempt++
     ) {
-      if (this.scheduler.isStopped) return;
+      if (this.scheduler.isStopped) return { ok: false };
       try {
-        await task();
-        return;
+        const value = await task();
+        return { ok: true, value };
       } catch (error) {
         this.logger.error(
           failureMessage,
@@ -181,11 +205,12 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
         if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) {
           // 异常已由重试循环兜底，但 span 仍应体现任务最终失败
           recordActiveSpanError(error);
-          return;
+          return { ok: false };
         }
         await this.sleep(LogRetentionService.RETRY_BASE_DELAY_MS * attempt);
       }
     }
+    return { ok: false };
   }
 
   /**
