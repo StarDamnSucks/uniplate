@@ -1,0 +1,61 @@
+# Uniplate Prometheus 抓取与告警规则参考配置
+#
+# 使用前按部署环境调整 targets / 凭据挂载路径，完整步骤见
+# docker/monitoring/README.md：
+#   1. 把本文件挂载为 /etc/prometheus/prometheus.yml；
+#   2. 把 *-alerts.yml 挂载为 /etc/prometheus/rules/<文件名>；
+#   3. 把 admin-api 的 METRICS_TOKEN 单独写入只读文件
+#      /etc/prometheus/uniplate-metrics-token（不要提交到仓库）；
+#   4. 部署 blackbox-exporter（配置见同目录 blackbox.yml），让
+#      uniplate-health job 主动探测 /health/ready。不使用时可删除该 job
+#      与 api-alerts.yml 中两条 HealthProbe 告警。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/api-alerts.yml
+  - /etc/prometheus/rules/redis-alerts.yml
+  - /etc/prometheus/rules/backup-alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+
+  # 业务指标：admin-api 必须设置 METRICS_ENABLED=true 与 METRICS_TOKEN。
+  # 多副本时在 targets 中列出每个实例，告警与面板按 instance 区分。
+  - job_name: uniplate-api
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/uniplate-metrics-token
+    static_configs:
+      - targets: ["api:8080"]
+        labels:
+          service: uniplate-api
+
+  # 主动就绪探测：/health/ready 会检查 PostgreSQL 与 Redis，失败返回 503。
+  # 这只影响告警，不能替代容器自身的 liveness/readiness 探针。
+  - job_name: uniplate-health
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://api:8080/health/ready
+        labels:
+          service: uniplate-api
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # 可选：通过 node_exporter 的 textfile collector 采集备份 Cron 指标。
+  # 使用 backup-alerts.yml 时，把 node-exporter 换成本机/主机 exporter 地址。
+  # - job_name: node-exporter
+  #   static_configs:
+  #     - targets: ["node-exporter:9100"]

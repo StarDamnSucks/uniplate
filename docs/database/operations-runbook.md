@@ -149,7 +149,8 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
 `INFO`、`SLOWLOG LEN` 与归档冲突计数，转换成 Prometheus Gauge
 （`METRICS_ENABLED=true` 时）。
-告警规则、Grafana 面板与 80% 水位演练步骤见 `docker/monitoring/`。
+Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
+[`docker/monitoring/README.md`](../../docker/monitoring/README.md)。
 
 | 指标 | 含义 | 建议阈值 |
 | --- | --- | --- |

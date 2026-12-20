@@ -52,23 +52,11 @@ journalctl -u uniplate-db-backup.service -n 100 --no-pager
 - **Webhook**：`BACKUP_WEBHOOK_URL` 接 Slack 兼容的 `{"text": ...}`；默认只在失败时发送，`BACKUP_ALERT_ON_SUCCESS=true` 可改为每天都发。
 - **Prometheus**：node_exporter 开启 `--collector.textfile.directory`，指标文件由备份写入。
 
-告警规则示例：
-
-```yaml
-- alert: UniplateDbBackupStale
-  expr: time() - uniplate_db_backup_last_success_timestamp_seconds > 30 * 3600
-  for: 10m
-  labels: { severity: critical }
-  annotations:
-    summary: Uniplate 数据库超过 30 小时没有成功备份
-
-- alert: UniplateDbBackupFailed
-  expr: uniplate_db_backup_last_attempt_success == 0
-  for: 5m
-  labels: { severity: critical }
-  annotations:
-    summary: Uniplate 最近一次数据库备份失败
-```
+告警规则见 [`docker/monitoring/prometheus/backup-alerts.yml`](../monitoring/prometheus/backup-alerts.yml)：
+`UniplateDbBackupFailed` 在最近一次备份失败时触发，`UniplateDbBackupCronMissed`
+在超过 30 小时没有成功备份（Cron/Timer 未运行或持续失败）时触发。
+Prometheus 抓取与 node_exporter textfile collector 接入步骤见
+[`docker/monitoring/README.md`](../monitoring/README.md)。
 
 也可以直接跑新鲜度检查（cron/巡检/上线检查）：
 

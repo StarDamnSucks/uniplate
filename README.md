@@ -184,6 +184,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 
 ### 监控与告警
 
+完整的 Prometheus 抓取、黑盒健康探测、Alertmanager 规则与 Grafana 面板接入步骤见 [docker/monitoring/README.md](docker/monitoring/README.md)。所有阈值均为起始值，需按实际流量与 SLO 调整：
+
+- [Prometheus 抓取示例](docker/monitoring/prometheus/prometheus.yml) 与 [blackbox 健康探测配置](docker/monitoring/prometheus/blackbox.yml)
+- 告警规则：[API / 健康检查 / 操作日志 / Cron](docker/monitoring/prometheus/api-alerts.yml)、[Redis](docker/monitoring/prometheus/redis-alerts.yml)、[数据库备份 Cron](docker/monitoring/prometheus/backup-alerts.yml)
+- Grafana 面板：[Uniplate API 概览](docker/monitoring/grafana/uniplate-dashboard.json)、[Uniplate Redis](docker/monitoring/grafana/redis-dashboard.json)
+
 `METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入：投递前先落本地 spool，写入失败会重试、重试耗尽后进入死信表，在线表或死信确认成功后才删除 spool 文件；相关指标：
 
 | 指标 | 含义 | 建议告警 |
