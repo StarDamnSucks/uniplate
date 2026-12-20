@@ -39,6 +39,7 @@ import {
 } from "@uniplate/server-core";
 import { LoginLogWriter } from "@uniplate/system-core";
 import { registerGracefulShutdown } from "@/config/graceful-shutdown";
+import { HealthService } from "@/health.service";
 
 // BigInt 序列化在 ResponseTransformInterceptor 中处理，避免修改全局原型影响第三方库
 
@@ -140,11 +141,13 @@ async function bootstrap() {
   const port = env.PORT;
   const operationLogs = app.get(OperationLogInterceptor);
   const loginLogs = app.get(LoginLogWriter);
+  const health = app.get(HealthService);
   await app.listen(port);
   // 关闭顺序需显式编排：停止接收请求并等待在途请求 → 并发 drain 日志 →
   // app.close() 释放 Prisma/Redis，避免 Nest 默认的 onModuleDestroy 先断开连接
   registerGracefulShutdown({
     httpServer: app.getHttpServer(),
+    onShutdownStart: () => health.beforeApplicationShutdown(),
     drains: [() => operationLogs.drain(), () => loginLogs.drain()],
     closeApp: () => app.close(),
   });

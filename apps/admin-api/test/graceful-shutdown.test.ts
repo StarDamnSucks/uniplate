@@ -58,6 +58,9 @@ describe("优雅关闭编排", () => {
 
     const shutdown = shutdownGracefully({
       httpServer: server,
+      onShutdownStart: () => {
+        events.push("shutdown.start");
+      },
       drains: [
         async () => {
           events.push("drain.operation.start");
@@ -85,6 +88,10 @@ describe("优雅关闭编排", () => {
 
     // 登录日志先完成，操作日志仍被挂起：证明两个 drain 并行且都早于 app.close
     await vi.waitFor(() => expect(events).toContain("drain.login.done"));
+    expect(events[0]).toBe("shutdown.start");
+    expect(events.indexOf("shutdown.start")).toBeLessThan(
+      events.indexOf("http.close"),
+    );
     expect(events).toContain("http.closed");
     expect(events.indexOf("http.closed")).toBeLessThan(
       events.indexOf("drain.operation.start"),

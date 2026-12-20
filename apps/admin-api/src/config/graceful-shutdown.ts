@@ -29,6 +29,8 @@ export interface GracefulShutdownOptions {
   drains: ReadonlyArray<() => Promise<void>>;
   /** 关闭应用并释放 Prisma/Redis 等资源 */
   closeApp: () => Promise<void>;
+  /** 在关闭 HTTP 监听前同步执行（例如标记 readiness 摘流） */
+  onShutdownStart?: () => void;
 }
 
 /** 信号注册所需的最小进程接口（便于单测注入） */
@@ -113,6 +115,12 @@ export async function shutdownGracefully(
   options: GracefulShutdownOptions,
 ): Promise<void> {
   const errors: unknown[] = [];
+
+  try {
+    options.onShutdownStart?.();
+  } catch (error) {
+    errors.push(error);
+  }
 
   try {
     await closeHttpServer(options.httpServer);

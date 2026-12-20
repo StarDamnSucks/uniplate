@@ -21,6 +21,7 @@ import {
   PrismaOperationLogWriter,
 } from "@uniplate/system-core";
 import { AppModule } from "@/app.module";
+import { HealthService } from "@/health.service";
 import { MockJwtGuard } from "./helpers/mock-jwt-guard";
 import {
   AllowAllPermissionsGuard,
@@ -94,6 +95,9 @@ describe("AppModule 装配", () => {
         OperationLogInterceptor,
       ]);
       expect(config.getGlobalInterceptors()).toContain(operationLogInterceptor);
+      expect(moduleRef.get(HealthService, { strict: false })).toBeInstanceOf(
+        HealthService,
+      );
       expect(
         config.getGlobalGuards().map((guard) => guard.constructor),
       ).toEqual([
