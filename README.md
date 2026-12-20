@@ -131,9 +131,11 @@ pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根�
 | E2E flaky 摘要 | `pnpm test:e2e:flaky`（在 `pnpm test:e2e` 后运行） |
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
-| 覆盖率门禁 | `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage` |
+| 覆盖率门禁 | `pnpm test:api:cov && pnpm -F admin-api test:integration && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage` |
 
 E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每次运行会自动重置 / seed 测试库（不影响开发库）。更多细节见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+API 覆盖率会合并单测与集成测试结果：`pnpm test:api:cov` 产出各包单测覆盖率，`pnpm -F admin-api test:integration` 产出 `apps/admin-api/coverage-integration/`，`pnpm merge:coverage` 将其合并到 `coverage/merged/<包>/` 供 `pnpm check:coverage` 校验；`admin-web` 仍使用单测覆盖率。集成覆盖率排除项（入口、公共出口、测试文件与纯 DTO）在 `apps/admin-api/vitest.integration.config.ts` 中显式列出。
 
 CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
 

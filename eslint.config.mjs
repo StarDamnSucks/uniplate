@@ -14,6 +14,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/dist/**",
       "**/coverage/**",
+      "**/coverage-integration/**",
       "**/playwright-report/**",
       "**/test-results/**",
       "**/.turbo/**",
