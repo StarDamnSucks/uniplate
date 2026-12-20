@@ -6,6 +6,58 @@ import {
 } from "@nestjs/common";
 import Redis from "ioredis";
 
+/** Redis 命令耗时观测回调（命令名 + 耗时秒） */
+export type RedisCommandObserver = (
+  command: string,
+  durationSeconds: number,
+) => void;
+
+/** 跨包注册的 Redis 命令观测器（admin-api 的指标服务读取） */
+const redisCommandObservers = new Set<RedisCommandObserver>();
+
+/**
+ * 注册 Redis 命令观测器
+ *
+ * 供 admin-api 指标服务注册，包之间不直接依赖 prom-client；返回注销函数。
+ *
+ * @param observer - 命令完成（成功或失败）时回调
+ * @returns 注销函数
+ */
+export function registerRedisCommandObserver(
+  observer: RedisCommandObserver,
+): () => void {
+  redisCommandObservers.add(observer);
+  return () => {
+    redisCommandObservers.delete(observer);
+  };
+}
+
+/**
+ * 通知全部已注册的 Redis 命令观测器
+ *
+ * 命令名必须来自 RedisService 内部的固定白名单，不能使用用户输入；
+ * 单个观测器异常不影响命令结果。
+ *
+ * @param command - 命令名标签
+ * @param durationSeconds - 命令往返耗时（秒）
+ */
+export function notifyRedisCommand(
+  command: string,
+  durationSeconds: number,
+): void {
+  const safeDuration =
+    Number.isFinite(durationSeconds) && durationSeconds >= 0
+      ? durationSeconds
+      : 0;
+  for (const observer of redisCommandObservers) {
+    try {
+      observer(command, safeDuration);
+    } catch {
+      // 指标观测失败不影响 Redis 命令结果
+    }
+  }
+}
+
 /**
  * INCR + 首次设置过期的原子脚本
  *
@@ -149,42 +201,76 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return Number(await this.ensureClient().slowlog("LEN"));
   }
 
+  /**
+   * 测量 Redis 连通性（供 /metrics 抓取时计算 ping 延迟）
+   *
+   * @returns PING 成功时的 "PONG"
+   */
+  async ping(): Promise<string> {
+    return this.timed("ping", () => this.ensureClient().ping());
+  }
+
+  /**
+   * 计时执行一条 Redis 命令
+   *
+   * 命令名由调用方传入固定白名单字面量；没有观测器时直接执行，无计时开销。
+   */
+  private async timed<T>(command: string, run: () => Promise<T>): Promise<T> {
+    if (redisCommandObservers.size === 0) return run();
+    const started = process.hrtime.bigint();
+    try {
+      return await run();
+    } finally {
+      const durationSeconds =
+        Number(process.hrtime.bigint() - started) / 1_000_000_000;
+      notifyRedisCommand(command, durationSeconds);
+    }
+  }
+
   // ─── 基础操作 ───
 
   /** 设置值（支持 TTL） */
   async set(key: string, value: string, ttl?: number): Promise<void> {
-    // ttl 为 0/负数时视为不过期：SET EX 0 会被 Redis 拒绝，而负数更会直接报错
-    if (ttl !== undefined && ttl > 0) {
-      await this.ensureClient().set(key, value, "EX", ttl);
-    } else {
-      await this.ensureClient().set(key, value);
-    }
+    await this.timed("set", async () => {
+      // ttl 为 0/负数时视为不过期：SET EX 0 会被 Redis 拒绝，而负数更会直接报错
+      if (ttl !== undefined && ttl > 0) {
+        await this.ensureClient().set(key, value, "EX", ttl);
+      } else {
+        await this.ensureClient().set(key, value);
+      }
+    });
   }
 
   /** 获取值 */
   async get(key: string): Promise<string | null> {
-    return this.ensureClient().get(key);
+    return this.timed("get", () => this.ensureClient().get(key));
   }
 
   /** 删除 */
   async del(key: string): Promise<void> {
-    await this.ensureClient().del(key);
+    await this.timed("del", async () => {
+      await this.ensureClient().del(key);
+    });
   }
 
   /** 判断存在 */
   async exists(key: string): Promise<boolean> {
-    const result = await this.ensureClient().exists(key);
+    const result = await this.timed("exists", () =>
+      this.ensureClient().exists(key),
+    );
     return result === 1;
   }
 
   /** 设置过期时间 */
   async expire(key: string, seconds: number): Promise<void> {
-    await this.ensureClient().expire(key, seconds);
+    await this.timed("expire", async () => {
+      await this.ensureClient().expire(key, seconds);
+    });
   }
 
   /** 获取剩余 TTL（秒） */
   async ttl(key: string): Promise<number> {
-    return this.ensureClient().ttl(key);
+    return this.timed("ttl", () => this.ensureClient().ttl(key));
   }
 
   // ─── 原子操作 ───
@@ -196,17 +282,19 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * EXPIRE NX 仅在 key 没有 TTL 时设置，确保不会覆盖已有的过期时间
    */
   async incr(key: string, ttl?: number): Promise<number> {
-    // H7: 使用 Lua 脚本保证 INCR + EXPIRE 的原子性，避免竞态条件
-    if (ttl) {
-      const result = (await this.ensureClient().eval(
-        INCR_WITH_TTL_LUA,
-        1,
-        key,
-        String(ttl),
-      )) as number;
-      return result;
-    }
-    return this.ensureClient().incr(key);
+    return this.timed("incr", async () => {
+      // H7: 使用 Lua 脚本保证 INCR + EXPIRE 的原子性，避免竞态条件
+      if (ttl) {
+        const result = (await this.ensureClient().eval(
+          INCR_WITH_TTL_LUA,
+          1,
+          key,
+          String(ttl),
+        )) as number;
+        return result;
+      }
+      return this.ensureClient().incr(key);
+    });
   }
 
   /**
@@ -223,44 +311,46 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async execBatch(commands: RedisBatchCommand[]): Promise<void> {
     if (commands.length === 0) return;
 
-    for (
-      let offset = 0;
-      offset < commands.length;
-      offset += RedisService.BATCH_CHUNK_SIZE
-    ) {
-      const chunk = commands.slice(
-        offset,
-        offset + RedisService.BATCH_CHUNK_SIZE,
-      );
-      const pipeline = this.ensureClient().pipeline();
-      for (const command of chunk) {
-        if (command.op === "incr") {
-          if (command.ttl) {
-            pipeline.eval(
-              INCR_WITH_TTL_LUA,
-              1,
-              command.key,
-              String(command.ttl),
-            );
+    await this.timed("execBatch", async () => {
+      for (
+        let offset = 0;
+        offset < commands.length;
+        offset += RedisService.BATCH_CHUNK_SIZE
+      ) {
+        const chunk = commands.slice(
+          offset,
+          offset + RedisService.BATCH_CHUNK_SIZE,
+        );
+        const pipeline = this.ensureClient().pipeline();
+        for (const command of chunk) {
+          if (command.op === "incr") {
+            if (command.ttl) {
+              pipeline.eval(
+                INCR_WITH_TTL_LUA,
+                1,
+                command.key,
+                String(command.ttl),
+              );
+            } else {
+              pipeline.incr(command.key);
+            }
           } else {
-            pipeline.incr(command.key);
+            pipeline.del(command.key);
           }
-        } else {
-          pipeline.del(command.key);
         }
-      }
 
-      // ioredis pipeline.exec() 返回 [[err, result], ...]，错误不抛出
-      const results = await pipeline.exec();
-      const failure = results?.find(([error]) => error);
-      if (failure?.[0]) throw failure[0];
-    }
+        // ioredis pipeline.exec() 返回 [[err, result], ...]，错误不抛出
+        const results = await pipeline.exec();
+        const failure = results?.find(([error]) => error);
+        if (failure?.[0]) throw failure[0];
+      }
+    });
   }
 
   // ─── Set 操作 ───
 
   /** 获取集合所有成员（权限缓存按用户读取） */
   async setMembers(key: string): Promise<string[]> {
-    return this.ensureClient().smembers(key);
+    return this.timed("setMembers", () => this.ensureClient().smembers(key));
   }
 }

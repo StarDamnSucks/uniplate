@@ -2,6 +2,7 @@ import { Logger } from "@nestjs/common";
 import { CronExpression } from "@nestjs/schedule";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { LogRetentionService } from "../log-retention.service";
+import { LOG_ARCHIVE_STATS } from "../log-retention.metrics";
 
 type ArchiveResult = { deleted: number; inserted: number; conflicted?: number };
 type PurgeResult = { deleted: number };
@@ -720,5 +721,102 @@ describe("LogRetentionService 定时任务", () => {
     await service.handleCron();
 
     expect(cleanup).not.toHaveBeenCalled();
+  });
+});
+
+describe("LogRetentionService 定时归档指标", () => {
+  let prisma: ReturnType<typeof createPrisma>;
+  let redis: ReturnType<typeof createRedis>;
+  let service: LogRetentionService;
+
+  /** 重置共享统计，避免用例间相互污染 */
+  function resetArchiveStats(): void {
+    Object.assign(LOG_ARCHIVE_STATS, {
+      lastSuccessTimestampSeconds: 0,
+      lastDurationSeconds: 0,
+      running: false,
+      runningStartedAtMs: 0,
+      archivedOperationRows: 0,
+      archivedLoginRows: 0,
+      purgedOperationRows: 0,
+      purgedLoginRows: 0,
+    });
+  }
+
+  beforeEach(() => {
+    resetArchiveStats();
+    prisma = createPrisma();
+    redis = createRedis();
+    service = new LogRetentionService(prisma as any, redis as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    resetArchiveStats();
+  });
+
+  it("成功运行应更新最近成功时间、耗时与归档/清理行数", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "365");
+    prisma.queue.push({ deleted: 2, inserted: 2 }, { deleted: 1, inserted: 1 });
+    prisma.purgeQueue.push({ deleted: 4 }, { deleted: 3 });
+
+    await service.handleCron();
+
+    expect(LOG_ARCHIVE_STATS.running).toBe(false);
+    expect(LOG_ARCHIVE_STATS.runningStartedAtMs).toBe(0);
+    expect(LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds).toBeGreaterThan(0);
+    expect(LOG_ARCHIVE_STATS.lastDurationSeconds).toBeGreaterThanOrEqual(0);
+    expect(LOG_ARCHIVE_STATS.archivedOperationRows).toBe(2);
+    expect(LOG_ARCHIVE_STATS.archivedLoginRows).toBe(1);
+    expect(LOG_ARCHIVE_STATS.purgedOperationRows).toBe(4);
+    expect(LOG_ARCHIVE_STATS.purgedLoginRows).toBe(3);
+  });
+
+  it("归档失败应重置运行状态且不推进最近成功时间", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "0");
+    LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds = 123;
+    vi.spyOn(service, "cleanup").mockRejectedValue(new Error("boom"));
+    vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    (service as any).sleep = vi.fn().mockResolvedValue(undefined);
+
+    await service.handleCron();
+
+    expect(LOG_ARCHIVE_STATS.running).toBe(false);
+    expect(LOG_ARCHIVE_STATS.runningStartedAtMs).toBe(0);
+    expect(LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds).toBe(123);
+    expect(LOG_ARCHIVE_STATS.lastDurationSeconds).toBeGreaterThanOrEqual(0);
+  });
+
+  it("归档表清理失败时不算完整成功", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "365");
+    prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
+    vi.spyOn(service, "purgeArchives").mockRejectedValue(
+      new Error("purge boom"),
+    );
+    vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    (service as any).sleep = vi.fn().mockResolvedValue(undefined);
+
+    await service.handleCron();
+
+    expect(LOG_ARCHIVE_STATS.running).toBe(false);
+    expect(LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds).toBe(0);
+  });
+
+  it("关闭整套保留任务时不更新任何统计", async () => {
+    vi.stubEnv("LOG_RETENTION_DAYS", "0");
+    LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds = 123;
+
+    await service.handleCron();
+
+    expect(LOG_ARCHIVE_STATS).toMatchObject({
+      lastSuccessTimestampSeconds: 123,
+      lastDurationSeconds: 0,
+      running: false,
+      runningStartedAtMs: 0,
+    });
   });
 });

@@ -119,9 +119,9 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET /health` | 汇总：database + redis |
-| `GET /health/live` | 存活探针 |
-| `GET /health/ready` | 就绪探针 |
+| `GET /health` | 汇总健康（`/health/ready` 兼容别名）：database + redis |
+| `GET /health/live` | 存活探针：恒 200，不访问依赖；镜像 `HEALTHCHECK` 与 k8s `livenessProbe` 使用 |
+| `GET /health/ready` | 就绪探针：DB/Redis 并行探测（单依赖 1.5s 超时、成功缓存 1s、失败缓存 5s），依赖不可用或优雅关闭中返回 503；k8s `readinessProbe` / 负载均衡使用 |
 | `GET /metrics` | Prometheus 指标（生产需 `Authorization: Bearer $METRICS_TOKEN`） |
 
 日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。
@@ -147,8 +147,20 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 ### Redis 运行指标、告警与降级
 
 Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
-`INFO`、`SLOWLOG LEN` 与归档冲突计数，转换成 Prometheus Gauge
-（`METRICS_ENABLED=true` 时）。
+`INFO`、`SLOWLOG LEN`、PING 延迟与归档冲突计数，转换成 Prometheus 指标
+（`METRICS_ENABLED=true` 时）。依赖与后台任务指标包括：
+
+| 指标 | 含义 |
+| --- | --- |
+| `db_pool_connections_open/used/available/waiting` | Prisma 连接池已打开、使用中、空闲与等待获取连接的查询数 |
+| `db_query_duration_seconds{operation}` | Prisma 查询耗时直方图，`operation` 为 SELECT/INSERT/UPDATE/DELETE/BEGIN/COMMIT/ROLLBACK/OTHER |
+| `redis_ping_duration_seconds` | 最近一次抓取时 PING Redis 的往返耗时（秒） |
+| `redis_command_duration_seconds{command}` | RedisService 命令往返耗时直方图，命令名固定白名单（不含用户输入） |
+| `log_archive_last_success_timestamp_seconds` | 最近一次日志保留 Cron 完整成功的 Unix 时间戳（秒，0=尚未成功） |
+| `log_archive_last_duration_seconds` / `log_archive_running` / `log_archive_running_duration_seconds` | 最近一次运行耗时、是否运行中与已持续时长（判断卡死） |
+| `log_archive_archived_rows_total{domain}` / `log_archive_purged_rows_total{domain}` | 定时归档移出在线表、定时清理归档表的累计行数（domain=operation/login） |
+| `log_archive_conflict_total` | 归档主键冲突累计数（Redis 计数，7 天滚动 TTL，导出为 Counter） |
+
 Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 [`docker/monitoring/README.md`](../../docker/monitoring/README.md)。
 
