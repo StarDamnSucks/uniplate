@@ -1,0 +1,12 @@
+# blackbox-exporter 配置：供 prometheus.yml 的 uniplate-health job 使用。
+# 启动方式（示例）：
+#   blackbox-exporter --config.file=/etc/blackbox/blackbox.yml
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      # 默认仅 2xx 成功：/health/ready 在 PostgreSQL 或 Redis 不可用时返回 503。
+      valid_status_codes: []
+      follow_redirects: false

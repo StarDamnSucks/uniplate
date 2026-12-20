@@ -1,0 +1,27 @@
+# 数据库备份 Cron/Timer 告警规则
+#
+# 指标由 scripts/db-backup.sh / db-backup-cron.sh 通过 node_exporter 的
+# textfile collector 写出；采集方式与备份安装步骤见 docker/backup/README.md。
+# 若未抓取 node_exporter 指标，下面的表达式为空，不会误报。
+groups:
+  - name: uniplate-backup
+    rules:
+      - alert: UniplateDbBackupFailed
+        expr: uniplate_db_backup_last_attempt_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate 最近一次数据库备份失败"
+          description: "node_exporter textfile 指标显示最近一次备份失败（last_attempt_success=0）。检查备份任务日志、磁盘空间、加密密钥与 rclone 远端。"
+
+      # 备份按天运行；30 小时 = 24 小时周期 + 6 小时宽限。Cron / systemd timer
+      # 没有运行、任务被锁跳过或持续失败都会让最后一次成功时间变旧。
+      - alert: UniplateDbBackupCronMissed
+        expr: time() - max(uniplate_db_backup_last_success_timestamp_seconds) > 30 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate 数据库超过 30 小时没有成功备份"
+          description: "最近成功时间超过 30 小时（24 小时周期 + 6 小时宽限），表示备份 Cron/Timer 未运行或持续失败。检查 uniplate-db-backup.timer（或 /etc/cron.d/uniplate-db-backup）、任务日志与 BACKUP_METRICS_FILE。"
