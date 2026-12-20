@@ -23,15 +23,16 @@ import {
 } from "testcontainers";
 import path from "path";
 import fs from "fs";
-import os from "os";
+import type { TestProject } from "vitest/node";
 import { execPsqlWithRetry } from "./psql-retry";
+import {
+  TEST_CONNECTION_FILE_KEY,
+  createTestConnectionFilePath,
+  removeTestConnectionFile,
+  writeTestConnectionFile,
+} from "./testcontainers-connection";
 
 // ─── 常量 ───
-
-const TEST_CONNECTION_FILE = path.join(
-  os.tmpdir(),
-  "uniplate-testcontainers-connection.json",
-);
 
 /** migrations 目录（process.cwd() ≈ apps/admin-api，此处不可使用 __dirname） */
 const MIGRATIONS_DIR = path.resolve(
@@ -55,7 +56,14 @@ let network: StartedNetwork;
 // setup() — vitest globalSetup 入口
 // ═══════════════════════════════════════════════════════════════════
 
-export async function setup(): Promise<() => Promise<void>> {
+export async function setup(
+  project: Pick<TestProject, "provide">,
+): Promise<() => Promise<void>> {
+  // 每次运行生成独立连接文件，并通过 Vitest 上下文把路径传给 worker；
+  // teardown 只持有并清理本次 setup 创建的文件，不能使用全局固定路径。
+  const testConnectionFile = createTestConnectionFilePath();
+  project.provide(TEST_CONNECTION_FILE_KEY, testConnectionFile);
+
   // CI 使用 workflow service 容器：跳过 Testcontainers，复用 migrate:deploy 建好的库
   if (process.env["INTEGRATION_USE_SERVICE"] === "1") {
     const databaseUrl = process.env["DATABASE_URL"];
@@ -65,18 +73,10 @@ export async function setup(): Promise<() => Promise<void>> {
         "INTEGRATION_USE_SERVICE=1 时必须提供 DATABASE_URL 与 REDIS_URL",
       );
     }
-    fs.writeFileSync(
-      TEST_CONNECTION_FILE,
-      JSON.stringify({ databaseUrl, redisUrl }),
-      "utf-8",
-    );
+    writeTestConnectionFile(testConnectionFile, { databaseUrl, redisUrl });
     console.log("🐳 复用 CI service 数据库，跳过 Testcontainers\n");
     return async () => {
-      try {
-        fs.unlinkSync(TEST_CONNECTION_FILE);
-      } catch {
-        /* ignore */
-      }
+      removeTestConnectionFile(testConnectionFile);
     };
   }
 
@@ -137,11 +137,7 @@ export async function setup(): Promise<() => Promise<void>> {
     console.log(`  📋 REDIS_URL: ${redisUrl}`);
 
     // 5. 写入临时文件（globalSetup → workers 跨进程通信）
-    fs.writeFileSync(
-      TEST_CONNECTION_FILE,
-      JSON.stringify({ databaseUrl, redisUrl }),
-      "utf-8",
-    );
+    writeTestConnectionFile(testConnectionFile, { databaseUrl, redisUrl });
 
     // 6. 设置环境变量（当前进程 + 子进程继承）
     process.env["DATABASE_URL"] = databaseUrl;
@@ -157,11 +153,7 @@ export async function setup(): Promise<() => Promise<void>> {
     // 写入错误标记供 worker 诊断，但必须让整轮失败：
     // 若静默继续，worker 会退回 process.env.DATABASE_URL 并对该库执行
     // resetDatabase()（DELETE 全表），可能清空开发/共享测试库。
-    fs.writeFileSync(
-      TEST_CONNECTION_FILE,
-      JSON.stringify({ error: err.message }),
-      "utf-8",
-    );
+    writeTestConnectionFile(testConnectionFile, { error: err.message });
     process.env["INTEGRATION_TEST"] = "false";
     await pgContainer?.stop().catch(() => undefined);
     await redisContainer?.stop().catch(() => undefined);
@@ -192,11 +184,7 @@ export async function setup(): Promise<() => Promise<void>> {
     } catch (e: any) {
       console.warn("  ⚠️  网络清理失败:", e.message);
     }
-    try {
-      fs.unlinkSync(TEST_CONNECTION_FILE);
-    } catch {
-      /* ignore */
-    }
+    removeTestConnectionFile(testConnectionFile);
     console.log("🛑 Testcontainers 已清理\n");
   };
 }
@@ -246,8 +234,28 @@ async function runMigrations(_databaseUrl: string): Promise<void> {
     { content: allSQL, target: containerPath },
   ]);
 
-  // 在容器内执行 psql（使用 -h localhost 强制 TCP 连接，避免 Unix socket 竞争）
-  const psqlArgs = [
+  const psqlArgs = buildMigrationPsqlArgs(containerPath);
+
+  // 脚本以单事务执行，失败会整体回滚；仅连接类错误可安全地整段重试，
+  // SQL/迁移错误立即抛出，不会留下半成品 DDL 撞 already exists。
+  const result = await execPsqlWithRetry(() => pgContainer.exec(psqlArgs));
+  const retryNote =
+    result.attempts > 1 ? `，重试 ${result.attempts - 1} 次` : "";
+  console.log(`  ✅ 迁移完成 (${dirs.length} 个文件${retryNote})`);
+}
+
+/**
+ * 构造在容器内执行迁移的 psql 参数。
+ *
+ * 使用 -h localhost 强制 TCP 连接，避免 Unix socket 竞争；
+ * --single-transaction 让整段迁移要么全部提交，要么全部回滚，
+ * 因此连接类错误后的整段重试不会重复执行已成功的 DDL。
+ *
+ * @param containerPath 容器内串联后的迁移 SQL 文件路径
+ * @returns psql 命令与参数列表
+ */
+export function buildMigrationPsqlArgs(containerPath: string): string[] {
+  return [
     "psql",
     "-h",
     "localhost",
@@ -257,13 +265,9 @@ async function runMigrations(_databaseUrl: string): Promise<void> {
     PG_DB,
     "-v",
     "ON_ERROR_STOP=1",
+    "--single-transaction",
     "--quiet",
     "-f",
     containerPath,
   ];
-
-  // 仅连接类错误会重试；SQL/迁移错误立即抛出
-  const result = await execPsqlWithRetry(() => pgContainer.exec(psqlArgs));
-  const retryNote = result.attempts > 1 ? `，重试 ${result.attempts - 1} 次` : "";
-  console.log(`  ✅ 迁移完成 (${dirs.length} 个文件${retryNote})`);
 }

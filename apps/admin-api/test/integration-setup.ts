@@ -10,13 +10,11 @@
  * 绝不能回退到 ambient DATABASE_URL —— fixtures 会清空目标库。
  */
 import fs from "fs";
-import path from "path";
-import os from "os";
-
-const TEST_CONNECTION_FILE = path.join(
-  os.tmpdir(),
-  "uniplate-testcontainers-connection.json",
-);
+import { inject } from "vitest";
+import {
+  TEST_CONNECTION_FILE_KEY,
+  type TestcontainersConnectionConfig,
+} from "./integration/helpers/testcontainers-connection";
 
 function fail(message: string): never {
   throw new Error(
@@ -39,13 +37,15 @@ if (useServiceDatabase()) {
   console.log("📋 使用 CI service 数据库（migrate:deploy 已建 schema）");
 } else {
   // ═══════════════════════ Testcontainers 模式 ═══════════════════════
-  if (!fs.existsSync(TEST_CONNECTION_FILE)) {
+  // 路径由 globalSetup 通过 project.provide 注入，每个运行实例各自唯一
+  const testConnectionFile = inject(TEST_CONNECTION_FILE_KEY);
+  if (!fs.existsSync(testConnectionFile)) {
     fail("未找到 Testcontainers 连接文件");
   }
 
-  let config: { databaseUrl?: string; redisUrl?: string; error?: string };
+  let config: TestcontainersConnectionConfig;
   try {
-    config = JSON.parse(fs.readFileSync(TEST_CONNECTION_FILE, "utf-8"));
+    config = JSON.parse(fs.readFileSync(testConnectionFile, "utf-8"));
   } catch (error) {
     fail(
       `Testcontainers 连接文件无法解析: ${
