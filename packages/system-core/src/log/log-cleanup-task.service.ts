@@ -18,7 +18,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import { REDIS_KEYS } from "@uniplate/contracts";
-import { RedisService } from "@uniplate/server-core";
+import { RedisService, runInJobSpan } from "@uniplate/server-core";
 
 import type {
   LogCleanupTaskAcceptedDto,
@@ -166,47 +166,64 @@ export class LogCleanupTaskService implements OnModuleDestroy {
     const record = this.tasks.get(taskId);
     if (!record) return;
 
-    if (this.closed) {
-      this.touch(taskId, {
-        status: "failed",
-        error: "应用正在关闭，任务未执行，请稍后重试",
-        finishedAt: new Date().toISOString(),
-      });
-      return;
-    }
-
-    this.touch(taskId, {
-      status: "running",
-      startedAt: new Date().toISOString(),
-    });
-
     try {
-      const result = await input.execute((progress) => {
-        this.touch(taskId, { deleted: progress.deleted });
-      });
-      this.touch(taskId, {
-        status: "completed",
-        deleted: result.deleted,
-        truncated: result.truncated,
-        conflicted: result.conflicted,
-        finishedAt: new Date().toISOString(),
-      });
-      if (result.truncated) {
-        this.logger.warn(
-          `日志清理任务 ${taskId} 达到最大批次上限，可能仍有积压`,
-        );
-      }
-    } catch (error) {
-      const message = this.describeError(error);
-      this.logger.error(
-        `日志清理任务 ${taskId} 执行失败：${message}`,
-        error instanceof Error ? error.stack : String(error),
+      await runInJobSpan(
+        {
+          name: "log-cleanup",
+          type: "background",
+          // taskId 即本次执行的 run id，接口返回与日志可直接对齐
+          runId: taskId,
+          attributes: { "log.domain": input.domain },
+        },
+        async () => {
+          if (this.closed) {
+            this.touch(taskId, {
+              status: "failed",
+              error: "应用正在关闭，任务未执行，请稍后重试",
+              finishedAt: new Date().toISOString(),
+            });
+            return;
+          }
+
+          this.touch(taskId, {
+            status: "running",
+            startedAt: new Date().toISOString(),
+          });
+
+          try {
+            const result = await input.execute((progress) => {
+              this.touch(taskId, { deleted: progress.deleted });
+            });
+            this.touch(taskId, {
+              status: "completed",
+              deleted: result.deleted,
+              truncated: result.truncated,
+              conflicted: result.conflicted,
+              finishedAt: new Date().toISOString(),
+            });
+            if (result.truncated) {
+              this.logger.warn(
+                `日志清理任务 ${taskId} 达到最大批次上限，可能仍有积压`,
+              );
+            }
+          } catch (error) {
+            const message = this.describeError(error);
+            this.logger.error(
+              `日志清理任务 ${taskId} 执行失败：${message}`,
+              error instanceof Error ? error.stack : String(error),
+            );
+            this.touch(taskId, {
+              status: "failed",
+              error: message,
+              finishedAt: new Date().toISOString(),
+            });
+            // 让 job span 记录失败状态；错误与任务状态已落盘
+            throw error;
+          }
+        },
       );
-      this.touch(taskId, {
-        status: "failed",
-        error: message,
-        finishedAt: new Date().toISOString(),
-      });
+    } catch {
+      // 失败态已写入任务记录并输出日志，这里避免后台调度的未处理拒绝
     }
   }
 

@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 import { transform } from "@swc/core";
 import { build } from "esbuild";
 
@@ -44,8 +45,75 @@ await build({
     "@nestjs/websockets",
     "@nestjs/websockets/*",
     "class-transformer/storage",
+    // 必须保持外部 require，OpenTelemetry 的 require-in-the-middle
+    // 才能在模块加载时 patch express / ioredis；真实实现由下方 vendor
+    // 单文件提供（不在运行时镜像里额外安装 node_modules）。
+    "express",
+    "ioredis",
   ],
   tsconfig: "tsconfig.json",
   plugins: [swcDecorators],
   logLevel: "info",
 });
+
+/**
+ * 把被插桩的第三方包打成独立 vendor 文件，并生成 dist/node_modules 下的
+ * require 垫片：
+ * - 主 bundle 里 require("express") / require("ioredis") 经 Node 解析到垫片；
+ * - require-in-the-middle 钩子看到标准包名后才能完成插桩；
+ * - 运行时镜像仍只需拷贝 dist，不必带上完整 node_modules。
+ */
+async function buildInstrumentedVendor(specifier, resolveDir) {
+  const requireFrom = createRequire(join(resolveDir, "package.json"));
+  const entryFile = requireFrom.resolve(specifier);
+
+  // 从入口文件向上找最近 package.json 获取版本号，供插桩版本范围校验
+  let pkgDir = dirname(entryFile);
+  let version = "0.0.0";
+  for (;;) {
+    try {
+      const pkg = JSON.parse(
+        await readFile(join(pkgDir, "package.json"), "utf8"),
+      );
+      if (pkg.name === specifier) {
+        version = pkg.version;
+        break;
+      }
+    } catch {
+      // 继续向上查找
+    }
+    const parent = dirname(pkgDir);
+    if (parent === pkgDir) break;
+    pkgDir = parent;
+  }
+
+  const vendorOut = `dist/vendor/${specifier}.cjs`;
+  await build({
+    stdin: {
+      contents: `module.exports = require(${JSON.stringify(specifier)});`,
+      resolveDir,
+      loader: "js",
+    },
+    bundle: true,
+    platform: "node",
+    target: "node26",
+    format: "cjs",
+    outfile: vendorOut,
+    tsconfig: "tsconfig.json",
+    logLevel: "info",
+  });
+
+  const shimDir = `dist/node_modules/${specifier}`;
+  await mkdir(shimDir, { recursive: true });
+  await writeFile(
+    `${shimDir}/index.js`,
+    `module.exports = require(${JSON.stringify(`../../vendor/${specifier}.cjs`)});\n`,
+  );
+  await writeFile(
+    `${shimDir}/package.json`,
+    `${JSON.stringify({ name: specifier, version, main: "index.js" }, null, 2)}\n`,
+  );
+}
+
+await buildInstrumentedVendor("express", resolve("."));
+await buildInstrumentedVendor("ioredis", resolve("../../packages/server-core"));
