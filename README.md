@@ -48,7 +48,7 @@ tests/
   security/         # 安全测试
   performance/      # 性能基准
   accessibility/    # 可访问性测试
-  visual/           # 视觉回归（本地基线）
+  visual/           # 视觉回归（固定容器基线）
 ```
 
 集成测试位于 `apps/admin-api/test/integration/`。
@@ -142,7 +142,9 @@ API 覆盖率会合并单测与集成测试结果：`pnpm test:api:cov` 产出�
 
 CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 `unit`、`integration`、`e2e`、`docker` 四个作业；其中 `unit`、`integration`、`e2e` 是 `main` 分支保护的必需检查（strict），`docker` 为非必需。详见 [CONTRIBUTING.md](CONTRIBUTING.md#ci-作业与分支保护)。
+视觉回归 `pnpm test:visual` 在固定 Playwright 容器（`docker/Dockerfile.visual`，Playwright 官方镜像与运行时版本均固定）中执行，需要本机有可用的 Docker 与 PostgreSQL / Redis 测试服务；CI 的 `visual` 作业运行同一命令。截图基线只在容器内生成和校验，更新流程及审查要求见 [tests/visual/README.md](tests/visual/README.md)。
+
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 `unit`、`integration`、`e2e`、`visual`、`docker` 五个作业；其中 `unit`、`integration`、`e2e`、`visual` 是 `main` 分支保护的必需检查（strict），`docker` 为非必需。详见 [CONTRIBUTING.md](CONTRIBUTING.md#ci-作业与分支保护)。
 
 若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
 
@@ -247,7 +249,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 
 ## 已知限制
 
-- 视觉回归基线是本地 macOS 截图，换机器 / 换系统会整片变红；先确认是环境差异再更新基线。
+- 视觉回归依赖本地 Docker 与已启动的 PostgreSQL / Redis 测试服务；基线只能在固定容器中更新，流程见 [tests/visual/README.md](tests/visual/README.md)。
 - 前端覆盖率仍在逐步提高，门禁阈值见 `scripts/check-coverage.mjs`。
 - 默认管理员密码只用于本地开发，生产必须显式设置强密码。
 - 跨标签页刷新锁在无 Web Locks 的非安全上下文（如内网 HTTP）降级为 localStorage 租约。租约没有原子 CAS，极端交错下两个标签页可能同时刷新，单会话策略会让其中一方被登出（重新登录又会踢掉另一方）。fence + 随机稳定窗口已把窗口压到毫秒级，影响仅限互踢/重新登录，不会产生脏数据。
