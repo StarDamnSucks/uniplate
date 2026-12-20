@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   DevSkipThrottlerGuard,
+  ERROR_REPORTER,
   IpAllowlistGuard,
+  NOOP_ERROR_REPORTER,
   OPERATION_LOG_WRITER,
   PrismaService,
   RedisService,
@@ -72,6 +74,8 @@ describe("AppModule 装配", () => {
       expect(moduleRef.get(OPERATION_LOG_WRITER)).toBeInstanceOf(
         PrismaOperationLogWriter,
       );
+      // 测试环境即使遗留 SENTRY_DSN 也不会启用错误上报
+      expect(moduleRef.get(ERROR_REPORTER)).toBe(NOOP_ERROR_REPORTER);
       const config = moduleRef.get(ApplicationConfig);
       expect(
         config.getGlobalGuards().map((guard) => guard.constructor),

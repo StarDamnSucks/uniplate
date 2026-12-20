@@ -15,6 +15,25 @@ import { buildSensitiveKeyValuePattern } from "../constants/sensitive-keys";
 /** 默认截断长度（字符） */
 const DEFAULT_MAX_LENGTH = 300;
 
+/** 堆栈单行截断长度（字符），避免恶意构造的超长行放大事件体积 */
+const STACK_LINE_MAX_LENGTH = 1000;
+
+/** 上报堆栈的默认总长度上限（字符） */
+const DEFAULT_STACK_MAX_LENGTH = 8000;
+
+/** 上报路由模板的默认长度上限（字符） */
+const DEFAULT_ROUTE_MAX_LENGTH = 200;
+
+/** 移除控制字符，避免把终端转义/换行注入路由 tag */
+function stripControlChars(value: string): string {
+  let result = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code !== 0x7f) result += char;
+  }
+  return result;
+}
+
 /** 绝对路径片段（POSIX），如 /Users/app/src/user.service.ts */
 const POSIX_PATH_PATTERN = /(?:\/[\w.@+-]+){2,}\/?/g;
 
@@ -55,4 +74,60 @@ export function sanitizeErrorText(
     result = `${result.slice(0, maxLength)}…`;
   }
   return result;
+}
+
+/**
+ * 对错误堆栈逐行脱敏并保留换行结构
+ *
+ * 现有 `sanitizeErrorText` 会把换行压缩为空格，适合日志摘要但会破坏 Sentry
+ * 依赖的堆栈帧结构。这里对每一行复用同一脱敏规则，再拼接为多行文本，并对
+ * 单行 / 总长度分别截断，避免超大堆栈放大上报体积。
+ *
+ * @param stack - 原始 `Error.stack`
+ * @param maxLength - 总长度上限，默认 8000 字符
+ * @returns 脱敏后的多行堆栈；入参非字符串或为空时返回空字符串
+ */
+export function sanitizeStackTrace(
+  stack: unknown,
+  maxLength = DEFAULT_STACK_MAX_LENGTH,
+): string {
+  if (typeof stack !== "string" || stack.length === 0) return "";
+
+  const sanitized = stack
+    .split(/\r?\n/)
+    .map((line) => sanitizeErrorText(line, STACK_LINE_MAX_LENGTH))
+    .filter((line) => line.length > 0)
+    .join("\n");
+
+  if (sanitized.length > maxLength) {
+    return `${sanitized.slice(0, maxLength)}…`;
+  }
+  return sanitized;
+}
+
+/**
+ * 脱敏上报用的路由路径
+ *
+ * 只保留 pathname：去掉查询串与片段（可能带 token/PII），清除控制字符，
+ * 对路径中的敏感键值按统一清单打码，并截断超长路径。与 `sanitizeErrorText`
+ * 不同，这里不替换 `/` 路径本身，否则路由模板会失去排查价值。
+ *
+ * @param rawPath - 原始路由/路径（可包含查询串）
+ * @param maxLength - 最大长度，默认 200 字符
+ * @returns 脱敏后的路径；非字符串、空路径或只有查询串时返回 undefined
+ */
+export function sanitizeRoutePath(
+  rawPath: unknown,
+  maxLength = DEFAULT_ROUTE_MAX_LENGTH,
+): string | undefined {
+  if (typeof rawPath !== "string" || rawPath.length === 0) return undefined;
+
+  const pathOnly = rawPath.split(/[?#]/, 1)[0] ?? "";
+  if (pathOnly.length === 0) return undefined;
+
+  const sanitized = stripControlChars(
+    pathOnly.replace(buildSensitiveKeyValuePattern(), "$1=***"),
+  ).slice(0, maxLength);
+
+  return sanitized.length > 0 ? sanitized : undefined;
 }

@@ -10,6 +10,10 @@
 import { AllExceptionsFilter } from "../all-exceptions.filter";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { ERROR_CODES } from "@uniplate/contracts";
+import type {
+  ErrorReport,
+  ErrorReporter,
+} from "../../error-reporting/error-reporter";
 
 describe("AllExceptionsFilter", () => {
   let filter: AllExceptionsFilter;
@@ -293,7 +297,10 @@ describe("AllExceptionsFilter", () => {
 
   it("HttpException 携带业务错误码时应原样使用", () => {
     const exception = new HttpException(
-      { code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" },
+      {
+        code: ERROR_CODES.AUTH_INVALID_CREDENTIALS,
+        message: "用户名或密码错误",
+      },
       HttpStatus.UNAUTHORIZED,
     );
 
@@ -301,8 +308,7 @@ describe("AllExceptionsFilter", () => {
 
     expect(mockResponse.status).toHaveBeenCalledWith(401);
     expect(mockResponse.json).toHaveBeenCalledWith({
-      code: ERROR_CODES.AUTH_INVALID_CREDENTIALS,
-      message: "用户名或密码错误",
+      code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误",
       data: null,
     });
   });
@@ -340,5 +346,208 @@ describe("AllExceptionsFilter", () => {
       message: "Invalid token",
       data: null,
     });
+  });
+});
+
+describe("AllExceptionsFilter 错误聚合上报", () => {
+  let mockResponse: any;
+  let mockRequest: any;
+  let mockHost: any;
+  let reporter: { report: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    reporter = { report: vi.fn() };
+    mockResponse = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    mockRequest = { headers: {} };
+    mockHost = {
+      switchToHttp: () => ({
+        getResponse: () => mockResponse,
+        getRequest: () => mockRequest,
+      }),
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** 创建注入 mock 上报器的过滤器 */
+  function createFilter(): AllExceptionsFilter {
+    return new AllExceptionsFilter(reporter as unknown as ErrorReporter);
+  }
+
+  it("5xx 应上报脱敏后的异常与请求上下文，且不带请求对象", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const filter = createFilter();
+    mockRequest.headers["x-request-id"] = "req-500";
+    mockRequest.headers["authorization"] = "Bearer header-secret";
+    mockRequest.headers["cookie"] = "session=cookie-secret";
+    mockRequest.method = "POST";
+    mockRequest.route = { path: "/sys-users/:id" };
+    mockRequest.baseUrl = "";
+    mockRequest.user = { id: "42" };
+    mockRequest.body = { password: "body-secret" };
+    mockRequest.query = { token: "query-secret" };
+    const exception = Object.assign(
+      new Error(
+        "Invalid `prisma.sysUser.create()` invocation at /app/src/user.ts password=error-secret",
+      ),
+      { name: "PrismaClientKnownRequestError" },
+    );
+
+    filter.catch(exception, mockHost);
+
+    expect(reporter.report).toHaveBeenCalledTimes(1);
+    const report = reporter.report.mock.calls[0]![0] as ErrorReport;
+    expect(report).toMatchObject({
+      type: "PrismaClientKnownRequestError",
+      context: {
+        statusCode: 500,
+        requestId: "req-500",
+        route: "/sys-users/:id",
+        method: "POST",
+        userId: "42",
+      },
+    });
+    expect(report.message).toContain("password=***");
+    expect(report.message).not.toContain("sysUser");
+    expect(report.stack).toEqual(expect.any(String));
+    expect(Object.keys(report).sort()).toEqual([
+      "context",
+      "message",
+      "stack",
+      "type",
+    ]);
+    const serialized = JSON.stringify(report);
+    for (const secret of [
+      "error-secret",
+      "body-secret",
+      "query-secret",
+      "header-secret",
+      "cookie-secret",
+      "/app/src",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("4xx 与映射后的 Prisma 业务错误不上报", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const filter = createFilter();
+
+    filter.catch(
+      new HttpException("bad request", HttpStatus.BAD_REQUEST),
+      mockHost,
+    );
+    filter.catch(
+      new HttpException("forbidden", HttpStatus.FORBIDDEN),
+      mockHost,
+    );
+    filter.catch(
+      Object.assign(new Error("Unique constraint"), { code: "P2002" }),
+      mockHost,
+    );
+
+    expect(reporter.report).not.toHaveBeenCalled();
+  });
+
+  it("5xx HttpException 也会上报", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const filter = createFilter();
+    mockRequest.headers["x-request-id"] = "req-503";
+    mockRequest.method = "GET";
+    mockRequest.route = { path: "/health" };
+
+    filter.catch(
+      new HttpException("upstream failed", HttpStatus.SERVICE_UNAVAILABLE),
+      mockHost,
+    );
+
+    expect(reporter.report).toHaveBeenCalledTimes(1);
+    expect(reporter.report.mock.calls[0]![0]).toMatchObject({
+      type: "HttpException",
+      message: "upstream failed",
+      context: {
+        statusCode: 503,
+        requestId: "req-503",
+        route: "/health",
+        method: "GET",
+      },
+    });
+  });
+
+  it("非 Error 异常也会脱敏上报", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const filter = createFilter();
+    mockRequest.headers["x-request-id"] = "req-unknown";
+
+    filter.catch("raw failure password=raw-secret", mockHost);
+
+    const report = reporter.report.mock.calls[0]![0] as ErrorReport;
+    expect(report.type).toBe("UnknownException");
+    expect(report.message).toContain("password=***");
+    expect(report.message).not.toContain("raw-secret");
+    expect(report.stack).toBeUndefined();
+    expect(report.context).toEqual({
+      statusCode: 500,
+      requestId: "req-unknown",
+    });
+  });
+
+  it("缺少路由模板时使用不含查询串的 path，并丢弃非法 requestId", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const filter = createFilter();
+    mockRequest.headers["x-request-id"] = "token=req-secret";
+    mockRequest.method = "GET";
+    mockRequest.path = "/sys-users";
+    mockRequest.originalUrl = "/sys-users?token=query-secret";
+
+    filter.catch(new Error("boom"), mockHost);
+
+    const report = reporter.report.mock.calls[0]![0] as ErrorReport;
+    expect(report.context).toEqual({
+      statusCode: 500,
+      route: "/sys-users",
+      method: "GET",
+    });
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain("req-secret");
+    expect(serialized).not.toContain("query-secret");
+  });
+
+  it("上报器同步抛错或返回 rejected Promise 都不影响 500 响应", async () => {
+    const syncFilter = new AllExceptionsFilter({
+      report: () => {
+        throw new Error("transport down");
+      },
+    });
+    expect(() => syncFilter.catch(new Error("boom"), mockHost)).not.toThrow();
+    expect(mockResponse.status).toHaveBeenCalledWith(500);
+    expect(mockResponse.json).toHaveBeenCalled();
+
+    const asyncReporter = {
+      report: vi.fn(() => Promise.reject(new Error("transport down"))),
+    };
+    const asyncFilter = new AllExceptionsFilter(
+      asyncReporter as unknown as ErrorReporter,
+    );
+    expect(() => asyncFilter.catch(new Error("boom"), mockHost)).not.toThrow();
+    await Promise.resolve();
+    expect(asyncReporter.report).toHaveBeenCalledTimes(1);
+  });
+
+  it("响应已发送或默认未配置上报器时不写入/不抛错", () => {
+    const filter = createFilter();
+    mockResponse.headersSent = true;
+    filter.catch(new Error("late failure"), mockHost);
+    expect(reporter.report).not.toHaveBeenCalled();
+
+    const noopFilter = new AllExceptionsFilter();
+    mockResponse.headersSent = false;
+    expect(() => noopFilter.catch(new Error("boom"), mockHost)).not.toThrow();
   });
 });

@@ -284,6 +284,10 @@ services:
       # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
       METRICS_ENABLED: ${METRICS_ENABLED:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      # 错误聚合：Sentry/GlitchTip 兼容 DSN，留空关闭；仅 production 生效
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       # 管理员 IP 白名单（逗号分隔，支持 CIDR；为空不限制）
       ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
       # 登录地点查询 API（为空不查询；配置后客户端 IP 会发送给该第三方）
