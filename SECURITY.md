@@ -86,6 +86,11 @@ PR 增量审查与 `pnpm audit --audit-level high` 门禁重叠（后者覆盖�
 - Redis 生产环境必须设置密码；数据库连接使用最小权限角色（`MIGRATOR_DATABASE_URL` / `APP_DATABASE_URL`）。
 - 默认开发管理员 `admin` / `admin123` 严禁用于生产；生产 seed 必须设置 `SEED_ADMIN_PASSWORD`。
 
+## 密码策略
+
+- **设置密码时**（创建用户、管理员重置、用户修改密码）：至少 8 位，必须同时包含字母和数字，拒绝常见弱口令；最长 128 字符 / 72 字节（bcrypt 上限）。
+- **登录不套用上述策略**：只校验非空与长度上限。bcrypt 哈希无法反查历史口令长度，登录若强制 8 位下限会锁死 6-7 位的历史账号；强度校验应在设置密码时完成，认证阶段不做策略判断。
+
 ## 认证链路上的 Redis 边界
 
 认证的权威状态在 PostgreSQL（`sys_user.refresh_token_hash`、`auth_version`、`status`、
