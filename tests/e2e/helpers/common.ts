@@ -56,6 +56,31 @@ export async function waitForApiResponse(
 }
 
 /**
+ * 在用户列表搜索框输入关键字，并等待本次搜索真正落定
+ *
+ * 搜索输入有 300ms 防抖，且 `waitForApiResponse` 可能命中上一个在途请求
+ * （例如创建用户后的列表刷新）；只等任意响应就操作表格时，随后的参数更新
+ * 会触发 `resetRowSelection()`，把刚勾选的行或打开的菜单清掉（#400、#405）。
+ *
+ * 因此这里按关键字匹配本次搜索请求，并在响应后等表格 loading 结束。
+ *
+ * @param page Playwright Page
+ * @param keyword 搜索关键字（用户名/昵称）
+ */
+export async function searchUsers(page: Page, keyword: string): Promise<void> {
+  const searchResponse = waitForApiResponse(
+    page,
+    `keyword=${encodeURIComponent(keyword)}`,
+  );
+  await page.getByPlaceholder("搜索用户名/昵称...").fill(keyword);
+  await searchResponse;
+  // 响应到达后 React 还要重渲染；DataTable 用 aria-busy 暴露 loading 状态。
+  await expect(
+    page.getByRole("main").locator('[aria-busy="true"]'),
+  ).toHaveCount(0);
+}
+
+/**
  * 点击指定元素后等待匹配的 API 响应
  *
  * 与 `waitForApiResponse` 不同，此函数在 **点击前** 注册响应监听器，

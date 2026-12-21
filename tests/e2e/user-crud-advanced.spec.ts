@@ -1,5 +1,10 @@
 import { test, expect } from "./fixtures/auth";
-import { uniqueId, waitForApiResponse, openRowActions } from "./helpers/common";
+import {
+  uniqueId,
+  waitForApiResponse,
+  openRowActions,
+  searchUsers,
+} from "./helpers/common";
 import { E2E_API_URL } from "../shared/e2e-env";
 
 test.describe("用户管理 - 高级操作", () => {
@@ -24,9 +29,7 @@ test.describe("用户管理 - 高级操作", () => {
       ).toContainText("用户管理", { timeout: 20_000 });
 
       for (const username of usernames) {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
 
         const row = page
           .locator('[data-slot="table-body"] [data-slot="table-row"]')
@@ -169,9 +172,7 @@ test.describe("用户管理 - 高级操作", () => {
       });
 
       await test.step("搜索新建的用户", async () => {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
       });
 
       await test.step("编辑用户切换状态为停用", async () => {
@@ -225,9 +226,7 @@ test.describe("用户管理 - 高级操作", () => {
       });
       createdUsernames.push(username);
       await test.step("搜索并编辑该用户", async () => {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
 
         await openRowActions(page, username, "编辑用户");
         await expect(page.getByRole("dialog")).toContainText("编辑用户");
@@ -298,9 +297,7 @@ test.describe("用户管理 - 高级操作", () => {
         ).toBeVisible({ timeout: 20_000 });
         createdUsernames.push(username);
 
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
       });
 
       await test.step("勾选一行后查看批量删除按钮", async () => {
@@ -345,9 +342,7 @@ test.describe("用户管理 - 高级操作", () => {
     });
 
     await test.step("搜索并停用账户", async () => {
-      const searchResponse = waitForApiResponse(page, "/sys-users");
-      await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-      await searchResponse;
+      await searchUsers(page, username);
 
       const row = page
         .locator('[data-slot="table-body"] [data-slot="table-row"]')
@@ -405,9 +400,7 @@ test.describe("用户管理 - 高级操作", () => {
       });
 
       await test.step("搜索并勾选两个用户", async () => {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(prefix);
-        await searchResponse;
+        await searchUsers(page, prefix);
 
         for (const username of usernames) {
           await page
@@ -509,9 +502,7 @@ test.describe("用户管理 - 高级操作", () => {
       createdUsernames.push(username);
 
       await test.step("搜索并编辑用户", async () => {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
 
         await openRowActions(page, username, "编辑用户");
         await expect(page.getByRole("dialog")).toContainText("编辑用户");
@@ -730,19 +721,11 @@ test.describe("用户管理 - 高级操作", () => {
       });
 
       await test.step("搜索并打开编辑，不做修改直接保存", async () => {
-        const searchResponse = waitForApiResponse(page, "/sys-users");
-        await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
-        await searchResponse;
+        await searchUsers(page, username);
 
-        const tableRows = page.locator(
-          '[data-slot="table-body"] [data-slot="table-row"]',
-        );
-        // API 响应到达不代表表格已重渲染：若在列表刷新途中打开行操作菜单，
-        // 菜单会被这次更新卸载，随后对菜单项的点击落空（#400 夜间 flake）。
-        // 唯一用户名过滤后只应剩一行，等它落定再继续。
-        await expect(tableRows).toHaveCount(1);
-
-        const row = tableRows.filter({ hasText: username });
+        const row = page
+          .locator('[data-slot="table-body"] [data-slot="table-row"]')
+          .filter({ hasText: username });
         await expect(row).toBeVisible({ timeout: 20_000 });
 
         await openRowActions(page, username, "编辑用户");
