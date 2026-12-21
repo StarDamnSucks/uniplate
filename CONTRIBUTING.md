@@ -126,9 +126,9 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 | `unit` | 全量门禁（`needs: integration`，下载集成覆盖率后合并并校验覆盖率） |
 | `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
 | `visual` | 在固定 Playwright 容器内执行视觉回归，失败时上传截图差异产物 |
-| `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`） |
+| `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`）与滚动重启零 5xx 验证（`scripts/rolling-restart-check.sh`） |
 
-分支保护的必需状态检查为 `unit`、`integration`、`e2e`、`visual`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除；`docker` 会运行但不是必需检查。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e`、`visual` 全部变绿 → 合并；`main` 不能直接 push。
+分支保护的必需状态检查为 `unit`、`integration`、`e2e`、`visual`、`docker`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除。`docker` 是唯一验证「生产镜像能起来 + `/health` 可达 + 滚动重启零 5xx」的链路，改 Dockerfile、依赖或环境变量时即使镜像起不来也不能被合入（#380）。该作业本就在每个 PR 上运行，设为必需不增加 CI 耗时；也正因如此工作流不能加 `paths` 过滤，否则未命中的 PR 会一直缺少必需上下文。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e`、`visual`、`docker` 全部变绿 → 合并；`main` 不能直接 push。
 
 变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
