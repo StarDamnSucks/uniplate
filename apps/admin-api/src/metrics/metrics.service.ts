@@ -23,6 +23,7 @@ import {
   registerRedisCommandObserver,
   RedisService,
   THROTTLER_FALLBACK_STATS,
+  THROTTLER_REJECTED_STATS,
 } from "@uniplate/server-core";
 import {
   GEO_LOOKUP_STATS,
@@ -401,6 +402,29 @@ export class MetricsService implements OnModuleDestroy {
     registers: [this.registry],
     collect(this: Gauge): void {
       this.set(THROTTLER_FALLBACK_STATS.entries);
+    },
+  });
+
+  /**
+   * 被限流拒绝（429）的请求，按来源路由区分
+   *
+   * 守卫在拒绝时把匹配到的路由模板（含 `:id` 占位，未匹配为 `unmatched`）
+   * 记入共享统计，Redis 正常与进程内兜底两条路径都会计入。不使用原始请求
+   * 路径，避免匿名请求制造任意标签放大基数。
+   */
+  private readonly throttledRequests = new Counter<"route">({
+    name: "http_throttled_requests_total",
+    help: "被限流拒绝（429）的请求累计数，按来源路由模板划分",
+    labelNames: ["route"],
+    registers: [this.registry],
+    collect(this: Counter<"route">): void {
+      this.reset();
+      for (const [route, count] of Object.entries(
+        THROTTLER_REJECTED_STATS.byRoute,
+      )) {
+        const value = Number.isFinite(count) && count > 0 ? count : 0;
+        if (value > 0) this.inc({ route }, value);
+      }
     },
   });
 

@@ -32,6 +32,8 @@ export { RequireAnyPermissions } from "./rbac/require-any-permissions.decorator"
 // ── 可注入 Service / Provider ──
 export { AuthService } from "./auth/auth.service";
 export { AuthHttpService } from "./auth/auth-http.service";
+export { ThrottlerIdentityService } from "./auth/throttler-identity.service";
+export type { ThrottleTrackerRequest } from "./auth/throttler-identity.service";
 export { SysUserService } from "./user/sys-user.service";
 export { SysRoleService } from "./role/sys-role.service";
 export { SysMenuService } from "./menu/sys-menu.service";

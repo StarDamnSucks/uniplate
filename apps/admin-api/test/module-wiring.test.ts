@@ -1,5 +1,7 @@
 import { Test } from "@nestjs/testing";
 import { ApplicationConfig } from "@nestjs/core";
+import { getOptionsToken } from "@nestjs/throttler";
+import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -109,6 +111,52 @@ describe("AppModule 装配", () => {
         MustChangePasswordGuard,
         PermissionsGuard,
       ]);
+
+      // 限流 tracker 策略（issue #413）：合法 Access Token 按 userId，匿名按 IP
+      const throttlerOptions = moduleRef.get<{
+        getTracker: (req: Record<string, unknown>) => string;
+      }>(getOptionsToken());
+      // admin-api 不直接依赖 @nestjs/jwt，这里按 HS256 手工签一个与
+      // AuthModule 同密钥 / issuer / audience 的 Access Token
+      const now = Math.floor(Date.now() / 1000);
+      const header = Buffer.from(
+        JSON.stringify({ alg: "HS256", typ: "JWT" }),
+      ).toString("base64url");
+      const payload = Buffer.from(
+        JSON.stringify({
+          sub: "42",
+          tokenType: "access",
+          iss: "uniplate",
+          aud: "uniplate-admin",
+          iat: now,
+          exp: now + 900,
+        }),
+      ).toString("base64url");
+      const signature = createHmac("sha256", "test-secret-key")
+        .update(`${header}.${payload}`)
+        .digest("base64url");
+      const token = `${header}.${payload}.${signature}`;
+      expect(
+        throttlerOptions.getTracker({
+          headers: { authorization: `Bearer ${token}` },
+          ip: "10.0.0.1",
+          socket: {},
+        }),
+      ).toBe("user:42");
+      expect(
+        throttlerOptions.getTracker({
+          headers: {},
+          ip: "10.0.0.1",
+          socket: {},
+        }),
+      ).toBe("ip:10.0.0.1");
+      expect(
+        throttlerOptions.getTracker({
+          headers: { authorization: "Bearer forged.token.value" },
+          ip: "10.0.0.1",
+          socket: {},
+        }),
+      ).toBe("ip:10.0.0.1");
     } finally {
       await app.close();
     }
