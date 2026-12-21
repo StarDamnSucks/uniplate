@@ -9,6 +9,7 @@ export * from "./infrastructure/redis/namespaced-throttler-storage";
 export * from "./infrastructure/config/log-env";
 export * from "./infrastructure/tracing/trace-context";
 export * from "./common/helpers/cache-helper";
+export * from "./common/security/password-hasher.service";
 export * from "./common/helpers/escape-like";
 export * from "./common/dto/pagination.dto";
 export * from "./common/dto/pagination-response.dto";

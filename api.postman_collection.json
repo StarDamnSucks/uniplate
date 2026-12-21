@@ -284,7 +284,7 @@
                 "sys-users"
               ]
             },
-            "description": "创建新用户。密码自动 bcrypt 哈希。可选参数：email、phoneNumber、deptId、roleIds。"
+            "description": "创建新用户。密码自动 Argon2id 哈希。可选参数：email、phoneNumber、deptId、roleIds。"
           },
           "event": [
             {

@@ -101,14 +101,11 @@ const mockUserRoleService = {
   validateRoleIds: vi.fn().mockResolvedValue(undefined),
 };
 
-const { mockBcrypt } = vi.hoisted(() => ({
-  mockBcrypt: {
-    hash: vi.fn().mockResolvedValue("hashed-password"),
-    compare: vi.fn(),
-  },
-}));
-
-vi.mock("bcryptjs", () => mockBcrypt);
+const mockPasswordHasher = {
+  hash: vi.fn().mockResolvedValue("hashed-password"),
+  verify: vi.fn(),
+  verifyDummy: vi.fn(),
+};
 
 describe("SysUserService", () => {
   let service: SysUserService;
@@ -147,6 +144,7 @@ describe("SysUserService", () => {
         mockCacheHelper as any,
         mockUserRoleService as any,
         authz,
+        mockPasswordHasher as any,
       ),
     );
     vi.clearAllMocks();
@@ -318,7 +316,7 @@ describe("SysUserService", () => {
 
   describe("create", () => {
     it("创建用户时密码应自动哈希", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed-password");
+      mockPasswordHasher.hash.mockResolvedValue("hashed-password");
       defaultTx.sysUser.create.mockResolvedValue({ userId: BigInt(1) });
 
       await service.create(
@@ -330,12 +328,12 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("password123", 12);
+      expect(mockPasswordHasher.hash).toHaveBeenCalledWith("password123");
       expect(defaultTx.sysUser.create).toHaveBeenCalled();
     });
 
     it("显式要求首次改密时应写入 mustChangePassword", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       defaultTx.sysUser.create.mockResolvedValue({ userId: BigInt(1) });
 
       await service.create(
@@ -353,7 +351,7 @@ describe("SysUserService", () => {
     });
 
     it("创建停用用户时应保留 status=0", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       defaultTx.sysUser.create.mockResolvedValue({ userId: BigInt(1) });
 
       await service.create(
@@ -371,7 +369,7 @@ describe("SysUserService", () => {
     });
 
     it("指定 roleIds 时应委托 UserRoleService 分配角色", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       defaultTx.sysUser.create.mockResolvedValue({ userId: BigInt(1) });
 
       await service.create(
@@ -392,7 +390,7 @@ describe("SysUserService", () => {
     });
 
     it("部分角色不存在时应抛出 BadRequestException", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       defaultTx.sysUser.create.mockResolvedValue({ userId: BigInt(1) });
       const { BadRequestException } = await import("@nestjs/common");
       mockUserRoleService.assignRoles.mockRejectedValueOnce(
@@ -413,7 +411,7 @@ describe("SysUserService", () => {
     });
 
     it("用户名重复时应抛出 ConflictException", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       defaultTx.sysUser.create.mockRejectedValue(
         Object.assign(new Error("Unique constraint"), { code: "P2002" }),
       );
@@ -431,7 +429,7 @@ describe("SysUserService", () => {
     });
 
     it("角色关联主键冲突时不应误报为用户名已存在", async () => {
-      mockBcrypt.hash.mockResolvedValue("hashed");
+      mockPasswordHasher.hash.mockResolvedValue("hashed");
       // 并发分配角色时 sys_user_role 联合主键冲突
       defaultTx.sysUser.create.mockRejectedValue(
         Object.assign(new Error("Unique constraint"), {
@@ -460,7 +458,7 @@ describe("SysUserService", () => {
         userId: BigInt(2),
         isAdmin: false,
       });
-      mockBcrypt.hash.mockResolvedValue("new-hashed");
+      mockPasswordHasher.hash.mockResolvedValue("new-hashed");
 
       const result = await service.resetPassword(
         BigInt(2),
@@ -468,7 +466,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
+      expect(mockPasswordHasher.hash).toHaveBeenCalledWith("Newpass123");
       expect(defaultTx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(2) },
         data: {
@@ -494,7 +492,7 @@ describe("SysUserService", () => {
         status: 1,
         deptId: null,
       });
-      mockBcrypt.hash.mockResolvedValue("new-hashed");
+      mockPasswordHasher.hash.mockResolvedValue("new-hashed");
 
       await service.resetPassword(
         BigInt(2),
@@ -520,7 +518,7 @@ describe("SysUserService", () => {
         isAdmin: false,
       });
       defaultTx.sysUser.updateMany.mockResolvedValueOnce({ count: 0 });
-      mockBcrypt.hash.mockResolvedValue("new-hashed");
+      mockPasswordHasher.hash.mockResolvedValue("new-hashed");
 
       await expect(
         service.resetPassword(
@@ -549,7 +547,7 @@ describe("SysUserService", () => {
       await expect(
         service.resetPassword(BigInt(99), { password: "Newpass123" }, scopedUser),
       ).rejects.toThrow("不存在或无权操作");
-      expect(mockBcrypt.hash).not.toHaveBeenCalled();
+      expect(mockPasswordHasher.hash).not.toHaveBeenCalled();
     });
   });
 
@@ -585,7 +583,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
-      expect(mockBcrypt.hash).not.toHaveBeenCalled();
+      expect(mockPasswordHasher.hash).not.toHaveBeenCalled();
       const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.password).toBeUndefined();
     });
@@ -1189,7 +1187,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
+      expect(mockPasswordHasher.hash).toHaveBeenCalledWith("Newpass123");
     });
 
     it("scope=3 用户不能更新其他部门用户", async () => {
@@ -1297,7 +1295,7 @@ describe("SysUserService", () => {
       await expect(
         service.resetPassword(BigInt(2), { password: "Attack123" }, scopedUser),
       ).rejects.toThrow("无权操作角色权限高于自己的用户");
-      expect(mockBcrypt.hash).not.toHaveBeenCalled();
+      expect(mockPasswordHasher.hash).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -1526,7 +1524,7 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
+      expect(mockPasswordHasher.hash).toHaveBeenCalledWith("Newpass123");
     });
 
     it("非超管重置密码时事务内写入应复用数据范围谓词", async () => {

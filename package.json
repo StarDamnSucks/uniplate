@@ -68,6 +68,7 @@
     "test:perf:stress": "node tests/performance/run-k6.mjs stress",
     "test:perf:soak": "node tests/performance/run-k6.mjs soak",
     "test:perf:spike": "node tests/performance/run-k6.mjs spike",
+    "bench:login": "node scripts/load-login.mjs",
     "test:accessibility": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/accessibility/playwright.config.ts",
     "test:visual": "node scripts/visual-test.mjs",
     "test:visual:update": "node scripts/visual-test.mjs --update-snapshots",

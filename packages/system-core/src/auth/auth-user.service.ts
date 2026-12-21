@@ -132,6 +132,29 @@ export class AuthUserService {
   }
 
   /**
+   * 透明升级密码哈希（登录成功后）
+   *
+   * 以「用户 ID + 旧哈希」为条件更新，避免并发登录或改密时用旧密码的
+   * 哈希覆盖刚写入的新值；不递增 authVersion，对现有会话无影响。
+   *
+   * @param id - 用户 ID
+   * @param oldHash - 刚校验通过的旧哈希
+   * @param newHash - 新的 Argon2id 哈希
+   * @returns true 表示完成替换；false 表示哈希已被其他请求更新
+   */
+  async upgradePasswordHash(
+    id: bigint,
+    oldHash: string,
+    newHash: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.sysUser.updateMany({
+      where: { userId: id, password: oldHash },
+      data: { password: newHash },
+    });
+    return result.count > 0;
+  }
+
+  /**
    * 自助注销：匿名化账号并删除角色关联
    *
    * 事务内先锁用户行再删角色关联，与用户域删除保持相同加锁顺序，

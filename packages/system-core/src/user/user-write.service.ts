@@ -13,9 +13,12 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import * as bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
-import { handlePrismaError, PrismaService } from "@uniplate/server-core";
+import {
+  handlePrismaError,
+  PasswordHasherService,
+  PrismaService,
+} from "@uniplate/server-core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { RbacCacheService } from "../rbac/rbac-cache.service";
 import type { CurrentUser } from "@uniplate/server-core";
@@ -32,7 +35,6 @@ import {
   resolveUserCacheFields,
 } from "./user-update-policy";
 import { buildAnonymizedUserUpdate } from "./user-anonymization";
-import { BCRYPT_SALT_ROUNDS } from "../auth/auth.constants";
 
 /**
  * 按 P2002 冲突目标细分用户写事务的错误文案
@@ -58,6 +60,7 @@ export class UserWriteService {
     private readonly rbacCache: RbacCacheService,
     private readonly userRoleService: UserRoleService,
     private readonly authz: UserAuthzService,
+    private readonly passwordHasher: PasswordHasherService,
   ) {}
 
   /**
@@ -82,7 +85,7 @@ export class UserWriteService {
     await this.authz.assertCanAssignRoles(currentUser, data.roleIds);
     await this.authz.assertCanAssignDept(data.deptId, currentUser);
 
-    const hashedPassword = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
+    const hashedPassword = await this.passwordHasher.hash(data.password);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -254,7 +257,7 @@ export class UserWriteService {
 
     await this.authz.assertCanManageTargetRoles(id, currentUser);
 
-    const password = await bcrypt.hash(data.password, BCRYPT_SALT_ROUNDS);
+    const password = await this.passwordHasher.hash(data.password);
     // 与前置检查共用同一谓词：事务内按「主键 + 数据范围」写入，
     // 检查后被移出范围或并发删除时命中 0 行，不能静默成功。
     const scopedWhere = await this.authz.buildInScopeWhere(id, currentUser);

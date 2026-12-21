@@ -172,6 +172,36 @@ describe("AuthUserService.updatePassword", () => {
   });
 });
 
+describe("AuthUserService.upgradePasswordHash", () => {
+  let service: AuthUserService;
+
+  beforeEach(() => {
+    service = new AuthUserService(prisma as any, userRole as any);
+    vi.clearAllMocks();
+  });
+
+  it("应以旧哈希为条件替换，避免覆盖并发更新", async () => {
+    prisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      service.upgradePasswordHash(BigInt(1), "old-hash", "new-hash"),
+    ).resolves.toBe(true);
+
+    expect(prisma.sysUser.updateMany).toHaveBeenCalledWith({
+      where: { userId: BigInt(1), password: "old-hash" },
+      data: { password: "new-hash" },
+    });
+  });
+
+  it("旧哈希已被替换时应返回 false", async () => {
+    prisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      service.upgradePasswordHash(BigInt(1), "stale", "new-hash"),
+    ).resolves.toBe(false);
+  });
+});
+
 describe("AuthUserService.deleteSelfAccount", () => {
   let service: AuthUserService;
 

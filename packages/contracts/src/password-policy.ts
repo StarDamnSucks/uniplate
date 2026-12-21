@@ -33,8 +33,10 @@
 /**
  * bcrypt 哈希轮数（成本因子）
  *
- * 从 10 提升到 12：本机 bcryptjs 实测单次 hash/compare 由约 80ms 增至约 340ms，
- * 在登录限流与账号锁定保护下可接受，同时显著提高离线爆破成本。
+ * 仅用于校验与生成升级前的旧哈希：新密码统一使用 Argon2id
+ *（见 `password-hash.ts`），旧 bcrypt 哈希会在登录成功后透明重哈希。
+ * 从 10 提升到 12 是因为本机 bcryptjs 实测单次 hash/compare 由约 80ms
+ * 增至约 340ms，在登录限流与账号锁定保护下可接受。
  */
 export const BCRYPT_SALT_ROUNDS = 12;
 
