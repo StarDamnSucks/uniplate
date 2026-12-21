@@ -245,6 +245,16 @@ const envSchema = z
     ADMIN_IP_ALLOWLIST: optionalString,
     /** 登录 IP 归属地查询 API（可选，URL 中用 {ip} 占位；配置后客户端 IP 会发送给该第三方） */
     IP_GEO_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    /** Geo API 熔断：连续失败多少次后打开（默认 5） */
+    IP_GEO_CIRCUIT_FAILURES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(1000).optional(),
+    ),
+    /** Geo API 熔断冷却时间（毫秒，默认 30000；0 表示立即探测） */
+    IP_GEO_CIRCUIT_COOLDOWN_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).max(600000).optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     // 生产环境强制使用足够强度且非占位的密钥

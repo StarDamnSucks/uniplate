@@ -240,3 +240,16 @@ groups:
         annotations:
           summary: "日志归档 Cron 超过 26 小时没有成功"
           description: "应用内日志归档每天 03:00 运行，26 小时未成功可能表示 Cron 未注册、进程错过调度或持续失败。该指标由 admin-api 的 /metrics 导出；首次成功前不会产生序列。"
+
+  - name: uniplate-external-dependencies
+    rules:
+      # Geo API 熔断：连续失败达到 IP_GEO_CIRCUIT_FAILURES 后打开，
+      # 冷却期（IP_GEO_CIRCUIT_COOLDOWN_MS）内不再请求，之后半开探测。
+      - alert: UniplateGeoLookupCircuitOpen
+        expr: external_dependency_circuit_open{dependency="ip_geo",job="uniplate-api"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IP 归属地查询熔断已打开（{{ $labels.instance }}）"
+          description: "Geo API 连续失败，熔断打开期间不再发起请求（登录日志只记录空归属地，不影响登录）。检查 IP_GEO_API_URL 可达性、网络与第三方限流；恢复后冷却结束会自动半开探测。"

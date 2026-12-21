@@ -43,6 +43,16 @@ export {
   LOGIN_LOG_STATS,
   LoginLogWriter,
 } from "./log/login-log-writer.service";
+export {
+  GEO_LOOKUP_STATS,
+  notifyGeoLookup,
+  registerGeoLookupObserver,
+} from "./log/ip-location";
+export type {
+  GeoLookupObserver,
+  GeoLookupOutcome,
+  GeoLookupStats,
+} from "./log/ip-location";
 export { RBAC_CACHE_STATS } from "./rbac/rbac-cache.service";
 export {
   LOG_ARCHIVE_CONFLICT_METRIC,

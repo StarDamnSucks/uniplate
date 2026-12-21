@@ -3,12 +3,22 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getStaticIpLocation, lookupIpLocation } from "../ip-location";
+import { CircuitBreaker } from "@uniplate/server-core";
+import {
+  createGeoCircuitBreaker,
+  GEO_LOOKUP_STATS,
+  getStaticIpLocation,
+  lookupIpLocation,
+  registerGeoLookupObserver,
+} from "../ip-location";
+
+const INITIAL_STATS = { ...GEO_LOOKUP_STATS };
 
 describe("ip-location", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    Object.assign(GEO_LOOKUP_STATS, INITIAL_STATS);
   });
 
   it("本机与内网地址应直接标注", () => {
@@ -96,7 +106,11 @@ describe("ip-location", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(lookupIpLocation("2400:3200::1")).resolves.toBe("中国");
+    await expect(
+      lookupIpLocation("2400:3200::1", {
+        breaker: new CircuitBreaker(),
+      }),
+    ).resolves.toBe("中国");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -117,7 +131,9 @@ describe("ip-location", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(lookupIpLocation("8.8.8.8")).resolves.toBe("中国 广东 深圳");
+    await expect(
+      lookupIpLocation("8.8.8.8", { breaker: new CircuitBreaker() }),
+    ).resolves.toBe("中国 广东 深圳");
     expect(fetchMock).toHaveBeenCalledWith(
       "http://geo.test/8.8.8.8?fields=country,regionName,city",
       expect.objectContaining({
@@ -131,6 +147,142 @@ describe("ip-location", () => {
     vi.stubEnv("IP_GEO_API_URL", "http://geo.test/{ip}");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("timeout")));
 
-    await expect(lookupIpLocation("8.8.8.8")).resolves.toBe("");
+    await expect(
+      lookupIpLocation("8.8.8.8", { breaker: new CircuitBreaker() }),
+    ).resolves.toBe("");
+  });
+
+  it("连续失败后熔断短路不再请求，冷却结束后只放行一个探测", async () => {
+    vi.stubEnv("IP_GEO_API_URL", "http://geo.test/{ip}");
+    const fetchMock = vi.fn().mockRejectedValue(new Error("timeout"));
+    vi.stubGlobal("fetch", fetchMock);
+    let now = 1_000;
+    const breaker = new CircuitBreaker({
+      failureThreshold: 2,
+      cooldownMs: 5_000,
+      now: () => now,
+    });
+
+    await lookupIpLocation("8.8.8.8", { breaker });
+    await lookupIpLocation("8.8.8.8", { breaker });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(breaker.currentState).toBe("open");
+
+    // 熔断打开：直接短路，不发起请求
+    await expect(lookupIpLocation("8.8.8.8", { breaker })).resolves.toBe("");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(GEO_LOOKUP_STATS.skipped).toBe(1);
+
+    // 冷却结束：半开只放行一个探测
+    now += 5_000;
+    await lookupIpLocation("8.8.8.8", { breaker });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("成功查询会通知观测器并更新共享统计", async () => {
+    vi.stubEnv("IP_GEO_API_URL", "http://geo.test/{ip}");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: { get: () => "0" },
+        text: async () => JSON.stringify({ country: "中国" }),
+      }),
+    );
+    const events: Array<[string, number]> = [];
+    const unregister = registerGeoLookupObserver((outcome, duration) => {
+      events.push([outcome, duration]);
+    });
+
+    try {
+      await lookupIpLocation("8.8.8.8", { breaker: new CircuitBreaker() });
+    } finally {
+      unregister();
+    }
+
+    expect(GEO_LOOKUP_STATS.attempts).toBe(1);
+    expect(GEO_LOOKUP_STATS.failures).toBe(0);
+    expect(GEO_LOOKUP_STATS.circuitState).toBe("closed");
+    expect(events).toHaveLength(1);
+    expect(events[0]![0]).toBe("success");
+    expect(events[0]![1]).toBeGreaterThanOrEqual(0);
+  });
+
+  it("HTTP 非 2xx、超长响应与非法 JSON 都按失败处理", async () => {
+    vi.stubEnv("IP_GEO_API_URL", "http://geo.test/{ip}");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        headers: { get: () => "0" },
+        text: async () => "",
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => String(9 * 1024) },
+        text: async () => "{}",
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => "0" },
+        text: async () => "not-json",
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const breaker = new CircuitBreaker({ failureThreshold: 10 });
+
+    for (let index = 0; index < 3; index++) {
+      await expect(
+        lookupIpLocation("8.8.8.8", { breaker }),
+      ).resolves.toBe("");
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(GEO_LOOKUP_STATS.failures).toBe(3);
+    expect(breaker.failureCount).toBe(3);
+  });
+
+  it("熔断参数从环境变量读取，非法值回退默认", () => {
+    const configured = createGeoCircuitBreaker({
+      IP_GEO_CIRCUIT_FAILURES: "2",
+      IP_GEO_CIRCUIT_COOLDOWN_MS: "0",
+    } as NodeJS.ProcessEnv);
+    configured.recordFailure();
+    configured.recordFailure();
+    // cooldown=0：打开后读取状态立即进入半开，允许一次探测
+    expect(configured.currentState).toBe("half-open");
+    expect(configured.tryAcquire()).toBe(true);
+
+    const fallback = createGeoCircuitBreaker({
+      IP_GEO_CIRCUIT_FAILURES: "abc",
+      IP_GEO_CIRCUIT_COOLDOWN_MS: "-1",
+    } as NodeJS.ProcessEnv);
+    for (let index = 0; index < 4; index++) fallback.recordFailure();
+    expect(fallback.currentState).toBe("closed");
+    fallback.recordFailure();
+    expect(fallback.currentState).toBe("open");
+  });
+
+  it("观测器抛错不影响查询结果", async () => {
+    vi.stubEnv("IP_GEO_API_URL", "http://geo.test/{ip}");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: { get: () => "0" },
+        text: async () => JSON.stringify({ country: "中国" }),
+      }),
+    );
+    const unregister = registerGeoLookupObserver(() => {
+      throw new Error("metrics down");
+    });
+
+    try {
+      await expect(
+        lookupIpLocation("8.8.8.8", { breaker: new CircuitBreaker() }),
+      ).resolves.toBe("中国");
+    } finally {
+      unregister();
+    }
   });
 });
