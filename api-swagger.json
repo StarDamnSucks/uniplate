@@ -1119,7 +1119,20 @@
       },
       "post": {
         "operationId": "SysUserController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7E]{1,128}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2198,7 +2211,20 @@
       },
       "post": {
         "operationId": "SysRoleController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7E]{1,128}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3121,7 +3147,20 @@
       },
       "post": {
         "operationId": "SysMenuController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7E]{1,128}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3765,7 +3804,20 @@
       },
       "post": {
         "operationId": "SysDeptController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[\\x21-\\x7E]{1,128}$"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {

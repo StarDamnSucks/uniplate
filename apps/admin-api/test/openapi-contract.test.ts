@@ -14,7 +14,8 @@ const document = JSON.parse(
         parameters?: Array<{
           name: string;
           in: string;
-          schema?: { type?: string };
+          required?: boolean;
+          schema?: { type?: string; maxLength?: number };
         }>;
         responses?: Record<
           string,
@@ -194,5 +195,31 @@ describe("OpenAPI 响应契约", () => {
         `${path} 缺少 503 错误响应`,
       ).toEqual({ $ref: "#/components/schemas/ApiErrorResponse" });
     }
+  });
+
+  it("四个创建接口应声明可选 Idempotency-Key 请求头", () => {
+    for (const path of [
+      "/sys-users",
+      "/sys-roles",
+      "/sys-menus",
+      "/sys-depts",
+    ]) {
+      const parameters = document.paths[path]?.["post"]?.parameters ?? [];
+      const header = parameters.find(
+        (parameter) =>
+          parameter.name === "Idempotency-Key" &&
+          parameter.in === "header",
+      );
+      expect(header, `POST ${path} 缺少 Idempotency-Key 参数`).toBeDefined();
+      expect(header?.required).not.toBe(true);
+      expect(header?.schema?.type).toBe("string");
+      expect(header?.schema?.maxLength).toBe(128);
+    }
+
+    // 不做全接口强制：非创建接口不应声明该请求头
+    const authHeaders = document.paths["/auth/login"]?.["post"]?.parameters ?? [];
+    expect(
+      authHeaders.some((parameter) => parameter.name === "Idempotency-Key"),
+    ).toBe(false);
   });
 });

@@ -41,7 +41,7 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from "@uniplate/system-core";
-import { BizLog } from "@uniplate/server-core";
+import { BizLog, Idempotent } from "@uniplate/server-core";
 
 @ApiTags("菜单管理")
 @ApiBearerAuth()
@@ -82,6 +82,7 @@ export class SysMenuController {
 
   /** 创建菜单 */
   @Post()
+  @Idempotent()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 1, module: "菜单管理" })
   @RequirePermissions("system:menu:add")

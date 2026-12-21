@@ -20,6 +20,10 @@ describe("CORS 头配置", () => {
     expect(CORS_ALLOWED_HEADERS).toContain("X-Request-Id");
     expect(CORS_EXPOSED_HEADERS).toContain("X-Request-Id");
   });
+
+  it("应允许跨域创建请求携带 Idempotency-Key", () => {
+    expect(CORS_ALLOWED_HEADERS).toContain("Idempotency-Key");
+  });
 });
 
 describe("resolveCorsOrigins", () => {

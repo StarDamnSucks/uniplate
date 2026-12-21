@@ -8,7 +8,12 @@ import type {
   UserDetailResponse,
   UserListResponse,
 } from "@/types/api";
-import api, { signalConfig, transformPaginated, unwrap } from "./api";
+import api, {
+  idempotencyConfig,
+  signalConfig,
+  transformPaginated,
+  unwrap,
+} from "./api";
 import { transformUser } from "./transform/index";
 import type { Status } from "@uniplate/contracts/client";
 
@@ -36,9 +41,13 @@ export function getUsers(params: ListUserParams, signal?: AbortSignal) {
 }
 
 /** 创建用户 */
-export function createUser(data: CreateUserParams) {
+export function createUser(data: CreateUserParams, idempotencyKey?: string) {
   return api
-    .post<UserDetailResponse>("/sys-users", data)
+    .post<UserDetailResponse>(
+      "/sys-users",
+      data,
+      idempotencyConfig(idempotencyKey),
+    )
     .then(unwrap)
     .then(transformUser);
 }

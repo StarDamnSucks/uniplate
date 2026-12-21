@@ -136,7 +136,7 @@ export function MenuFormDialog({
     form,
     onSuccess,
     errorMessage: "保存菜单失败",
-    submit: async (values) => {
+    submit: async (values, { idempotencyKey }) => {
       const payload = buildMenuPayload(values, {
         baseMetaInfo: isEdit ? selectedMenu?.metaInfo : null,
       });
@@ -145,7 +145,7 @@ export function MenuFormDialog({
         await updateMenu(selectedMenu.menuId, payload);
         toast.success("菜单更新成功");
       } else {
-        await createMenu(payload);
+        await createMenu(payload, idempotencyKey);
         toast.success("菜单创建成功");
       }
     },

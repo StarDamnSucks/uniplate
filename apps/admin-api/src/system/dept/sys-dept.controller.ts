@@ -47,7 +47,7 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from "@uniplate/system-core";
-import { BizLog } from "@uniplate/server-core";
+import { BizLog, Idempotent } from "@uniplate/server-core";
 
 @ApiTags("部门管理")
 @ApiBearerAuth()
@@ -110,6 +110,7 @@ export class SysDeptController {
 
   /** 创建部门 */
   @Post()
+  @Idempotent()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 1, module: "部门管理" })
   @RequirePermissions("system:dept:add")

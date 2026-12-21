@@ -15,12 +15,14 @@ export const DEFAULT_CORS_ORIGIN = "http://localhost:8081";
  *
  * - `X-CSRF-Token`：refresh 使用 double-submit，跨域前端必须能带上 CSRF token；
  * - `X-Request-Id`：允许客户端透传排障 ID，服务端日志与错误体会复用它。
+ * - `Idempotency-Key`：创建类接口的可选幂等键。
  */
 export const CORS_ALLOWED_HEADERS = [
   "Content-Type",
   "Authorization",
   "X-CSRF-Token",
   "X-Request-Id",
+  "Idempotency-Key",
 ];
 
 /**
