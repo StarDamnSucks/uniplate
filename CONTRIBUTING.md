@@ -13,7 +13,7 @@
 1. Fork 并克隆仓库，安装依赖并初始化环境：
 
    ```bash
-   pnpm install
+   pnpm install   # prepare 会自动启用 .githooks（已有 core.hooksPath 时不覆盖）
    pnpm setup   # 补齐 env、启动 PostgreSQL/Redis、执行迁移、非生产环境 seed
    ```
 
@@ -78,11 +78,16 @@ feat(web): 用户列表支持批量禁用
 仓库自带 gitleaks 配置（`.gitleaks.toml`）与 pre-commit 钩子（`.githooks/pre-commit`）：
 
 ```bash
-brew install gitleaks                # 需要本机已安装
-git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次）
+brew install gitleaks   # 也可 go install github.com/gitleaks/gitleaks/v8@latest
 ```
 
-钩子采用 **fail-closed**：未安装 gitleaks 时会直接阻止提交，不会静默跳过。请先安装 gitleaks（如 `brew install gitleaks`，或参考[上游安装说明](https://github.com/gitleaks/gitleaks#installing)）后重试。
+新克隆执行 `pnpm install` 后，根 `prepare` 脚本（`scripts/install-git-hooks.mjs`）会自动执行 `git config core.hooksPath .githooks`。已有 `core.hooksPath`（例如 husky）时脚本保留原值，需要启用本仓库钩子时再手动覆盖：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+钩子采用 **fail-closed**：未安装 gitleaks 时会直接阻止提交，不会静默跳过，并打印可复制的安装命令。请先安装 gitleaks（如 `brew install gitleaks`，或参考[上游安装说明](https://github.com/gitleaks/gitleaks#installing)）后重试。
 
 - 本地提交：钩子对暂存区执行 `gitleaks git --pre-commit --staged --redact --config .gitleaks.toml`。
 - 应急跳过本地钩子：`git commit --no-verify`；CI 仍会扫描，不要依赖它提交凭据。
