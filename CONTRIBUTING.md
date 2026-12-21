@@ -64,6 +64,13 @@ Vite 会在构建期把 `VITE_*` 内联进前端产物，因此它们必须进�
 
 `VITE_API_BASE_URL` 等前端变量只在构建期生效（由 Vite 内联，运行时容器环境变量无效）：本地开发复制 `apps/admin-web/.env.example` 为 `.env.local` 后修改；Docker 构建用 `--build-arg VITE_API_BASE_URL=...`；生产 compose 从 `.env.prod` 读取同名变量透传为 build arg，修改后需 `--build` 重建镜像。
 
+## 代码格式化与编辑器配置
+
+- 根 `.editorconfig` 描述编辑器层面的默认约定：UTF-8、LF、2 空格缩进、文件末尾空行；Markdown 例外，保留行尾空格（硬换行语义）。VS Code 需安装 [`.vscode/extensions.json`](.vscode/extensions.json) 推荐的 EditorConfig 扩展才会读取它。
+- Prettier 目前只在前端 `apps/admin-web` 强制：共享根 `.prettierrc.json` / `.prettierignore`，该包的 `lint` 也会执行 `prettier --check`。
+- 根 `pnpm format` / `pnpm format:check` **只覆盖前端**，等价于 `pnpm -F admin-web format` / `format:check`。`apps/admin-api` 与 `packages/*` 仍以 ESLint + `tsc` 为准，尚未接入 Prettier；不要在根目录直接跑 `prettier --write .`，那会对后端与文档产生大量无关重排。
+- 新克隆用 VS Code 打开时会提示安装推荐扩展：Prettier、ESLint、EditorConfig、Prisma、Playwright、Vitest、Tailwind CSS、Docker。
+
 ## 提交规范
 
 使用 Conventional Commits，描述用中文，例如：

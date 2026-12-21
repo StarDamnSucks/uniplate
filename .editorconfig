@@ -1,0 +1,15 @@
+# 编辑器统一约定（https://editorconfig.org）
+# 注意：VS Code 需要安装 EditorConfig 扩展（见 .vscode/extensions.json）。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+# Markdown 用行尾两个空格表示硬换行，不能裁剪
+trim_trailing_whitespace = false
