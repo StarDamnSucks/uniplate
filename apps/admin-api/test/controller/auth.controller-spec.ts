@@ -199,10 +199,28 @@ describe("认证模块 (controller)", () => {
         .expect(403);
     });
 
-    it("密码少于 6 位应返回 400", () => {
-      return request(app.getHttpServer())
+    it("短于 6 位的历史口令应交给认证服务而不是被 400 拦截", async () => {
+      // bcrypt 哈希无法反查历史口令长度，登录若套用密码策略会锁死老账号；
+      // 是否匹配由认证服务判断，DTO 只负责非空与长度上限。
+      mockAuthService.login.mockResolvedValue(mockLoginResult);
+
+      await request(app.getHttpServer())
         .post("/auth/login")
         .send({ username: "admin", password: "123" })
+        .expect(200);
+
+      expect(mockAuthService.login).toHaveBeenCalledWith(
+        "admin",
+        "123",
+        expect.any(String),
+        expect.any(String),
+      );
+    });
+
+    it("空密码应返回 400", () => {
+      return request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ username: "admin", password: "" })
         .expect(400);
     });
   });
