@@ -1,3 +1,8 @@
+# 本地构建镜像的 tag 约定（issue #357，完整流程见 docs/database/release-runbook.md）：
+# - api / web / migrate / seed 共用 IMAGE_TAG；发布时显式设置（推荐 git 短 SHA），
+#   回滚时把 IMAGE_TAG 切回上一版并加 --no-build 启动，不再重新构建。
+# - 未设置或留空时回退到 latest，只建议用于本地 / 临时验证。
+# - 旧发布 tag 按保留约定清理：pnpm docker:prune（默认保留最近 3 个）。
 services:
   postgres:
     image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
@@ -161,6 +166,7 @@ services:
       retries: 5
 
   migrate:
+    image: uniplate-admin-api-migrate:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.api
@@ -197,7 +203,7 @@ services:
 
   seed:
     # seed 专用镜像：node + 最小 Prisma 运行目录 + esbuild 打包的 seed.js
-    image: uniplate-admin-api-seed
+    image: uniplate-admin-api-seed:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.api
@@ -243,7 +249,7 @@ services:
         max-file: "3"
 
   api:
-    image: uniplate-admin-api
+    image: uniplate-admin-api:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.api
@@ -348,6 +354,7 @@ services:
         condition: service_completed_successfully
 
   web:
+    image: uniplate-admin-web:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.web
