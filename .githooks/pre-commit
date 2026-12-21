@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # 提交前密钥扫描（fail-closed：未安装 gitleaks 时阻止提交）。
-# 启用：git config core.hooksPath .githooks
-# 依赖：gitleaks（brew install gitleaks 或 https://github.com/gitleaks/gitleaks#installing）
+# 启用：pnpm install 会自动设置 core.hooksPath（scripts/install-git-hooks.mjs）；
+#       也可手动执行 git config core.hooksPath .githooks
+# 依赖：gitleaks（https://github.com/gitleaks/gitleaks#installing）
 # 应急跳过：git commit --no-verify（CI 仍会扫描）
 set -euo pipefail
 
 if ! command -v gitleaks >/dev/null 2>&1; then
-  echo "[pre-commit] 未安装 gitleaks，无法扫描暂存区密钥，已阻止提交（fail-closed）。" >&2
-  echo "[pre-commit] 请先安装 gitleaks（例如 brew install gitleaks）后重试；确需跳过请使用 git commit --no-verify（CI 仍会扫描）。" >&2
+  printf '%s\n' \
+    "[pre-commit] 未安装 gitleaks，无法扫描暂存区密钥，已阻止提交（fail-closed）。" \
+    "" \
+    "请任选一种方式安装后重试：" \
+    "  macOS（Homebrew）: brew install gitleaks" \
+    "  Go:               go install github.com/gitleaks/gitleaks/v8@latest" \
+    "  其他平台:         https://github.com/gitleaks/gitleaks#installing" \
+    "" \
+    "应急跳过本次钩子：git commit --no-verify（CI 仍会扫描，不要依赖它提交凭据）" >&2
   exit 1
 fi
 

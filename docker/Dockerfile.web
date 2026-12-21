@@ -14,6 +14,9 @@ COPY packages/database/package.json ./packages/database/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 # 根 postinstall 会执行 prisma generate，schema 必须先于 install 就位
 COPY packages/database/prisma/schema.prisma ./packages/database/prisma/schema.prisma
+# 根 prepare 会执行钩子安装脚本；镜像内没有 .git，脚本会静默跳过
+COPY scripts/install-git-hooks.mjs ./scripts/install-git-hooks.mjs
+COPY scripts/lib/repo.mjs ./scripts/lib/repo.mjs
 
 # Node.js 25+ 不再内置 corepack：从 package.json 的 packageManager 安装同一版本 pnpm。
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"

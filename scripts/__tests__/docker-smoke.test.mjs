@@ -132,6 +132,41 @@ test("Dockerfile.api 与 Dockerfile.web 都在 install 前拷贝 Prisma schema",
   }
 });
 
+test("Dockerfile.api 与 Dockerfile.web 在 install 前拷贝 prepare 钩子脚本", () => {
+  for (const file of ["Dockerfile.api", "Dockerfile.web"]) {
+    const dockerfile = fs.readFileSync(
+      new URL(`../../docker/${file}`, import.meta.url),
+      "utf8",
+    );
+    const lines = dockerfile.split("\n");
+    const installLine = lines.findIndex((line) =>
+      /^RUN\s+pnpm install --frozen-lockfile\s*$/.test(line),
+    );
+    assert.ok(
+      installLine >= 0,
+      `${file} 应执行 pnpm install --frozen-lockfile`,
+    );
+
+    // 根 prepare 在 install 阶段执行；脚本缺失会让镜像构建直接失败。
+    for (const scriptPath of [
+      "scripts/install-git-hooks.mjs",
+      "scripts/lib/repo.mjs",
+    ]) {
+      const copyLine = lines.findIndex((line) =>
+        line.startsWith(`COPY ${scriptPath} `),
+      );
+      assert.ok(
+        copyLine >= 0,
+        `${file} 必须在 install 前拷贝 ${scriptPath}`,
+      );
+      assert.ok(
+        copyLine < installLine,
+        `${file} 的 ${scriptPath} 拷贝必须早于 pnpm install`,
+      );
+    }
+  }
+});
+
 test("Dockerfile.api 与 Dockerfile.web 在 install 前拷贝全部 workspace 包清单", () => {
   const packageDirs = listWorkspacePackageDirs();
   assert.ok(
