@@ -13,6 +13,7 @@ Closes #
 
 <!-- 勾之前先真的跑过；没跑的项请写明原因，别静默留空 -->
 
+- [ ] PR 标题符合 `type(scope): 中文描述`，`feat/` `fix/` 分支已填 `Closes #N`（CI 的 `pr-metadata` 作业会校验）
 - [ ] 对应包单测：`pnpm -F @uniplate/server-core test` / `-F @uniplate/system-core test` / `-F admin-api test` / `-F admin-web test`
 - [ ] 相关 E2E（改了 API 行为或页面必跑）：`pnpm test:e2e` 或单条 `pnpm exec playwright test ...`
 - [ ] `pnpm lint`

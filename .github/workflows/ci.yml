@@ -16,6 +16,30 @@ permissions:
   contents: read
 
 jobs:
+  pr-metadata:
+    name: pr-metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 只跑一个无依赖的 Node 脚本，不安装 workspace 依赖：几秒内给出标题反馈。
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      # PR 标题会作为合并提交（或 squash 提交）进入 main 历史；feat/fix 分支
+      # 还要求描述里带 Closes #N，合并后自动关闭 issue。push 到 main 时脚本跳过。
+      - name: 校验 PR 标题与关联 issue
+        run: node scripts/check-pr-metadata.mjs
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+
   unit:
     name: unit
     # 等待集成作业上传覆盖率，合并后再执行覆盖率门禁，避免只统计 mock 单测。
