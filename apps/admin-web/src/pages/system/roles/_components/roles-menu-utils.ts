@@ -1,16 +1,65 @@
 import type { SysMenu } from "@/services/menu";
 import { MENU_TYPE } from "@uniplate/contracts/client";
 
-/** 递归判断菜单是否存在被选中的后代（用于半选状态） */
-export function hasSelectedDescendant(
-  menu: SysMenu,
+/**
+ * 一次遍历算出「存在被选中后代」的节点集合（用于半选状态）
+ *
+ * 逐行递归判断「是否有选中后代」在大树上是不折不扣的 O(n²)，
+ * 这里先整体遍历一遍，渲染每行时只做 O(1) 查询。
+ */
+export function collectAncestorsWithSelectedDescendant(
+  menus: SysMenu[],
   selectedIds: ReadonlySet<string>,
-): boolean {
-  return (menu.children ?? []).some(
-    (child) =>
-      selectedIds.has(child.menuId) ||
-      hasSelectedDescendant(child, selectedIds),
-  );
+): Set<string> {
+  const ancestors = new Set<string>();
+
+  const visit = (nodes: SysMenu[]): boolean => {
+    let hasSelected = false;
+    for (const node of nodes) {
+      const childHasSelected = visit(node.children ?? []);
+      if (childHasSelected) ancestors.add(node.menuId);
+      if (childHasSelected || selectedIds.has(node.menuId)) {
+        hasSelected = true;
+      }
+    }
+    return hasSelected;
+  };
+
+  visit(menus);
+  return ancestors;
+}
+
+/** 已展开节点对应的可见行 */
+export interface VisibleMenuRow {
+  item: SysMenu;
+  /** 层级，用于缩进 */
+  depth: number;
+  hasChildren: boolean;
+}
+
+/**
+ * 把菜单树按展开状态压平成可见行
+ *
+ * 虚拟化只接受一维列表；折叠的子树直接跳过，避免为不可见节点创建行。
+ */
+export function flattenVisibleMenuTree(
+  menus: SysMenu[],
+  expandedIds: ReadonlySet<string>,
+): VisibleMenuRow[] {
+  const rows: VisibleMenuRow[] = [];
+
+  const visit = (nodes: SysMenu[], depth: number): void => {
+    for (const node of nodes) {
+      const children = node.children ?? [];
+      rows.push({ item: node, depth, hasChildren: children.length > 0 });
+      if (children.length > 0 && expandedIds.has(node.menuId)) {
+        visit(children, depth + 1);
+      }
+    }
+  };
+
+  visit(menus, 0);
+  return rows;
 }
 
 /** 收集目标菜单的全部祖先 ID（按从上到下顺序） */
