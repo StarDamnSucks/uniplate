@@ -73,6 +73,15 @@ fix(auth): 修复刷新令牌并发失效
 feat(web): 用户列表支持批量禁用
 ```
 
+PR 标题沿用同一格式（合并提交会保留它，squash 合并还会带上描述），CI 的 `pr-metadata` 作业会校验：
+
+- type 必须在 `build`、`chore`、`ci`、`docs`、`feat`、`fix`、`perf`、`refactor`、`revert`、`style`、`test` 之内；
+- scope 可选，存在时只能是小写 slug（字母、数字、`.`、`_`、`/`、`-`），例如 `fix(auth)`、`chore(deps-dev)`；
+- 描述用中文，整行不超过 100 个字符；机器人账号（如 Dependabot）开的 PR 豁免中文要求；
+- `feat/`、`fix/` 分支的 PR 描述必须关联 issue，写 `Closes #123`（`Fixes #123`、`Resolves #123` 同样会被 GitHub 识别）。
+
+本地可先用 `pnpm check:pr-metadata -- --title 'fix(auth): 修复登录' --body 'Closes #1' --branch fix/1-login` 自查。
+
 ## 密钥扫描
 
 仓库自带 gitleaks 配置（`.gitleaks.toml`）与 pre-commit 钩子（`.githooks/pre-commit`）：
@@ -127,17 +136,18 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 ### CI 作业与分支保护
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 5 个作业：
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 6 个作业：
 
 | 作业 | 作用 |
 | --- | --- |
+| `pr-metadata` | 校验 PR 标题符合 Conventional Commits（中文描述），`feat/` `fix/` 分支必须带 `Closes #N` |
 | `integration` | 集成测试并上传集成覆盖率 |
 | `unit` | 全量门禁（`needs: integration`，下载集成覆盖率后合并并校验覆盖率） |
 | `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
 | `visual` | 在固定 Playwright 容器内执行视觉回归，失败时上传截图差异产物 |
 | `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`）与滚动重启零 5xx 验证（`scripts/rolling-restart-check.sh`） |
 
-分支保护的必需状态检查为 `unit`、`integration`、`e2e`、`visual`、`docker`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除。`docker` 是唯一验证「生产镜像能起来 + `/health` 可达 + 滚动重启零 5xx」的链路，改 Dockerfile、依赖或环境变量时即使镜像起不来也不能被合入（#380）。该作业本就在每个 PR 上运行，设为必需不增加 CI 耗时；也正因如此工作流不能加 `paths` 过滤，否则未命中的 PR 会一直缺少必需上下文。流程：推分支 → 开 PR → 等 `unit`、`integration`、`e2e`、`visual`、`docker` 全部变绿 → 合并；`main` 不能直接 push。
+分支保护的必需状态检查为 `pr-metadata`、`unit`、`integration`、`e2e`、`visual`、`docker`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除。`docker` 是唯一验证「生产镜像能起来 + `/health` 可达 + 滚动重启零 5xx」的链路，改 Dockerfile、依赖或环境变量时即使镜像起不来也不能被合入（#380）。该作业本就在每个 PR 上运行，设为必需不增加 CI 耗时；也正因如此工作流不能加 `paths` 过滤，否则未命中的 PR 会一直缺少必需上下文。流程：推分支 → 开 PR → 等 `pr-metadata`、`unit`、`integration`、`e2e`、`visual`、`docker` 全部变绿 → 合并；`main` 不能直接 push。
 
 变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
