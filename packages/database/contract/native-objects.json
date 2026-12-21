@@ -342,5 +342,25 @@
   {
     "name": "generated column sys_role.role_key_search",
     "sql": "SELECT 1 FROM information_schema.columns\n          WHERE table_schema = 'public'\n            AND table_name = 'sys_role'\n            AND column_name = 'role_key_search'\n            AND is_generated = 'ALWAYS'\n            AND generation_expression LIKE '%role_key%'"
+  },
+  {
+    "name": "foreign key sys_login_info_user_id_fkey",
+    "sql": "SELECT 1\n          FROM pg_constraint c\n          JOIN pg_class t ON t.oid = c.conrelid\n          JOIN pg_class r ON r.oid = c.confrelid\n          WHERE c.conname = 'sys_login_info_user_id_fkey'\n            AND c.contype = 'f'\n            AND c.convalidated\n            AND c.confdeltype = 'n'\n            AND t.relname = 'sys_login_info'\n            AND t.relnamespace = 'public'::regnamespace\n            AND r.relname = 'sys_user'\n            AND r.relnamespace = 'public'::regnamespace"
+  },
+  {
+    "name": "index sys_login_info_user_time_id_idx",
+    "sql": "SELECT 1 FROM pg_indexes\n          WHERE schemaname = 'public'\n            AND tablename = 'sys_login_info'\n            AND indexname = 'sys_login_info_user_time_id_idx'\n            AND indexdef LIKE '%(user_id, login_time DESC, info_id DESC)%'"
+  },
+  {
+    "name": "index sys_login_info_user_time_id_idx valid",
+    "sql": "SELECT 1\n          FROM pg_index i\n          JOIN pg_class ic ON ic.oid = i.indexrelid\n          JOIN pg_class tc ON tc.oid = i.indrelid\n          JOIN pg_namespace n ON n.oid = ic.relnamespace\n          WHERE n.nspname = 'public'\n            AND ic.relname = 'sys_login_info_user_time_id_idx'\n            AND tc.relname = 'sys_login_info'\n            AND i.indisvalid\n            AND i.indisready"
+  },
+  {
+    "name": "trigger sys_login_info_fill_user_id_trg",
+    "sql": "SELECT 1\n          FROM pg_trigger tg\n          JOIN pg_class t ON t.oid = tg.tgrelid\n          JOIN pg_proc p ON p.oid = tg.tgfoid\n          WHERE tg.tgname = 'sys_login_info_fill_user_id_trg'\n            AND t.relname = 'sys_login_info'\n            AND t.relnamespace = 'public'::regnamespace\n            AND tg.tgenabled = 'O'\n            AND p.proname = 'sys_login_info_fill_user_id'\n            AND p.pronamespace = 'public'::regnamespace\n            AND NOT tg.tgisinternal\n            AND (tg.tgtype & 2) <> 0\n            AND (tg.tgtype & 1) = 1\n            AND (tg.tgtype & 4) <> 0"
+  },
+  {
+    "name": "function sys_login_info_fill_user_id body",
+    "sql": "SELECT 1\n          FROM pg_proc p\n          WHERE p.proname = 'sys_login_info_fill_user_id'\n            AND p.pronamespace = 'public'::regnamespace\n            AND p.prosrc LIKE '%sys_user%'\n            AND p.prosrc LIKE '%user_id%'"
   }
 ]

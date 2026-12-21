@@ -44,8 +44,11 @@ export type LogDomain = "operation" | "login";
 export interface LogArchiveScope {
   /** 操作日志：部门集合（scope 2/3/4）或仅本人（scope 5） */
   operation?: { deptIds?: bigint[]; userId?: bigint };
-  /** 登录日志：可见用户名集合 */
-  loginUsernames?: string[];
+  /**
+   * 登录日志：仅本人按单个用户名过滤，部门范围按关联用户的当前部门过滤；
+   * 空部门集合表示无可见数据，必须拒绝全部登录日志。
+   */
+  login?: { username?: string; deptIds?: bigint[] };
 }
 
 /** 单域归档结果 */

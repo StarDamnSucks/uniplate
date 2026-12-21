@@ -44,6 +44,9 @@ model SysDept {
 model SysLoginInfo {
   infoId          BigInt   @id @default(autoincrement()) @map("info_id")
   username        String   @default("") @db.VarChar(64)
+  /// 关联用户（数据权限按当前部门过滤；未知用户名/历史未匹配行允许为空）
+  userId          BigInt?  @map("user_id")
+  user            SysUser? @relation("UserLoginLogs", fields: [userId], references: [userId], onDelete: SetNull)
   ipAddress       String   @default("") @map("ip_address") @db.VarChar(128)
   loginLocation   String   @default("") @map("login_location") @db.VarChar(255)
   browser         String   @default("") @db.VarChar(200)
@@ -53,6 +56,8 @@ model SysLoginInfo {
   loginTime       DateTime @default(now()) @map("login_time") @db.Timestamptz(3) // 登录时间
 
   @@index([loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_time_id_idx")
+  // 数据权限按关联用户过滤后按时间倒序分页，见 #412
+  @@index([userId, loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_user_time_id_idx")
   // 数据权限按「可见用户名集合」过滤后仍按时间倒序分页，见 #188
   @@index([username, loginTime(sort: Desc), infoId(sort: Desc)], map: "sys_login_info_username_time_id_idx")
   @@index([username(ops: raw("gin_trgm_ops"))], type: Gin, map: "sys_login_info_username_trgm_idx")
@@ -64,6 +69,8 @@ model SysLoginInfo {
 model SysLoginInfoArchive {
   infoId          BigInt   @id @map("info_id")
   username        String   @default("") @db.VarChar(64)
+  /// 与在线表保持同构；归档写入时原样复制，供导出/追溯关联
+  userId          BigInt?  @map("user_id")
   ipAddress       String   @default("") @map("ip_address") @db.VarChar(128)
   loginLocation   String   @default("") @map("login_location") @db.VarChar(255)
   browser         String   @default("") @db.VarChar(200)
@@ -253,6 +260,7 @@ model SysUser {
   deptId             BigInt?       @map("dept_id")
   dept               SysDept?      @relation("DeptUsers", fields: [deptId], references: [deptId])
   userRoles          SysUserRole[]
+  loginLogs          SysLoginInfo[] @relation("UserLoginLogs")
   privacyConsents    SysPrivacyConsent[]
   username           String        @db.Citext // 用户名（大小写不敏感，唯一性由部分索引保障）
   // 生成列（(username)::text）：citext 无法直接命中 gin_trgm_ops，
