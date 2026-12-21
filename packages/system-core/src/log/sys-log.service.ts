@@ -240,43 +240,65 @@ export class SysLogService {
   }
 
   /**
-   * 登录日志的可见用户名
+   * 登录日志的数据范围
    *
-   * sys_login_info 只保存登录用户名，没有 user_id / dept_id，因此把数据
-   * 范围折算成「可见用户名集合」再过滤。返回 undefined 表示不限制
-   * （管理员或全部数据权限）。
+   * 部门范围通过 sys_login_info.user_id 关联 sys_user 的当前部门在库里过滤，
+   * 不再把部门全员用户名查进内存拼 IN 列表；仅本人范围保持原用户名口径。
+   * kind=all 表示不限制（管理员或全部数据权限）。
    */
-  private async resolveVisibleLoginUsernames(
+  private async resolveLoginLogScope(
     currentUser: CurrentUser,
-  ): Promise<string[] | undefined> {
-    if (currentUser.isAdmin) return undefined;
+  ): Promise<
+    | { kind: "all" }
+    | { kind: "none" }
+    | { kind: "username"; username: string }
+    | { kind: "departments"; deptIds: bigint[] }
+  > {
+    if (currentUser.isAdmin) return { kind: "all" };
 
     const filter = await resolveDataScopeFilter(
       currentUser,
       this.cacheHelper,
       this.prisma,
     );
-    // scope=5（仅本人）：登录日志没有 userId，只能按本人用户名过滤
-    if (filter.userId !== undefined) return [currentUser.username];
-    if (filter.deptId !== undefined) {
-      if (filter.deptId.in.length === 0) return [];
-      const users = await this.prisma.sysUser.findMany({
-        where: { deptId: filter.deptId },
-        select: { username: true },
-      });
-      return users.map((user) => user.username);
+    // scope=5（仅本人）：沿用用户名口径，避免改名后把旧用户名的日志带出来
+    if (filter.userId !== undefined) {
+      return { kind: "username", username: currentUser.username };
     }
-    return undefined;
+    if (filter.deptId !== undefined) {
+      if (filter.deptId.in.length === 0) return { kind: "none" };
+      return { kind: "departments", deptIds: filter.deptId.in };
+    }
+    return { kind: "all" };
   }
 
-  /** 应用登录日志的数据范围过滤（按关联用户名） */
+  /** 应用登录日志的数据范围过滤 */
   private async applyLoginLogDataScope(
     where: Prisma.SysLoginInfoWhereInput,
     currentUser: CurrentUser,
   ): Promise<void> {
-    const usernames = await this.resolveVisibleLoginUsernames(currentUser);
-    if (usernames !== undefined) {
-      mergeScopeFilter(where, { username: { in: usernames } });
+    const scope = await this.resolveLoginLogScope(currentUser);
+    switch (scope.kind) {
+      case "all":
+        return;
+      case "none":
+        // 登录日志模型没有 deptId，用空用户名集合保持 fail-closed
+        mergeScopeFilter(where, { username: { in: [] } });
+        return;
+      case "username":
+        mergeScopeFilter(where, { username: { in: [scope.username] } });
+        return;
+      case "departments":
+        mergeScopeFilter(where, {
+          user: {
+            is: {
+              deptId: { in: scope.deptIds },
+              // 嵌套关系不走软删除扩展，必须显式排除已删用户
+              deletedAt: null,
+            },
+          },
+        });
+        return;
     }
   }
 
@@ -580,8 +602,16 @@ export class SysLogService {
       minRetentionDays: 7,
     });
 
-    const usernames = await this.resolveVisibleLoginUsernames(currentUser);
-    const emptyScope = usernames !== undefined && usernames.length === 0;
+    const scope = await this.resolveLoginLogScope(currentUser);
+    const emptyScope = scope.kind === "none";
+    const archiveScope: LogArchiveScope["login"] | undefined =
+      scope.kind === "username"
+        ? { username: scope.username }
+        : scope.kind === "departments"
+          ? { deptIds: scope.deptIds }
+          : scope.kind === "none"
+            ? { deptIds: [] }
+            : undefined;
 
     return this.cleanupTasks.enqueue({
       domain: "login",
@@ -598,8 +628,7 @@ export class SysLogService {
         // 同操作日志：先归档再删除，避免绕过保留策略
         const result = await this.retention.archiveBefore(date, {
           domains: ["login"],
-          scope:
-            usernames !== undefined ? { loginUsernames: usernames } : undefined,
+          scope: archiveScope ? { login: archiveScope } : undefined,
           onProgress,
         });
         if (result.conflicted) {

@@ -22,7 +22,7 @@ Uniplate Admin 的数据库契约包：Prisma schema、SQL 迁移、seed，以�
   正式环境只允许 `prisma migrate deploy`。
 - 改 schema 时同时检查是否需要新迁移；重型 DDL（大表改类型、非并发索引、非
   `NOT VALID` 约束等）会被 `pnpm check:migrations` 拦截。
-- 原生对象的真源是 `contract/native-objects.json`（86 项，含每项用于校验的 SQL）。
+- 原生对象的真源是 `contract/native-objects.json`（91 项，含每项用于校验的 SQL）。
   新增/删除原生对象时同步更新该文件，否则 `check:db-catalog` 会失败。
 
 ## 大表索引删除

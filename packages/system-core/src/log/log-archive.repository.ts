@@ -44,10 +44,10 @@ const OPERATION_LOG_CONTENT_DIFFERS = Prisma.sql`(
  * 与归档 INSERT 的非主键列保持一致；别名固定为 a（归档表）/ l（在线表）。
  */
 const LOGIN_LOG_CONTENT_DIFFERS = Prisma.sql`(
-  a.login_time, a.username, a.ip_address, a.login_location,
+  a.user_id, a.login_time, a.username, a.ip_address, a.login_location,
   a.browser, a.operation_system, a.status, a.msg
 ) IS DISTINCT FROM (
-  l.login_time, l.username, l.ip_address, l.login_location,
+  l.user_id, l.login_time, l.username, l.ip_address, l.login_location,
   l.browser, l.operation_system, l.status, l.msg
 )`;
 
@@ -86,14 +86,33 @@ function buildOperationScopeSql(scope?: {
 /**
  * 登录日志的数据范围 SQL 片段
  *
- * 登录日志没有 user_id / dept_id，只能按用户名集合过滤；
+ * - 仅本人沿用用户名过滤（单值参数）；
+ * - 部门范围用 user_id 子查询关联 sys_user 的当前部门，不再把部门全员
+ *   用户名拼进 IN 列表，参数个数只与可见部门数相关；
+ * - 空部门集合表示无可见数据，必须拒绝全部日志而不是退化为不限制。
+ *
  * 表别名固定为 l（在线表）。
  */
-function buildLoginScopeSql(usernames?: string[]): Prisma.Sql {
-  if (usernames === undefined) return Prisma.empty;
-  return usernames.length > 0
-    ? Prisma.sql`AND l.username IN (${Prisma.join(usernames)})`
-    : Prisma.sql`AND FALSE`;
+function buildLoginScopeSql(scope?: LogArchiveScope["login"]): Prisma.Sql {
+  if (!scope) return Prisma.empty;
+  const conditions: Prisma.Sql[] = [];
+  if (scope.username !== undefined) {
+    conditions.push(Prisma.sql`l.username = ${scope.username}`);
+  }
+  if (scope.deptIds !== undefined) {
+    conditions.push(
+      scope.deptIds.length > 0
+        ? Prisma.sql`l.user_id IN (
+            SELECT u.user_id
+            FROM sys_user u
+            WHERE u.deleted_at IS NULL
+              AND u.dept_id IN (${Prisma.join(scope.deptIds)})
+          )`
+        : Prisma.sql`FALSE`,
+    );
+  }
+  if (conditions.length === 0) return Prisma.empty;
+  return Prisma.sql`AND (${Prisma.join(conditions, " OR ")})`;
 }
 
 /** 单批归档 SQL 的返回行 */
@@ -143,18 +162,18 @@ export class LogArchiveRepository {
    * @param cutoff - 归档截止时间
    * @param batchSize - 单批条数
    * @param maxBatches - 单轮最大批次
-   * @param usernames - 可见用户名集合
+   * @param scope - 登录日志数据范围（本人用户名或部门集合）
    * @param onBatch - 每批归档完成后的进度回调（累计值）
    */
   async archiveLoginLogs(
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
-    usernames?: string[],
+    scope?: LogArchiveScope["login"],
     onBatch?: (progress: LogArchiveBatchProgress) => void,
     shouldStop?: () => boolean,
   ): Promise<DomainArchiveResult> {
-    const scopeSql = buildLoginScopeSql(usernames);
+    const scopeSql = buildLoginScopeSql(scope);
     return this.runArchiveBatches(
       "login",
       batchSize,
@@ -328,11 +347,11 @@ export class LogArchiveRepository {
             ),
             archived AS (
               INSERT INTO sys_login_info_archive (
-                info_id, username, ip_address, login_location, browser,
+                info_id, username, user_id, ip_address, login_location, browser,
                 operation_system, status, msg, login_time
               )
               SELECT
-                info_id, username, ip_address, login_location, browser,
+                info_id, username, user_id, ip_address, login_location, browser,
                 operation_system, status, msg, login_time
               FROM candidate
               ON CONFLICT (info_id)
@@ -558,8 +577,8 @@ export class LogArchiveRepository {
     const rows = await this.prisma.$queryRaw<ArchiveBatchRow[]>`
       WITH candidates AS (
         SELECT
-          l.info_id, l.username, l.ip_address, l.login_location, l.browser,
-          l.operation_system, l.status, l.msg, l.login_time
+          l.info_id, l.username, l.user_id, l.ip_address, l.login_location,
+          l.browser, l.operation_system, l.status, l.msg, l.login_time
         FROM sys_login_info l
         WHERE l.login_time < ${cutoff}
           ${scopeSql}
@@ -575,11 +594,11 @@ export class LogArchiveRepository {
       ),
       archived AS (
         INSERT INTO sys_login_info_archive (
-          info_id, username, ip_address, login_location, browser,
+          info_id, username, user_id, ip_address, login_location, browser,
           operation_system, status, msg, login_time
         )
         SELECT
-          info_id, username, ip_address, login_location, browser,
+          info_id, username, user_id, ip_address, login_location, browser,
           operation_system, status, msg, login_time
         FROM candidates
         ON CONFLICT (info_id)

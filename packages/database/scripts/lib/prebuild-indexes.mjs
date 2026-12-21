@@ -37,6 +37,18 @@
  * @type {Record<string, PrebuildIndex[]>}
  */
 export const PREBUILD_INDEXES = {
+  "20261221223000_add_login_log_user_id": [
+    {
+      table: "sys_login_info",
+      index: "sys_login_info_user_time_id_idx",
+      createSql:
+        'CREATE INDEX CONCURRENTLY IF NOT EXISTS "sys_login_info_user_time_id_idx" ' +
+        'ON "sys_login_info" ("user_id", "login_time" DESC, "info_id" DESC)',
+      prepareSql: [
+        'ALTER TABLE "sys_login_info" ADD COLUMN IF NOT EXISTS "user_id" BIGINT',
+      ],
+    },
+  ],
   "20261221061000_operation_log_delivery_idempotency": [
     {
       table: "sys_operation_log",

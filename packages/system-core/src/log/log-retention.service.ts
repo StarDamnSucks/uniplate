@@ -499,7 +499,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
           cutoff,
           batchSize,
           maxBatches,
-          options?.scope?.loginUsernames,
+          options?.scope?.login,
           this.wrapProgress("login", options?.onProgress),
           options?.shouldStop,
         );

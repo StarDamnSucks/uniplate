@@ -430,28 +430,43 @@ describe("LogRetentionService 归档", () => {
       expect(sqlAt(0)).toContain("42");
     });
 
-    it("登录日志归档应按用户名集合过滤", async () => {
+    it("登录日志归档应按部门用户关联过滤，不拼接用户名 IN 列表", async () => {
       prisma.queue.push({ deleted: 1, inserted: 1 });
 
       await service.archiveBefore(new Date(), {
         domains: ["login"],
-        scope: { loginUsernames: ["alice", "bob"] },
+        scope: { login: { deptIds: [BigInt(10), BigInt(20)] } },
       });
 
-      expect(sqlAt(0)).toContain("l.username IN");
-      expect(sqlAt(0)).toContain("alice");
-      expect(sqlAt(0)).toContain("bob");
+      expect(sqlAt(0)).toContain("l.user_id IN");
+      expect(sqlAt(0)).toContain("FROM sys_user u");
+      expect(sqlAt(0)).toContain("u.deleted_at IS NULL");
+      expect(sqlAt(0)).toContain("10");
+      expect(sqlAt(0)).toContain("20");
+      expect(sqlAt(0)).not.toContain("l.username IN");
     });
 
-    it("空用户名集合应拒绝全部登录日志", async () => {
+    it("仅本人登录日志归档应按单个用户名过滤", async () => {
+      prisma.queue.push({ deleted: 1, inserted: 1 });
+
+      await service.archiveBefore(new Date(), {
+        domains: ["login"],
+        scope: { login: { username: "alice" } },
+      });
+
+      expect(sqlAt(0)).toContain("l.username =");
+      expect(sqlAt(0)).toContain("alice");
+    });
+
+    it("空部门集合应拒绝全部登录日志", async () => {
       prisma.queue.push({ deleted: 0, inserted: 0 });
 
       await service.archiveBefore(new Date(), {
         domains: ["login"],
-        scope: { loginUsernames: [] },
+        scope: { login: { deptIds: [] } },
       });
 
-      expect(sqlAt(0)).toContain("AND FALSE");
+      expect(sqlAt(0)).toContain("FALSE");
     });
   });
 
