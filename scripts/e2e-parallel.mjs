@@ -324,6 +324,33 @@ export function resolveShardPorts(index) {
   };
 }
 
+/**
+ * 构造单个 shard 子进程的环境变量
+ *
+ * 多个 shard 同时为同一个 admin-web 项目启动 Vite dev server，Vite 8 的
+ * command lock 会拒绝第二个进程，因此分片模式必须显式绕过该锁。
+ *
+ * @param {NodeJS.ProcessEnv} baseEnv - 父进程环境变量
+ * @param {number} index - shard 序号（从 1 开始）
+ * @param {number} total - shard 总数
+ * @param {{ apiPort: number, webPort: number, databaseUrl: string, redisUrl: string }} targets - 该 shard 的端口与连接串
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function buildShardEnv(baseEnv, index, total, targets) {
+  return {
+    ...baseEnv,
+    E2E_SHARD_INDEX: String(index),
+    E2E_SHARD_TOTAL: String(total),
+    E2E_API_PORT: String(targets.apiPort),
+    E2E_WEB_PORT: String(targets.webPort),
+    E2E_DATABASE_URL: targets.databaseUrl,
+    E2E_REDIS_URL: targets.redisUrl,
+    REDIS_URL: targets.redisUrl,
+    // 各 shard 共用 admin-web 目录，不加此开关时只有第一个 Vite 能启动。
+    E2E_VITE_BYPASS_LOCK: "1",
+  };
+}
+
 /** 隐藏连接串中的密码，避免日志泄露 */
 function maskUrl(value) {
   if (!value) return "(未设置)";
@@ -459,19 +486,12 @@ async function main() {
     const index = offset + 1;
     const { apiPort, webPort } = resolveShardPorts(index);
     const shardRedisUrl = resolveShardRedisUrl(baseRedisUrl, index);
-    const childEnv = {
-      ...process.env,
-      E2E_SHARD_INDEX: String(index),
-      E2E_SHARD_TOTAL: String(groups.length),
-      E2E_API_PORT: String(apiPort),
-      E2E_WEB_PORT: String(webPort),
-      E2E_DATABASE_URL: resolveShardDatabaseUrl(
-        resolveE2eDatabaseUrl(),
-        index,
-      ),
-      E2E_REDIS_URL: shardRedisUrl,
-      REDIS_URL: shardRedisUrl,
-    };
+    const childEnv = buildShardEnv(process.env, index, groups.length, {
+      apiPort,
+      webPort,
+      databaseUrl: resolveShardDatabaseUrl(resolveE2eDatabaseUrl(), index),
+      redisUrl: shardRedisUrl,
+    });
 
     return new Promise((resolvePromise, reject) => {
       const child = spawn(process.execPath, ["scripts/e2e-parallel.mjs"], {

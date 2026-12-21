@@ -12,6 +12,7 @@ import {
   E2E_WEB_PORT,
   E2E_WEB_URL,
 } from "./e2e-env";
+import { buildViteCommand } from "./vite-command.mjs";
 
 /** Playwright 单个 webServer 的配置类型 */
 type WebServerConfig = Extract<
@@ -78,7 +79,7 @@ export function webWebServer({
   reuseExistingServer = false,
 }: WebWebServerOptions = {}): WebServerConfig {
   return {
-    command: "node node_modules/vite/bin/vite.js",
+    command: buildViteCommand(),
     port,
     timeout,
     reuseExistingServer,

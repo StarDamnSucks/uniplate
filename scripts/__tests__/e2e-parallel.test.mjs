@@ -14,6 +14,7 @@ import {
   assertShardCoverage,
   assertWeightsCoverage,
   assertWriteWeightsAllowed,
+  buildShardEnv,
   buildWeights,
   partitionBuckets,
   resolveShardPlan,
@@ -158,4 +159,24 @@ test("单分片模式索引越界时失败", () => {
 test("CI 下禁止写权重文件", () => {
   assert.throws(() => assertWriteWeightsAllowed({ CI: "1" }), /不允许/);
   assert.doesNotThrow(() => assertWriteWeightsAllowed({}));
+});
+
+test("分片子进程带上独立端口/连接串并绕过 Vite command lock", () => {
+  const env = buildShardEnv({ BASE_MARKER: "keep" }, 2, 4, {
+    apiPort: 18090,
+    webPort: 18091,
+    databaseUrl:
+      "postgresql://user:password@localhost:5432/uniplate_e2e_shard2?schema=public",
+    redisUrl: "redis://localhost:6379/2",
+  });
+
+  assert.equal(env.BASE_MARKER, "keep");
+  assert.equal(env.E2E_SHARD_INDEX, "2");
+  assert.equal(env.E2E_SHARD_TOTAL, "4");
+  assert.equal(env.E2E_API_PORT, "18090");
+  assert.equal(env.E2E_WEB_PORT, "18091");
+  assert.match(env.E2E_DATABASE_URL, /uniplate_e2e_shard2/);
+  assert.equal(env.E2E_REDIS_URL, "redis://localhost:6379/2");
+  assert.equal(env.REDIS_URL, "redis://localhost:6379/2");
+  assert.equal(env.E2E_VITE_BYPASS_LOCK, "1");
 });
