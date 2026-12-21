@@ -58,4 +58,29 @@ describe("extractBearerToken", () => {
       }),
     ).toBeNull();
   });
+
+  it("超长非空白串应线性完成，不因多项式回溯阻塞事件循环", () => {
+    const malicious = "!".repeat(50_000);
+    const started = performance.now();
+    expect(
+      extractBearerToken({ headers: { authorization: malicious } }),
+    ).toBeNull();
+    expect(
+      extractBearerToken({
+        headers: { authorization: `Bearer ${malicious}` },
+      }),
+    ).toBe(malicious);
+
+    // 旧正则对 5 万字符需要约 4 秒；线性扫描应在毫秒级完成
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("超长前导空白 + Bearer 仍能提取 token", () => {
+    const token = "abc.def";
+    expect(
+      extractBearerToken({
+        headers: { authorization: `${" ".repeat(50_000)}\tBearer \n ${token}` },
+      }),
+    ).toBe(token);
+  });
 });

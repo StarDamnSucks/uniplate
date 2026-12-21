@@ -210,10 +210,14 @@ API 常用指标（完整列表与操作日志语义见根目录 README「监控
 | --- | --- | --- |
 | `http_requests_total` / `http_request_duration_seconds_bucket` | HTTP 中间件 | 请求速率、状态码、5xx 比例、P50/P95/P99 |
 | `http_throttler_fallback_active` / `_requests` / `_entries` | 限流守卫 | Redis 限流存储降级状态与请求计数 |
+| `http_throttled_requests_total{route}` | 限流守卫 | 按路由模板（未匹配为 `unmatched`）统计的 429 累计数，定位被限流来源 |
 | `operation_log_*` / `login_log_*` | 日志投递器 | 成功、重试、死信、丢失、pending 与 spool |
 | `log_archive_conflict_total` | Redis 归档冲突计数 | 主键冲突告警 |
 | `db_pool_connections_*` | Prisma `$metrics` | 使用中、可用、等待连接 |
 | `process_start_time_seconds` | prom-client 默认指标 | 日志归档 Cron 规则的启动观察窗 |
+
+429 来源路由示例：`topk(10, sum by (route) (increase(http_throttled_requests_total[5m])))`；
+整体限流率：`sum(rate(http_throttled_requests_total[5m])) / sum(rate(http_requests_total[5m]))`。
 
 Redis 指标：
 

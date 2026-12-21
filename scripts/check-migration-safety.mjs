@@ -92,6 +92,13 @@ export const DESTRUCTIVE_RULES = new Set([
  * 未命中任何规则的条目会被提示删除，防止清单膨胀成通配符。
  */
 export const WAIVERS = {
+  "20261221223000_add_login_log_user_id": {
+    rules: ["create-index-nonconcurrent"],
+    reason:
+      "登录日志 user_id 复合索引按大表流程在事务外 CONCURRENTLY 预建（登记于 packages/database/scripts/lib/prebuild-indexes.mjs），迁移内 IF NOT EXISTS 为 no-op；静态门禁无法识别「已预建」状态。",
+    appliedIn: ["dev"],
+    addedAt: "2026-12-21",
+  },
   "20261221061000_operation_log_delivery_idempotency": {
     rules: ["create-index-nonconcurrent"],
     reason:

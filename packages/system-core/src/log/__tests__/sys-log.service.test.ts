@@ -640,25 +640,24 @@ describe("SysLogService", () => {
       ).rejects.toThrow(NotFoundException);
     });
 
-    it("登录日志应按范围内用户名过滤", async () => {
+    it("登录日志部门范围应通过用户关联过滤，不查询部门全员用户名", async () => {
       mockDataScope(3);
-      mockPrisma.sysUser.findMany.mockResolvedValue([
-        { username: "alice" },
-        { username: "bob" },
-      ]);
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
 
       await service.getLoginLogs({}, scopedUser);
 
-      expect(mockPrisma.sysUser.findMany).toHaveBeenCalledWith({
-        where: { deptId: { in: [BigInt(10)] } },
-        select: { username: true },
-      });
+      expect(mockPrisma.sysUser.findMany).not.toHaveBeenCalled();
       const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
-      expect(callArgs.where.username).toEqual({
-        in: ["alice", "bob"],
+      expect(callArgs.where).toEqual({
+        user: {
+          is: {
+            deptId: { in: [BigInt(10)] },
+            deletedAt: null,
+          },
+        },
       });
+      expect(callArgs.where.username).toBeUndefined();
       expect(callArgs.select).toEqual(LOGIN_LOG_SELECT);
     });
 
@@ -673,9 +672,27 @@ describe("SysLogService", () => {
       expect(callArgs.where.username).toEqual({ in: ["alice"] });
     });
 
-    it("用户名筛选与数据范围冲突时应 AND 合并而不是覆盖", async () => {
+    it("用户名筛选与部门数据范围应同时生效而不是覆盖", async () => {
       mockDataScope(3);
-      mockPrisma.sysUser.findMany.mockResolvedValue([{ username: "alice" }]);
+      mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
+      mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
+
+      await service.getLoginLogs({ username: "ali" }, scopedUser);
+
+      const callArgs = mockPrisma.sysLoginInfo.findMany.mock.calls[0]?.[0];
+      expect(callArgs.where).toEqual({
+        username: { contains: "ali", mode: "insensitive" },
+        user: {
+          is: {
+            deptId: { in: [BigInt(10)] },
+            deletedAt: null,
+          },
+        },
+      });
+    });
+
+    it("用户名筛选与仅本人范围冲突时应 AND 合并而不是覆盖", async () => {
+      mockDataScope(5);
       mockPrisma.sysLoginInfo.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.count.mockResolvedValue(0);
 
@@ -717,7 +734,7 @@ describe("SysLogService", () => {
       expect(mockRetention.archiveBefore).not.toHaveBeenCalled();
     });
 
-    it("批量清理登录日志应按可见用户名限定归档", async () => {
+    it("批量清理登录日志应按本人用户名限定归档", async () => {
       mockDataScope(5);
 
       await service.batchDeleteLoginLogs(
@@ -729,7 +746,25 @@ describe("SysLogService", () => {
         expect.any(Date),
         expect.objectContaining({
           domains: ["login"],
-          scope: { loginUsernames: ["alice"] },
+          scope: { login: { username: "alice" } },
+        }),
+      );
+    });
+
+    it("批量清理登录日志应按部门范围限定归档，不生成用户名 IN 列表", async () => {
+      mockDataScope(3);
+
+      await service.batchDeleteLoginLogs(
+        "2026-01-01T00:00:00+08:00",
+        scopedUser,
+      );
+
+      expect(mockPrisma.sysUser.findMany).not.toHaveBeenCalled();
+      expect(mockRetention.archiveBefore).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.objectContaining({
+          domains: ["login"],
+          scope: { login: { deptIds: [BigInt(10)] } },
         }),
       );
     });
@@ -818,7 +853,6 @@ describe("SysLogService", () => {
 
     it("范围外或不存在时返回 404 且不写审计", async () => {
       mockDataScope(3);
-      mockPrisma.sysUser.findMany.mockResolvedValue([]);
       mockPrisma.sysLoginInfo.findFirst.mockResolvedValue(null);
 
       await expect(
@@ -829,6 +863,19 @@ describe("SysLogService", () => {
           requestInfo,
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mockPrisma.sysUser.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.sysLoginInfo.findFirst).toHaveBeenCalledWith({
+        where: {
+          infoId: 1n,
+          user: {
+            is: {
+              deptId: { in: [BigInt(10)] },
+              deletedAt: null,
+            },
+          },
+        },
+        select: { ipAddress: true },
+      });
       expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });

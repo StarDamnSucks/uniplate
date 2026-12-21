@@ -104,10 +104,22 @@ export function baseThresholds(overrides = {}) {
   return {
     checks: ["rate>0.99"],
     http_req_failed: ["rate<0.01"],
-    http_req_duration: ["p(95)<500", "p(99)<1000"],
-    "http_req_duration{kind:list}": ["p(95)<300", "p(99)<800"],
-    "http_req_duration{kind:login}": ["p(95)<800", "p(99)<1500"],
-    "http_req_duration{kind:write}": ["p(95)<500", "p(99)<1000"],
+    // 429 率单列：压测关闭限流时应为 0；被限流的请求很快返回，但不算达标
+    http_rate_limited: ["rate<0.001"],
+    // 延迟只看预期内（2xx/声明的 409）响应：429/5xx 不计入，避免快速拒绝稀释 p95/p99
+    "http_req_duration{expected_response:true}": ["p(95)<500", "p(99)<1000"],
+    "http_req_duration{kind:list,expected_response:true}": [
+      "p(95)<300",
+      "p(99)<800",
+    ],
+    "http_req_duration{kind:login,expected_response:true}": [
+      "p(95)<800",
+      "p(99)<1500",
+    ],
+    "http_req_duration{kind:write,expected_response:true}": [
+      "p(95)<500",
+      "p(99)<1000",
+    ],
     ...overrides,
   };
 }

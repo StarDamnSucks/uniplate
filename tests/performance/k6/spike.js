@@ -35,6 +35,8 @@ export const options = {
   thresholds: {
     checks: ["rate>0.95"],
     http_req_failed: ["rate<0.05"],
-    "http_req_duration{kind:list}": ["p(95)<2000"],
+    // 429 单列：尖峰期间不允许限流响应被当成「性能达标」的一部分
+    http_rate_limited: ["rate<0.05"],
+    "http_req_duration{kind:list,expected_response:true}": ["p(95)<2000"],
   },
 };
