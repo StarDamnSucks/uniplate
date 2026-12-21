@@ -86,7 +86,19 @@ Vite 会在构建期把 `VITE_*`（如 `VITE_API_BASE_URL`）内联进前端制�
 
 ```bash
 pnpm install
+pnpm setup   # 补齐 env、启动 PostgreSQL/Redis、执行迁移、非生产环境 seed
+pnpm dev     # 一个终端同时起 API（:8080）与 Web（:8081）
+```
 
+打开 http://localhost:8081 登录。`pnpm setup` 是幂等的：已存在的 env 文件不会被覆盖（只补齐 pgAdmin 必填的空值），重复执行也安全。只想启动数据库时用 `pnpm db:up`。
+
+默认管理员：`admin` / `admin123`（仅供本地开发，首次登录后请立即修改；生产环境必须通过 `SEED_ADMIN_PASSWORD` 设置强密码）。
+
+### 手动步骤（附录）
+
+需要逐步控制或排错时，`pnpm setup` 等价于：
+
+```bash
 # 三个 env 文件均不入库，复制示例后按需修改
 # install -m 600 直接以仅属主可读写创建，避免先 cp 再 chmod 之间的可读窗口
 install -m 600 apps/admin-api/.env.example apps/admin-api/.env
@@ -96,17 +108,15 @@ install -m 600 .env.example .env
 # 已存在的 .env 也请收紧权限
 chmod 600 .env apps/admin-api/.env packages/database/.env
 # 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD
-# 口令可用 openssl rand -hex 24 生成
+# 口令可用 openssl rand -hex 24 生成（pnpm setup 会自动生成空口令）
 
 docker compose up -d
 pnpm -F @uniplate/database migrate
 NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
 
-pnpm dev:api   # http://localhost:8080 ，Swagger：http://localhost:8080/swagger
-pnpm dev:web   # http://localhost:8081
+pnpm dev:api   # 仅 API：http://localhost:8080 ，Swagger：http://localhost:8080/swagger
+pnpm dev:web   # 仅 Web：http://localhost:8081
 ```
-
-默认管理员：`admin` / `admin123`（仅供本地开发，首次登录后请立即修改；生产环境必须通过 `SEED_ADMIN_PASSWORD` 设置强密码）。
 
 开发环境默认依赖：
 
