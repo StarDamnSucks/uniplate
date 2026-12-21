@@ -30,6 +30,8 @@ interface DataTableProps<T> {
   tableLabel?: string | undefined;
   /** 是否隐藏分页（树形表格等无需分页的场景） */
   hidePagination?: boolean | undefined;
+  /** 是否虚拟化数据行（树形表格等一次渲染整棵树的场景） */
+  virtualRows?: boolean | undefined;
   /** 分页每页条数选项 */
   pageSizeOptions?: number[] | undefined;
   /** ── 分页控制（不由 TanStack table 管理，直连 params） ── */
@@ -67,6 +69,7 @@ export function DataTable<T>({
   className = "min-w-full",
   tableLabel = "数据表格",
   hidePagination = false,
+  virtualRows = false,
   pageSizeOptions,
   pageIndex,
   pageSize,
@@ -88,6 +91,7 @@ export function DataTable<T>({
         onRetry={onRetry}
         className={className}
         tableLabel={tableLabel}
+        virtualRows={virtualRows}
       />
 
       {!hidePagination && (

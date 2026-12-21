@@ -240,6 +240,7 @@ export function DeptTable({
         onRetry={onRefresh}
         emptyText={hasSearch ? "未找到匹配部门，试试清空筛选" : "暂无部门数据"}
         hidePagination
+        virtualRows
       />
 
       <DeptFormDialog

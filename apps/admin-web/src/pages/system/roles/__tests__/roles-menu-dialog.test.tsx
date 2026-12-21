@@ -1,8 +1,17 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { SysMenu } from "@/services/menu";
 import type { SysRole } from "@/services/role";
+import { stubVirtualViewport } from "@test/virtual-viewport";
 
 import { RolesMenuDialog } from "../_components/roles-menu-dialog";
 
@@ -129,5 +138,46 @@ describe("RolesMenuDialog 并发切换", () => {
     expect(await screen.findByText(/菜单权限加载失败/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存权限" })).toBeDisabled();
     expect(assignRoleMenus).not.toHaveBeenCalled();
+  });
+});
+
+describe("RolesMenuDialog 大数据量渲染", () => {
+  let restoreViewport: () => void;
+
+  beforeAll(() => {
+    restoreViewport = stubVirtualViewport();
+  });
+  afterAll(() => restoreViewport());
+
+  it("一万个菜单节点只渲染可视区行", async () => {
+    const children = Array.from({ length: 9999 }, (_, index) =>
+      menu({
+        menuId: String(index + 2),
+        menuName: `菜单${index + 2}`,
+        parentId: "1",
+      }),
+    );
+    mockGetAllMenus.mockResolvedValue([
+      menu({ menuId: "1", menuName: "根菜单", menuType: 0, children }),
+    ]);
+    mockGetRoleMenus.mockResolvedValue([]);
+
+    render(
+      <RolesMenuDialog
+        open
+        selectedRole={role("1", "角色A")}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("checkbox", { name: /根菜单/ }),
+    ).toBeInTheDocument();
+
+    // 全部展开后可见行有 1 万个，但 DOM 里只保留视口附近的行
+    expect(screen.getAllByRole("checkbox").length).toBeLessThan(100);
+    expect(screen.getByText("菜单2")).toBeInTheDocument();
+    expect(screen.queryByText("菜单9999")).not.toBeInTheDocument();
   });
 });

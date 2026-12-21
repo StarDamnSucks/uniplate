@@ -4,7 +4,8 @@ import type { SysMenu } from "@/services/menu";
 
 import {
   collectAncestorIds,
-  hasSelectedDescendant,
+  collectAncestorsWithSelectedDescendant,
+  flattenVisibleMenuTree,
   pruneEmptyAncestors,
 } from "../_components/roles-menu-utils";
 
@@ -23,21 +24,61 @@ function menu(menuId: string, children: SysMenu[] = []): SysMenu {
   };
 }
 
-describe("hasSelectedDescendant", () => {
-  const tree = menu("root", [
-    menu("child", [menu("grandchild", [menu("great-grandchild")])]),
-  ]);
+describe("collectAncestorsWithSelectedDescendant", () => {
+  const tree = [
+    menu("root", [menu("child", [menu("grandchild")]), menu("sibling")]),
+  ];
 
-  it("应递归识别深层选中节点", () => {
-    expect(hasSelectedDescendant(tree, new Set(["great-grandchild"]))).toBe(
-      true,
+  it("应标记所有存在选中后代的祖先", () => {
+    const result = collectAncestorsWithSelectedDescendant(
+      tree,
+      new Set(["grandchild"]),
     );
-    expect(hasSelectedDescendant(tree, new Set(["grandchild"]))).toBe(true);
+
+    expect([...result].sort()).toEqual(["child", "root"]);
   });
 
-  it("无选中后代时应返回 false", () => {
-    expect(hasSelectedDescendant(tree, new Set(["other"]))).toBe(false);
-    expect(hasSelectedDescendant(menu("leaf"), new Set(["leaf"]))).toBe(false);
+  it("自身被选中不算后代，不应标记自身", () => {
+    const result = collectAncestorsWithSelectedDescendant(
+      tree,
+      new Set(["sibling"]),
+    );
+
+    expect([...result]).toEqual(["root"]);
+  });
+
+  it("无选中节点时返回空集合", () => {
+    expect(collectAncestorsWithSelectedDescendant(tree, new Set()).size).toBe(
+      0,
+    );
+  });
+});
+
+describe("flattenVisibleMenuTree", () => {
+  const tree = [menu("root", [menu("a", [menu("a-1")]), menu("b")])];
+
+  it("应只输出根节点（全部折叠）", () => {
+    expect(flattenVisibleMenuTree(tree, new Set())).toEqual([
+      { item: tree[0]!, depth: 0, hasChildren: true },
+    ]);
+  });
+
+  it("应按展开状态压平并保留层级", () => {
+    const rows = flattenVisibleMenuTree(tree, new Set(["root", "a"]));
+
+    expect(rows.map((row) => [row.item.menuId, row.depth])).toEqual([
+      ["root", 0],
+      ["a", 1],
+      ["a-1", 2],
+      ["b", 1],
+    ]);
+    expect(rows[2]?.hasChildren).toBe(false);
+  });
+
+  it("只展开子节点而父节点折叠时子节点不可见", () => {
+    const rows = flattenVisibleMenuTree(tree, new Set(["a"]));
+
+    expect(rows.map((row) => row.item.menuId)).toEqual(["root"]);
   });
 });
 
