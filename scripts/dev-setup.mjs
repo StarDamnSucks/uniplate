@@ -5,8 +5,8 @@
  * 顺序固定为：补齐缺失的 env 文件 → 启动 PostgreSQL / Redis 并等待健康检查
  * → 执行迁移 → 非生产环境 seed。
  *
- * - 已存在的 env 文件不会被覆盖，只补空值；pgAdmin 没有默认口令，
- *   根 `.env` 里 `PGADMIN_DEFAULT_*` 为空时 compose 连只起 postgres 都会拒绝解析
+ * - 已存在的 env 文件不会被覆盖，只补空值；pgAdmin 位于可选 profile，
+ *   补齐 `PGADMIN_DEFAULT_*` 是为了需要时能直接启用它
  * - `NODE_ENV=production` 时跳过 seed，避免把演示数据写进生产库
  * - seed 显式带 `SEED_ALLOW_DESTRUCTIVE=true`（该包默认拒绝执行）
  */
@@ -78,10 +78,10 @@ export function ensureEnvFile(root, relativePath) {
 }
 
 /**
- * 补齐根 `.env` 中 compose 必填但为空的值
+ * 补齐根 `.env` 中 pgAdmin 的空值
  *
- * pgAdmin 没有默认口令，`${VAR:?}` 会在任何 compose 命令解析文件时直接报错，
- * 哪怕只启动 postgres / redis。缺失时生成随机本地口令并写回，已有值不动。
+ * pgAdmin 位于 `pgadmin` profile，默认不启动；启用 profile 时没有凭据容器会退出。
+ * 缺失时生成随机本地口令并写回，已有值不动。
  *
  * @param {string} root - 仓库根目录
  * @returns {string[]} 本次补写的键名

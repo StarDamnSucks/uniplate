@@ -2,7 +2,7 @@
  * @file pgAdmin 开发凭据门禁
  *
  * docker-compose.yml 不再内置 pgAdmin 默认口令：必须由根目录 .env 显式提供，
- * 未设置或为空时 compose 应拒绝启动。防止弱默认口令在后续修改中回归。
+ * 未设置或为空时 pgAdmin 容器应拒绝启动。防止弱默认口令在后续修改中回归。
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -43,21 +43,26 @@ function readEnvExample(relativePath) {
   );
 }
 
-test("开发 compose 的 pgAdmin 必填邮箱与口令，不保留弱默认值", () => {
+test("开发 compose 的 pgAdmin 位于 profile 且不保留弱默认值", () => {
   const block = readPgadminBlock();
+  // pgAdmin 默认不启动：Compose 会对所有服务做插值，因此凭据不能用 :? 必填，
+  // 否则未启用 profile 的默认 up 也会失败。
+  assert.match(block, /profiles:\s*\["pgadmin"\]/);
   for (const key of ["PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD"]) {
-    // 必须使用 ${VAR:?提示} 必填插值，未设置或为空时 compose 拒绝启动。
-    assert.match(
-      block,
-      new RegExp(`${key}:\\s*\\$\\{${key}:\\?[^}]+\\}`),
-      `${key} 应使用必填插值`,
-    );
-    // 不得出现 ${VAR:-默认值} 形式的兜底。
+    // 不允许 ${VAR:?提示}：未启用 profile 时也会被插值。
     assert.doesNotMatch(
       block,
-      new RegExp(`${key}:\\s*\\$\\{${key}:-`),
+      new RegExp(`${key}:\\s*\\$\\{${key}:\\?[^}]+\\}`),
+      `${key} 不能用 :? 必填插值，否则默认 up 失败`,
+    );
+    // 不得出现 ${VAR:-默认值} 形式的兜底（只允许空默认值）。
+    assert.doesNotMatch(
+      block,
+      new RegExp(`${key}:\\s*\\$\\{${key}:-[^}]`),
       `${key} 不应保留默认值`,
     );
+    // 允许空默认值：只在启用 profile 时由 pgAdmin 入口脚本拒绝空凭据。
+    assert.match(block, new RegExp(`${key}:\\s*\\$\\{${key}:-\\}`));
   }
   assert.doesNotMatch(block, /admin123|admin@uniplate\.com/);
 });
