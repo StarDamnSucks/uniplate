@@ -13,6 +13,7 @@ import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
 import { ERROR_CODES } from "@uniplate/contracts";
 import { AllExceptionsFilter } from "./filters/all-exceptions.filter";
+import { IdempotencyInterceptor } from "./interceptors/idempotency.interceptor";
 import { RequestContextInterceptor } from "./interceptors/request-context.interceptor";
 import { ResponseTransformInterceptor } from "./interceptors/response-transform.interceptor";
 import { collectValidationMessages } from "./utils/validation-errors";
@@ -53,5 +54,9 @@ export const CORE_GLOBAL_PROVIDERS = [
   {
     provide: APP_INTERCEPTOR,
     useClass: ResponseTransformInterceptor,
+  },
+  {
+    provide: APP_INTERCEPTOR,
+    useClass: IdempotencyInterceptor,
   },
 ] as const;

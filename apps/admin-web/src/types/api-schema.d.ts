@@ -2611,7 +2611,10 @@ export interface operations {
     SysUserController_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。 */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3345,7 +3348,10 @@ export interface operations {
     SysRoleController_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。 */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4006,7 +4012,10 @@ export interface operations {
     SysMenuController_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。 */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4464,7 +4473,10 @@ export interface operations {
     SysDeptController_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 可选幂等键（1-128 个可见 ASCII 字符）。同一用户在同一路径下用相同 key 与相同请求体重复 POST 时，24 小时内返回首次成功响应且不重复写入；复用同一 key 但请求体不同返回 409。 */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };

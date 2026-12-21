@@ -81,6 +81,49 @@ describe("user service", () => {
       });
       expect(result.id).toBe("99");
     });
+
+    it("传入幂等键时应发送 Idempotency-Key 请求头", async () => {
+      let receivedKey: string | null = null;
+      server.use(
+        http.post(`${BASE}/sys-users`, ({ request }) => {
+          receivedKey = request.headers.get("Idempotency-Key");
+          return HttpResponse.json({
+            code: 0,
+            message: "ok",
+            data: { userId: "99", username: "newuser" },
+          });
+        }),
+      );
+
+      await createUser(
+        { username: "newuser", nickname: "新用户", password: "pass123" },
+        "idem-user-1",
+      );
+
+      expect(receivedKey).toBe("idem-user-1");
+    });
+
+    it("未传幂等键时不应发送 Idempotency-Key 请求头", async () => {
+      let receivedKey: string | null = "unset";
+      server.use(
+        http.post(`${BASE}/sys-users`, ({ request }) => {
+          receivedKey = request.headers.get("Idempotency-Key");
+          return HttpResponse.json({
+            code: 0,
+            message: "ok",
+            data: { userId: "99", username: "newuser" },
+          });
+        }),
+      );
+
+      await createUser({
+        username: "newuser",
+        nickname: "新用户",
+        password: "pass123",
+      });
+
+      expect(receivedKey).toBeNull();
+    });
   });
 
   describe("updateUser", () => {

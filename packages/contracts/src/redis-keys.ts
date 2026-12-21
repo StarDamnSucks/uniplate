@@ -12,6 +12,8 @@ export const REDIS_KEYS = {
   AUTH_REFRESH_JTI: "auth:rt:",
   /** Refresh Token family: auth:rt:fam:{userId} */
   AUTH_REFRESH_FAMILY: "auth:rt:fam:",
+  /** 创建类接口幂等记录: idem:{scopeHash}:{keyHash} */
+  IDEMPOTENCY: "idem:",
   /** 登录失败计数（用户名 + IP）: auth:fail:{username}:{ip} */
   AUTH_FAIL: "auth:fail:",
   /** 账号维度登录失败计数: auth:fail:account:{username} */

@@ -7,7 +7,12 @@ import type {
   SuccessResponse,
   UpdateRoleDto,
 } from "@/types/api";
-import api, { signalConfig, transformPaginated, unwrap } from "./api";
+import api, {
+  idempotencyConfig,
+  signalConfig,
+  transformPaginated,
+  unwrap,
+} from "./api";
 import { transformRole } from "./transform/index";
 
 /** 角色列表项 */
@@ -39,9 +44,9 @@ export function getRoleOptions(signal?: AbortSignal) {
 }
 
 /** 创建角色 */
-export function createRole(data: CreateRoleParams) {
+export function createRole(data: CreateRoleParams, idempotencyKey?: string) {
   return api
-    .post<RoleResponse>("/sys-roles", data)
+    .post<RoleResponse>("/sys-roles", data, idempotencyConfig(idempotencyKey))
     .then(unwrap)
     .then(transformRole);
 }

@@ -5,7 +5,7 @@ import type {
   DeptResponse,
   UpdateDeptDto,
 } from "@/types/api";
-import api, { signalConfig, unwrap } from "./api";
+import api, { idempotencyConfig, signalConfig, unwrap } from "./api";
 import {
   transformDept,
   transformDeptOptionTree,
@@ -41,9 +41,9 @@ export function getDeptOptions(signal?: AbortSignal) {
 }
 
 /** 创建部门 */
-export function createDept(data: CreateDeptParams) {
+export function createDept(data: CreateDeptParams, idempotencyKey?: string) {
   return api
-    .post<DeptResponse>("/sys-depts", data)
+    .post<DeptResponse>("/sys-depts", data, idempotencyConfig(idempotencyKey))
     .then(unwrap)
     .then(transformDept);
 }

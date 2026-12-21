@@ -198,6 +198,7 @@ Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
 | 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
 | 日志清理任务状态、日志保留调度状态、归档冲突指标 | `log:cleanup:*`、`log:retention:*`、`metrics:*` | 清理任务下一轮重建；调度状态丢失按无历史处理，最近窗口会幂等补跑一次（多实例严格单跑退化为行锁分摊）；少一个排查信号 | PostgreSQL |
+| 创建接口幂等记录（24h TTL） | `idem:*` | 已成功创建请求的重放响应丢失：重试可能再次执行创建；用户/角色/部门及同 path 菜单仍受数据库唯一约束兜底（可能返回 409），**同名不同 path 的菜单可能重复创建** | PostgreSQL（唯一约束，覆盖不全） |
 
 **不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
 `auth_version`。Redis 里的值都是它们的缓存或短期影子。
@@ -222,8 +223,8 @@ Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 
 - `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
 - `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
-  `auth:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
-  六个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `auth:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`、`idem:*`
+  七个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
   `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
 - **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
   前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
@@ -266,6 +267,7 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
 | 日志保留调度状态/窗口抢占（`log:retention:*`） | 读取视为无历史、抢占降级放行；状态保存失败只告警 | 同一窗口可能重复执行，但每批行锁与幂等写入保证每行只归档一次，不丢数据 |
+| 创建接口幂等记录（`idem:*`） | 抢占/读取失败时降级为无幂等执行；完成响应写入失败仍返回本次成功结果并尝试释放占位 | 相同 `Idempotency-Key` 的重试可能再次执行创建：用户、角色、部门与同 path 菜单由数据库唯一约束兜底（409）；同名不同 path 的菜单可能重复创建 |
 
 #### 排查命令
 
@@ -411,7 +413,7 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 完成」线。拆分目标：
 
 - **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`auth:blacklist:*`、
-  `auth:rt:*`、`auth:fail:*`、`throttle:*`、
+  `auth:rt:*`、`auth:fail:*`、`throttle:*`、`idem:*`、
   `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
   「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的

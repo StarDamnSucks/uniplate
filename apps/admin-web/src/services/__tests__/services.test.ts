@@ -94,6 +94,22 @@ describe("menu service", () => {
     expect(result.menuId).toBe("99");
   });
 
+  it("createMenu 传入幂等键时应发送 Idempotency-Key 请求头", async () => {
+    let receivedKey: string | null = null;
+    server.use(
+      http.post(`${BASE}/sys-menus`, ({ request }) => {
+        receivedKey = request.headers.get("Idempotency-Key");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { menuId: "99", menuName: "新菜单" },
+        });
+      }),
+    );
+    await createMenu({ menuName: "新菜单" }, "idem-menu-1");
+    expect(receivedKey).toBe("idem-menu-1");
+  });
+
   it("updateMenu 应发送 PATCH 请求", async () => {
     server.use(
       http.patch(`${BASE}/sys-menus/1`, () => {
@@ -380,6 +396,22 @@ describe("role service", () => {
     );
     const result = await createRole({ roleName: "新角色", roleKey: "new" });
     expect(result.id).toBe("99");
+  });
+
+  it("createRole 传入幂等键时应发送 Idempotency-Key 请求头", async () => {
+    let receivedKey: string | null = null;
+    server.use(
+      http.post(`${BASE}/sys-roles`, ({ request }) => {
+        receivedKey = request.headers.get("Idempotency-Key");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { roleId: "99", roleName: "新角色" },
+        });
+      }),
+    );
+    await createRole({ roleName: "新角色", roleKey: "new" }, "idem-role-1");
+    expect(receivedKey).toBe("idem-role-1");
   });
 
   it("updateRole 应发送 PATCH 请求", async () => {
