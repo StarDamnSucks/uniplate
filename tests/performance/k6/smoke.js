@@ -32,10 +32,11 @@ export const options = {
   thresholds: baseThresholds({
     // 冒烟跑在共享 CI runner 上且样本少：放宽总量阈值，只拦明显回归。
     // 严格的 SLO 断言在 load/soak（独立 perf 环境）上执行。
-    http_req_duration: ["p(95)<1000"],
+    // 429 单列门槛从 baseThresholds 继承（rate<0.001），不放宽。
+    "http_req_duration{expected_response:true}": ["p(95)<1000"],
     // 1 VU 30s 的登录样本只有个位数，p99 等于最大值，不适合做门槛
-    "http_req_duration{kind:login}": ["p(95)<1500"],
-    "http_req_duration{kind:list}": ["p(95)<600"],
-    "http_req_duration{kind:write}": ["p(95)<1000"],
+    "http_req_duration{kind:login,expected_response:true}": ["p(95)<1500"],
+    "http_req_duration{kind:list,expected_response:true}": ["p(95)<600"],
+    "http_req_duration{kind:write,expected_response:true}": ["p(95)<1000"],
   }),
 };

@@ -54,6 +54,51 @@ export const THROTTLER_FALLBACK_STATS: ThrottlerFallbackStats = {
   entries: 0,
 };
 
+/** 被限流拒绝（429）的累计计数，按来源路由模板归类 */
+export interface ThrottlerRejectedStats {
+  /** 进程启动以来被限流拒绝的请求总数 */
+  total: number;
+  /** 按路由模板（含 `:id` 占位，如 `/sys-users/:id`）分组的累计拒绝数 */
+  byRoute: Record<string, number>;
+}
+
+/**
+ * 全局共享的限流拒绝统计
+ *
+ * 守卫在 server-core，Prometheus 指标在 admin-api；与降级统计一样用模块级
+ * 对象共享。route 只取 Express 匹配到的路由模板（不含查询串与具体 ID），
+ * 未匹配时统一记为 `unmatched`，保证 Prometheus 标签基数有界。
+ */
+export const THROTTLER_REJECTED_STATS: ThrottlerRejectedStats = {
+  total: 0,
+  byRoute: {},
+};
+
+/** 读取被限流拒绝请求的来源路由模板 */
+function resolveRejectedRoute(context: ExecutionContext): string {
+  try {
+    const req = context.switchToHttp().getRequest<{
+      baseUrl?: unknown;
+      route?: { path?: unknown } | undefined;
+    }>();
+    const path = req?.route?.path;
+    if (typeof path === "string" && path.length > 0) {
+      return `${typeof req.baseUrl === "string" ? req.baseUrl : ""}${path}`;
+    }
+  } catch {
+    // 上下文不完整（如单测直接构造的 mock）时退回 unmatched
+  }
+  return "unmatched";
+}
+
+/** 记录一次限流拒绝（429），来源路由取匹配到的路由模板 */
+function recordThrottlerRejection(context: ExecutionContext): void {
+  const route = resolveRejectedRoute(context);
+  THROTTLER_REJECTED_STATS.total += 1;
+  THROTTLER_REJECTED_STATS.byRoute[route] =
+    (THROTTLER_REJECTED_STATS.byRoute[route] ?? 0) + 1;
+}
+
 @Injectable()
 export class DevSkipThrottlerGuard extends ThrottlerGuard {
   /**
@@ -77,6 +122,21 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
    * 真正的限流拦截异常仍会正常抛出。
    */
   protected override async handleRequest(
+    requestProps: ThrottlerRequest,
+  ): Promise<boolean> {
+    try {
+      return await this.handleWithFallback(requestProps);
+    } catch (error) {
+      // Redis 正常与进程内兜底两条路径的 429 都要计入，供按路由的指标导出
+      if (error instanceof ThrottlerException) {
+        recordThrottlerRejection(requestProps.context);
+      }
+      throw error;
+    }
+  }
+
+  /** 先走 Redis 限流，存储异常时降级为进程内限流 */
+  private async handleWithFallback(
     requestProps: ThrottlerRequest,
   ): Promise<boolean> {
     try {

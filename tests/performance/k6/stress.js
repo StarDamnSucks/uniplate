@@ -36,6 +36,8 @@ export const options = {
   thresholds: {
     checks: ["rate>0.95"],
     http_req_failed: ["rate<0.05"],
-    "http_req_duration{kind:login}": ["p(95)<3000"],
+    // 429 单列：压力场景允许打穿延迟 SLO，但不接受大量限流响应混入结果
+    http_rate_limited: ["rate<0.05"],
+    "http_req_duration{kind:login,expected_response:true}": ["p(95)<3000"],
   },
 };

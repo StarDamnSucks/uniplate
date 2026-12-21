@@ -8,6 +8,7 @@ import {
   notifyPrismaQuery,
   notifyRedisCommand,
   OPERATION_LOG_STATS,
+  THROTTLER_REJECTED_STATS,
 } from "@uniplate/server-core";
 import {
   GEO_LOOKUP_STATS,
@@ -442,6 +443,34 @@ describe("MetricsService", () => {
     const output = await service.metrics();
 
     expect(output).not.toContain('route="/unique-path"');
+  });
+
+  it("429 拒绝指标按来源路由模板分组输出", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const route = "/sys-users/:id";
+    const beforeTotal = THROTTLER_REJECTED_STATS.total;
+    const beforeRoute = THROTTLER_REJECTED_STATS.byRoute[route] ?? 0;
+    THROTTLER_REJECTED_STATS.total = beforeTotal + 2;
+    THROTTLER_REJECTED_STATS.byRoute[route] = beforeRoute + 2;
+    THROTTLER_REJECTED_STATS.byRoute["/auth/login"] =
+      (THROTTLER_REJECTED_STATS.byRoute["/auth/login"] ?? 0) + 1;
+    try {
+      const output = await new MetricsService().metrics();
+
+      expect(output).toContain("# TYPE http_throttled_requests_total counter");
+      expect(output).toContain(
+        `http_throttled_requests_total{route="${route}"} ${beforeRoute + 2}`,
+      );
+      expect(output).toMatch(
+        /http_throttled_requests_total\{route="\/auth\/login"\} \d+/,
+      );
+      // 429 仍然同时计入 RED 指标，可按 status="429" 聚合
+      expect(output).toContain("http_requests_total");
+    } finally {
+      THROTTLER_REJECTED_STATS.total = beforeTotal;
+      delete THROTTLER_REJECTED_STATS.byRoute[route];
+      delete THROTTLER_REJECTED_STATS.byRoute["/auth/login"];
+    }
   });
 
   it("未匹配路由统一记为 unmatched，避免原始路径放大基数", () => {

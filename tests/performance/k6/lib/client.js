@@ -9,7 +9,7 @@
 
 import http from "k6/http";
 import { check } from "k6";
-import { Counter } from "k6/metrics";
+import { Counter, Rate } from "k6/metrics";
 import { BASE_URL } from "./config.js";
 
 /**
@@ -19,6 +19,30 @@ import { BASE_URL } from "./config.js";
  * 比只看 http_req_failed 的百分比更容易定位问题。
  */
 const unexpectedStatus = new Counter("unexpected_status");
+
+/**
+ * 429 限流比例（issue #413）
+ *
+ * 与失败率、延迟分开统计并单列阈值：被限流的响应虽然快，但代表请求没有
+ * 被真正处理，不能算作「性能达标」。压测环境关闭限流时该值应为 0。
+ */
+const rateLimited = new Rate("http_rate_limited");
+
+/**
+ * 记录一次响应是否被限流
+ *
+ * 不经过 {@link request} 的请求（如登录的原始 http.post）也要调用，
+ * 否则 429 会从限流比例里漏掉。
+ *
+ * @param {import("k6/http").Response} response - k6 响应
+ * @param {Record<string, string>} [tags] - 含 name / kind 的 k6 标签
+ */
+export function observeRateLimit(response, tags = {}) {
+  rateLimited.add(response.status === 429, {
+    name: tags.name || "unknown",
+    kind: tags.kind || "other",
+  });
+}
 
 /**
  * 发送一次 JSON 请求并记录状态码检查
@@ -59,6 +83,7 @@ export function request(method, path, options = {}) {
   });
 
   const label = tags.name || `${method} ${path}`;
+  observeRateLimit(response, { name: label, kind: tags.kind });
   const passed = expected.indexOf(response.status) !== -1;
   if (!passed) {
     unexpectedStatus.add(1, { status: String(response.status) });

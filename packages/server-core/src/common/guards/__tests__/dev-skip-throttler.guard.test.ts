@@ -10,6 +10,7 @@
 import {
   DevSkipThrottlerGuard,
   THROTTLER_FALLBACK_STATS,
+  THROTTLER_REJECTED_STATS,
 } from "../throttler.guard";
 import { ThrottlerException, ThrottlerGuard } from "@nestjs/throttler";
 import { ExecutionContext } from "@nestjs/common";
@@ -258,6 +259,48 @@ describe("DevSkipThrottlerGuard", () => {
       );
     });
 
+    it("Redis 故障时进程内兜底也按自定义 getTracker（如 userId）分桶", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockRejectedValue(new Error("redis down")),
+      };
+      const faultGuard = new DevSkipThrottlerGuard(
+        {
+          throttlers: [{ ttl: 60000, limit: 1 }],
+          getTracker: (req: { ip?: string; user?: { id?: string } }) =>
+            req.user?.id ? `user:${req.user.id}` : `ip:${req.ip}`,
+        } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await faultGuard.onModuleInit();
+
+      const makeUserContext = (ip: string, userId: string) =>
+        ({
+          switchToHttp: () => ({
+            getRequest: () => ({ ip, headers: {}, user: { id: userId } }),
+            getResponse: () => ({ setHeader: vi.fn() }),
+          }),
+          getHandler: () => function list() {},
+          getClass: () => class SysUserController {},
+        }) as any;
+
+      // 同一出口 IP 的用户 A 用满配额
+      await expect(
+        faultGuard.canActivate(makeUserContext("10.0.0.1", "1001")),
+      ).resolves.toBe(true);
+      await expect(
+        faultGuard.canActivate(makeUserContext("10.0.0.1", "1001")),
+      ).rejects.toBeInstanceOf(ThrottlerException);
+      // 同一 IP 的用户 B 与匿名桶都不受牵连
+      await expect(
+        faultGuard.canActivate(makeUserContext("10.0.0.1", "1002")),
+      ).resolves.toBe(true);
+      await expect(
+        faultGuard.canActivate(makeUserContext("10.0.0.1", "")),
+      ).resolves.toBe(true);
+    });
+
     it("活跃客户端不应被大量一次性 tracker 挤出计数表", async () => {
       vi.stubEnv("THROTTLE_ENABLED", "true");
       const storage = {
@@ -295,6 +338,126 @@ describe("DevSkipThrottlerGuard", () => {
       await expect(
         faultGuard.canActivate(makeContext("10.0.0.9")),
       ).rejects.toBeInstanceOf(ThrottlerException);
+    });
+  });
+
+  describe("按路由统计 429 拒绝", () => {
+    it("Redis 限流拦截时应按路由模板累计，而不是记录原始路径", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockResolvedValue({
+          totalHits: 3,
+          timeToExpire: 59,
+          isBlocked: true,
+          timeToBlockExpire: 60,
+        }),
+      };
+      const guard = new DevSkipThrottlerGuard(
+        { throttlers: [{ ttl: 60000, limit: 2 }] } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await guard.onModuleInit();
+
+      const totalBefore = THROTTLER_REJECTED_STATS.total;
+      const routeBefore = THROTTLER_REJECTED_STATS.byRoute["/sys-users/:id"] ?? 0;
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({
+            ip: "10.0.0.1",
+            headers: {},
+            baseUrl: "",
+            route: { path: "/sys-users/:id" },
+          }),
+          getResponse: () => ({ setHeader: vi.fn() }),
+        }),
+        getHandler: () => function findOne() {},
+        getClass: () => class SysUserController {},
+      } as any;
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        ThrottlerException,
+      );
+
+      expect(THROTTLER_REJECTED_STATS.total).toBe(totalBefore + 1);
+      expect(THROTTLER_REJECTED_STATS.byRoute["/sys-users/:id"]).toBe(
+        routeBefore + 1,
+      );
+      expect(THROTTLER_REJECTED_STATS.byRoute).not.toHaveProperty(
+        "/sys-users/123",
+      );
+    });
+
+    it("进程内兜底拒绝同样计入，并带上前缀 baseUrl", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockRejectedValue(new Error("redis down")),
+      };
+      const guard = new DevSkipThrottlerGuard(
+        { throttlers: [{ ttl: 60000, limit: 1 }] } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await guard.onModuleInit();
+
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({
+            ip: "10.0.0.2",
+            headers: {},
+            baseUrl: "/api",
+            route: { path: "/auth/login" },
+          }),
+          getResponse: () => ({ setHeader: vi.fn() }),
+        }),
+        getHandler: () => function login() {},
+        getClass: () => class AuthController {},
+      } as any;
+      const before = THROTTLER_REJECTED_STATS.byRoute["/api/auth/login"] ?? 0;
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        ThrottlerException,
+      );
+
+      expect(THROTTLER_REJECTED_STATS.byRoute["/api/auth/login"]).toBe(
+        before + 1,
+      );
+    });
+
+    it("拿不到路由模板时归入 unmatched，避免原始路径放大标签基数", async () => {
+      vi.stubEnv("THROTTLE_ENABLED", "true");
+      const storage = {
+        increment: vi.fn().mockResolvedValue({
+          totalHits: 3,
+          timeToExpire: 59,
+          isBlocked: true,
+          timeToBlockExpire: 60,
+        }),
+      };
+      const guard = new DevSkipThrottlerGuard(
+        { throttlers: [{ ttl: 60000, limit: 2 }] } as any,
+        storage as any,
+        new (require("@nestjs/core").Reflector)(),
+      );
+      await guard.onModuleInit();
+
+      const context = {
+        switchToHttp: () => ({
+          getRequest: () => ({ ip: "10.0.0.3", headers: {}, path: "/x/random" }),
+          getResponse: () => ({ setHeader: vi.fn() }),
+        }),
+        getHandler: () => function probe() {},
+        getClass: () => class ProbeController {},
+      } as any;
+      const before = THROTTLER_REJECTED_STATS.byRoute["unmatched"] ?? 0;
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        ThrottlerException,
+      );
+
+      expect(THROTTLER_REJECTED_STATS.byRoute["unmatched"]).toBe(before + 1);
+      expect(THROTTLER_REJECTED_STATS.byRoute).not.toHaveProperty("/x/random");
     });
   });
 });
