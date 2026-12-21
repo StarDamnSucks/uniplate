@@ -34,9 +34,9 @@ dc() { docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" --env-file "
 
 ### 2.1 代码与门禁
 
-- 发布提交已在 `main` 上，CI 必需检查（`unit` / `integration` / `e2e` / `visual`）全绿。
+- 发布提交已在 `main` 上，CI 必需检查（`pr-metadata` / `unit` / `integration` / `coverage` / `e2e` / `visual` / `docker`）全绿。
 - 发布机工作树干净（`git status --porcelain` 无输出），检出目标提交。
-- 需要手工复跑时按 `CONTRIBUTING.md`「合并前检查」与 `.github/workflows/ci.yml` 的 `unit` 作业命令；至少执行：
+- 需要手工复跑时按 `CONTRIBUTING.md`「合并前检查」与 `.github/workflows/ci.yml` 的 `unit` / `coverage` 作业命令；至少执行：
 
 ```bash
 pnpm install --frozen-lockfile

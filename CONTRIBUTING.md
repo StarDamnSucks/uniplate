@@ -130,24 +130,25 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
   && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage
 ```
 
-覆盖率门禁消费合并结果：`test:api:cov` 与 `test:integration` 产出原始覆盖率后，必须运行 `pnpm merge:coverage` 生成 `coverage/merged/<包>/`，再由 `pnpm check:coverage` 校验并检测过期产物；CI 中由 `integration` 作业上传集成覆盖率，`unit` 作业下载并合并。
+覆盖率门禁消费合并结果：`test:api:cov` 与 `test:integration` 产出原始覆盖率后，必须运行 `pnpm merge:coverage` 生成 `coverage/merged/<包>/`，再由 `pnpm check:coverage` 校验并检测过期产物；CI 中由 `unit` 作业上传单测覆盖率、`integration` 作业上传集成覆盖率，独立的 `coverage` 作业（`needs: [unit, integration]`）下载两边产物后合并并校验。
 
 需要真实 DB / Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E、security / performance / accessibility、视觉回归）先 `docker compose up -d` 并完成 migrate / seed。
 
 ### CI 作业与分支保护
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 6 个作业：
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 7 个作业：
 
 | 作业 | 作用 |
 | --- | --- |
 | `pr-metadata` | 校验 PR 标题符合 Conventional Commits（中文描述），`feat/` `fix/` 分支必须带 `Closes #N` |
 | `integration` | 集成测试并上传集成覆盖率 |
-| `unit` | 全量门禁（`needs: integration`，下载集成覆盖率后合并并校验覆盖率） |
+| `unit` | 全量门禁（不依赖其它作业，上传单测覆盖率产物） |
+| `coverage` | `needs: [unit, integration]`，下载两边覆盖率后合并并执行 `pnpm check:coverage` |
 | `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
 | `visual` | 在固定 Playwright 容器内执行视觉回归，失败时上传截图差异产物 |
 | `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`）与滚动重启零 5xx 验证（`scripts/rolling-restart-check.sh`） |
 
-分支保护的必需状态检查为 `pr-metadata`、`unit`、`integration`、`e2e`、`visual`、`docker`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除。`docker` 是唯一验证「生产镜像能起来 + `/health` 可达 + 滚动重启零 5xx」的链路，改 Dockerfile、依赖或环境变量时即使镜像起不来也不能被合入（#380）。该作业本就在每个 PR 上运行，设为必需不增加 CI 耗时；也正因如此工作流不能加 `paths` 过滤，否则未命中的 PR 会一直缺少必需上下文。流程：推分支 → 开 PR → 等 `pr-metadata`、`unit`、`integration`、`e2e`、`visual`、`docker` 全部变绿 → 合并；`main` 不能直接 push。
+分支保护的必需状态检查为 `pr-metadata`、`unit`、`integration`、`coverage`、`e2e`、`visual`、`docker`（strict，要求分支已同步），且 `enforce_admins=true`、禁止强推与删除。`docker` 是唯一验证「生产镜像能起来 + `/health` 可达 + 滚动重启零 5xx」的链路，改 Dockerfile、依赖或环境变量时即使镜像起不来也不能被合入（#380）。该作业本就在每个 PR 上运行，设为必需不增加 CI 耗时；也正因如此工作流不能加 `paths` 过滤，否则未命中的 PR 会一直缺少必需上下文。`coverage` 单独成作业后 `unit` 不再串行等待 `integration`，但覆盖率不合规仍会阻断合并（#387）。流程：推分支 → 开 PR → 等 `pr-metadata`、`unit`、`integration`、`coverage`、`e2e`、`visual`、`docker` 全部变绿 → 合并；`main` 不能直接 push。
 
 变异测试不进入合并前必跑门禁：试点配置在 `.github/workflows/mutation.yml` 每日夜间运行（也可 `workflow_dispatch` 手动触发），本地用 `pnpm test:mutation`（或按包 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`）复跑；阈值与当前等价存活变异说明见 [tests/mutation/README.md](tests/mutation/README.md)。
 
