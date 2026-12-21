@@ -322,7 +322,7 @@ jobs:
             fi
           done
 
-          body="$(printf '夜间回归失败（%s）\n\n- 运行：%s\n- 提交：`%s`\n%s\n该工作流不参与分支保护，不影响合并；请根据运行日志与 artifact 定位回归。\n' \
+          body="$(printf '夜间回归失败（%s）\n\n- 运行：%s\n- 提交：%s\n%s\n该工作流不参与分支保护，不影响合并；请根据运行日志与 artifact 定位回归。\n' \
             "$(date -u '+%Y-%m-%d %H:%M UTC')" "$RUN_URL" "$COMMIT_SHA" "$failures")"
 
           existing="$(gh issue list --state open --search '夜间回归失败 in:title' --json number --jq '.[0].number // empty')"
