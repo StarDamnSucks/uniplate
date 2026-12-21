@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { getErrorMessage, logError } from "@/lib/api-error";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { DiscardConfirmDialog } from "@/components/crud/discard-confirm-dialog";
+import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import { collectSubtreeIds } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { assignRoleMenus, getRoleMenus, type SysRole } from "@/services/role";
@@ -23,8 +24,10 @@ import { MENU_TYPE, STATUS } from "@uniplate/contracts/client";
 
 import {
   collectAncestorIds,
-  hasSelectedDescendant,
+  collectAncestorsWithSelectedDescendant,
+  flattenVisibleMenuTree,
   pruneEmptyAncestors,
+  type VisibleMenuRow,
 } from "./roles-menu-utils";
 
 /** 判断两个 ID 集合内容是否一致 */
@@ -35,6 +38,84 @@ function sameIds(a: Set<string>, b: Set<string>): boolean {
   }
   return true;
 }
+
+interface MenuTreeRowProps {
+  menu: SysMenu;
+  depth: number;
+  hasChildren: boolean;
+  checked: boolean;
+  partiallyChecked: boolean;
+  expanded: boolean;
+  onToggleChecked: (menu: SysMenu) => void;
+  onToggleExpanded: (menuId: string) => void;
+}
+
+/**
+ * 单行菜单权限
+ *
+ * memo 化：勾选一个节点时只有状态真正变化的行重渲染，而不是整棵树。
+ */
+const MenuTreeRow = memo(function MenuTreeRow({
+  menu,
+  depth,
+  hasChildren,
+  checked,
+  partiallyChecked,
+  expanded,
+  onToggleChecked,
+  onToggleExpanded,
+}: MenuTreeRowProps) {
+  const checkboxId = `menu-${menu.menuId}`;
+
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-muted/50",
+        depth > 0 && "ml-6",
+      )}
+    >
+      <button
+        type="button"
+        aria-label={expanded ? `折叠${menu.menuName}` : `展开${menu.menuName}`}
+        aria-expanded={hasChildren ? expanded : undefined}
+        tabIndex={hasChildren ? undefined : -1}
+        className={cn(
+          "flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted",
+          !hasChildren && "invisible",
+        )}
+        onClick={() => onToggleExpanded(menu.menuId)}
+      >
+        {expanded ? (
+          <ChevronDown className="size-4" />
+        ) : (
+          <ChevronRight className="size-4" />
+        )}
+      </button>
+      <Checkbox
+        id={checkboxId}
+        checked={partiallyChecked ? "indeterminate" : checked}
+        onCheckedChange={() => onToggleChecked(menu)}
+      />
+      <label
+        htmlFor={checkboxId}
+        className="flex-1 cursor-pointer text-sm leading-none"
+      >
+        <span className="font-medium">{menu.menuName}</span>
+        <span className="ml-2 text-muted-foreground text-xs">
+          {menu.menuType === MENU_TYPE.DIRECTORY
+            ? "目录"
+            : menu.menuType === MENU_TYPE.MENU
+              ? "菜单"
+              : "按钮"}
+          {menu.permission ? ` (${menu.permission})` : ""}
+          {menu.status !== STATUS.ENABLED && (
+            <span className="text-destructive">（已停用）</span>
+          )}
+        </span>
+      </label>
+    </div>
+  );
+});
 
 interface RolesMenuDialogProps {
   open: boolean;
@@ -47,6 +128,7 @@ interface RolesMenuDialogProps {
  * 角色菜单权限分配对话框
  *
  * 展示菜单权限树，支持展开/折叠、多选及级联选择子节点。
+ * 树按展开状态压平后只渲染可视区行，节点上千时 DOM 数量仍然有界。
  */
 export function RolesMenuDialog({
   open,
@@ -68,6 +150,7 @@ export function RolesMenuDialog({
   const [submitting, setSubmitting] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const requestIdRef = useRef(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   // 打开时加载菜单树和已选权限
   useEffect(() => {
@@ -174,85 +257,54 @@ export function RolesMenuDialog({
     [menuTree],
   );
 
-  // 递归渲染菜单树
-  const renderMenuTree = (items: SysMenu[], depth = 0): React.ReactNode => {
-    return items.map((item) => {
-      const hasChildren = item.children && item.children.length > 0;
-      const isExpanded = expandedIds.has(item.menuId);
-      const isChecked = selectedMenuIds.has(item.menuId);
-      const isPartiallyChecked =
-        hasChildren &&
-        !isChecked &&
-        hasSelectedDescendant(item, selectedMenuIds);
+  const handleToggleChecked = useCallback(
+    (menu: SysMenu) => handleMenuToggle(menu.menuId, menu.children),
+    [handleMenuToggle],
+  );
 
-      return (
-        <div key={item.menuId}>
-          <div
-            className={cn(
-              "flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-muted/50",
-              depth > 0 && "ml-6",
-            )}
-          >
-            <button
-              type="button"
-              aria-label={
-                isExpanded ? `折叠${item.menuName}` : `展开${item.menuName}`
-              }
-              aria-expanded={hasChildren ? isExpanded : undefined}
-              tabIndex={hasChildren ? undefined : -1}
-              className={cn(
-                "flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted",
-                !hasChildren && "invisible",
-              )}
-              onClick={() => {
-                setExpandedIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(item.menuId)) {
-                    next.delete(item.menuId);
-                  } else {
-                    next.add(item.menuId);
-                  }
-                  return next;
-                });
-              }}
-            >
-              {isExpanded ? (
-                <ChevronDown className="size-4" />
-              ) : (
-                <ChevronRight className="size-4" />
-              )}
-            </button>
-            <Checkbox
-              id={`menu-${item.menuId}`}
-              checked={isPartiallyChecked ? "indeterminate" : isChecked}
-              onCheckedChange={() =>
-                handleMenuToggle(item.menuId, item.children)
-              }
-            />
-            <label
-              htmlFor={`menu-${item.menuId}`}
-              className="flex-1 cursor-pointer text-sm leading-none"
-            >
-              <span className="font-medium">{item.menuName}</span>
-              <span className="ml-2 text-muted-foreground text-xs">
-                {item.menuType === MENU_TYPE.DIRECTORY
-                  ? "目录"
-                  : item.menuType === MENU_TYPE.MENU
-                    ? "菜单"
-                    : "按钮"}
-                {item.permission ? ` (${item.permission})` : ""}
-                {item.status !== STATUS.ENABLED && (
-                  <span className="text-destructive">（已停用）</span>
-                )}
-              </span>
-            </label>
-          </div>
-          {hasChildren &&
-            isExpanded &&
-            renderMenuTree(item.children!, depth + 1)}
-        </div>
-      );
+  const handleToggleExpanded = useCallback((menuId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(menuId)) next.delete(menuId);
+      else next.add(menuId);
+      return next;
     });
+  }, []);
+
+  // 只保留展开的节点，虚拟化列表是一维的
+  const visibleRows = useMemo(
+    () => flattenVisibleMenuTree(menuTree, expandedIds),
+    [menuTree, expandedIds],
+  );
+
+  // 半选状态整体预计算一次，避免每行递归扫描子树（O(n²)）
+  const partiallyCheckedIds = useMemo(
+    () => collectAncestorsWithSelectedDescendant(menuTree, selectedMenuIds),
+    [menuTree, selectedMenuIds],
+  );
+
+  const virtualization = useVirtualRows({
+    count: visibleRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: 34,
+    enabled: !loadError,
+    getItemKey: (index) => visibleRows[index]?.item.menuId ?? index,
+  });
+
+  const renderRow = (row: VisibleMenuRow) => {
+    const checked = selectedMenuIds.has(row.item.menuId);
+    return (
+      <MenuTreeRow
+        menu={row.item}
+        depth={row.depth}
+        hasChildren={row.hasChildren}
+        checked={checked}
+        partiallyChecked={!checked && partiallyCheckedIds.has(row.item.menuId)}
+        expanded={expandedIds.has(row.item.menuId)}
+        onToggleChecked={handleToggleChecked}
+        onToggleExpanded={handleToggleExpanded}
+      />
+    );
   };
 
   const isDirty = !sameIds(selectedMenuIds, initialSelectedIds);
@@ -295,7 +347,11 @@ export function RolesMenuDialog({
 
           <Separator />
 
-          <div className="max-h-80 overflow-y-auto">
+          <div
+            ref={scrollRef}
+            className="max-h-80 overflow-y-auto"
+            data-virtual-viewport
+          >
             {loading ? (
               <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
                 加载菜单权限树...
@@ -320,9 +376,32 @@ export function RolesMenuDialog({
               <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
                 暂无菜单数据
               </div>
-            ) : (
-              renderMenuTree(menuTree)
-            )}
+            ) : virtualization.mode === "virtual" ? (
+              <div
+                className="relative"
+                style={{ height: virtualization.totalSize }}
+              >
+                {virtualization.items.map((item) => {
+                  const row = visibleRows[item.index];
+                  if (!row) return null;
+                  return (
+                    <div
+                      key={row.item.menuId}
+                      ref={virtualization.measureElement}
+                      data-index={item.index}
+                      className="absolute inset-x-0 top-0"
+                      style={{ transform: `translateY(${item.start}px)` }}
+                    >
+                      {renderRow(row)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : virtualization.mode === "full" ? (
+              visibleRows.map((row) => (
+                <div key={row.item.menuId}>{renderRow(row)}</div>
+              ))
+            ) : null}
           </div>
 
           <DialogFooter>

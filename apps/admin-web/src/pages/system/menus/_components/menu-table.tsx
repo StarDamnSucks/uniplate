@@ -218,6 +218,7 @@ export function MenuTable({
         onRetry={onRefresh}
         emptyText="暂无菜单数据"
         hidePagination
+        virtualRows
       />
 
       <MenuFormDialog
