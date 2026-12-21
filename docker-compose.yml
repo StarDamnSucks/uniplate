@@ -1,7 +1,6 @@
 services:
   postgres:
     image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
-    container_name: uniplate-postgres
     restart: unless-stopped
     # 可观测性基线：
     # - pg_stat_statements 需预加载才能在库中创建（迁移会尝试 CREATE EXTENSION）
@@ -20,7 +19,8 @@ services:
       - -c
       - "log_line_prefix=%m [%p] %q%u@%d "
     ports:
-      - "127.0.0.1:5432:5432"
+      # 宿主机端口可覆盖：多个 worktree 同时开发时各自在根目录 .env 里错开
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
@@ -39,14 +39,17 @@ services:
 
   pgadmin:
     image: dpage/pgadmin4:9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
-    container_name: uniplate-pgadmin
+    # 可选服务：默认不启动，需要时 docker compose --profile pgadmin up -d
+    profiles: ["pgadmin"]
     restart: unless-stopped
     ports:
-      - "127.0.0.1:5050:80"
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
     environment:
-      # 不提供默认口令：须在根目录 .env 中显式设置，未设置或为空时拒绝启动
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?请在根目录 .env 中设置 PGADMIN_DEFAULT_EMAIL（pgAdmin 登录邮箱）}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?请在根目录 .env 中设置 PGADMIN_DEFAULT_PASSWORD（pgAdmin 登录口令）}
+      # 不提供默认口令：须在根目录 .env 中显式设置。这里不能用 ${VAR:?}：
+      # Compose 对未启用的 profile 也会做插值，会让默认的 up 直接失败；
+      # 留空则只在启用 profile 时由 pgAdmin 入口脚本报错退出。
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,10 +58,9 @@ services:
 
   redis:
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    container_name: uniplate-redis
     restart: unless-stopped
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     # 与生产共用同一个入口脚本：数据等级是可丢弃缓存，显式关闭 AOF/RDB，
     # /data 用 tmpfs，重启即冷启动（见 docs/database/operations-runbook.md）。
     command: ["sh", "/usr/local/bin/redis-entrypoint.sh"]
