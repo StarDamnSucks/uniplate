@@ -33,6 +33,55 @@ import {
 } from "@uniplate/server-core";
 import { findUserPermissions } from "./queries/permission-query";
 
+/**
+ * 权限缓存快照读取脚本
+ *
+ * 一次往返读取用户版本、全局版本与权限集合，并在 Redis 内完成版本标记校验。
+ * KEYS[1] 权限集合 key，KEYS[2] 用户权限版本 key，KEYS[3] 全局权限版本 key。
+ * 返回 [version, globalVersion, hit(0/1), members]；未命中或版本不一致时
+ * members 为空数组，避免把已经失效的成员传回应用层。
+ */
+export const READ_PERMISSION_SNAPSHOT_LUA = `
+local version = redis.call('GET', KEYS[2]) or '0'
+local globalVersion = redis.call('GET', KEYS[3]) or '0'
+local members = redis.call('SMEMBERS', KEYS[1])
+if #members == 0 then
+  return {version, globalVersion, 0, {}}
+end
+local hasVersion = false
+local hasGlobalVersion = false
+for _, member in ipairs(members) do
+  if member == '__VER__' .. version then
+    hasVersion = true
+  end
+  if member == '__GVER__' .. globalVersion then
+    hasGlobalVersion = true
+  end
+end
+if hasVersion and hasGlobalVersion then
+  return {version, globalVersion, 1, members}
+end
+return {version, globalVersion, 0, {}}
+`;
+
+/**
+ * 权限缓存回写脚本
+ *
+ * 校验用户版本与全局版本后才 DEL + SADD + EXPIRE，避免查库期间被撤销的
+ * 权限在失效后重新写回。KEYS[1] 权限集合，KEYS[2] 用户版本，KEYS[3] 全局版本；
+ * ARGV[1] 用户版本，ARGV[2] 全局版本，ARGV[3] TTL（秒），ARGV[4..] 权限成员。
+ */
+export const WRITE_PERMISSION_SNAPSHOT_LUA = `
+local curGlobal = redis.call('GET', KEYS[3])
+if (curGlobal or '0') ~= ARGV[2] then return 0 end
+local current = redis.call('GET', KEYS[2])
+if (current or '0') ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+for i = 4, #ARGV do redis.call('SADD', KEYS[1], ARGV[i]) end
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+return 1
+`;
+
 /** 权限守卫只需当前用户的主键与管理员标记 */
 interface PermissionRequest {
   user?: Pick<CurrentUser, "id" | "isAdmin">;
@@ -135,18 +184,19 @@ export class PermissionsGuard implements CanActivate {
       // 版本号用于识别“查库期间权限已被撤销”的并发窗口。
       // 全局版本号由 clearAllPermissionCache 递增，保证「从未单独失效过」
       // 的用户也不会把旧权限集回写（此前只 SCAN 已存在的 perm:ver:*）。
-      version = (await this.redis.get(versionKey)) ?? "0";
-      globalVersion = (await this.redis.get(globalVersionKey)) ?? "0";
-      const cached = await this.redis.setMembers(key);
-      if (
-        cached.length > 0 &&
-        cached.includes(`__VER__${version}`) &&
-        cached.includes(`__GVER__${globalVersion}`)
-      ) {
+      // 版本读取与 SMEMBERS（含版本校验）合并为一次 Lua 往返。
+      const [snapshotVersion, snapshotGlobalVersion, hit, members] =
+        await this.redis.evalLua<[string, string, number, string[]]>(
+          READ_PERMISSION_SNAPSHOT_LUA,
+          [key, versionKey, globalVersionKey],
+        );
+      version = snapshotVersion ?? "0";
+      globalVersion = snapshotGlobalVersion ?? "0";
+      if (Number(hit) === 1) {
         // 检查空值标记（防止缓存穿透）
-        if (cached.includes("__NO_PERM__")) return new Set<string>();
+        if (members.includes("__NO_PERM__")) return new Set<string>();
         return new Set(
-          cached.filter(
+          members.filter(
             (p) => !p.startsWith("__VER__") && !p.startsWith("__GVER__"),
           ),
         );
@@ -183,23 +233,15 @@ export class PermissionsGuard implements CanActivate {
               `__VER__${version}`,
               `__GVER__${globalVersion}`,
             ];
-      await this.redis.getClient().eval(
-        `local curGlobal = redis.call('GET', KEYS[3])
-         if (curGlobal or '0') ~= ARGV[2] then return 0 end
-         local current = redis.call('GET', KEYS[2])
-         if (current or '0') ~= ARGV[1] then return 0 end
-         redis.call('DEL', KEYS[1])
-         for i = 4, #ARGV do redis.call('SADD', KEYS[1], ARGV[i]) end
-         redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
-         return 1`,
-        3,
-        key,
-        versionKey,
-        globalVersionKey,
-        version,
-        globalVersion,
-        String(withTtlJitter(CACHE_TTL.PERMISSIONS)),
-        ...members,
+      await this.redis.evalLua(
+        WRITE_PERMISSION_SNAPSHOT_LUA,
+        [key, versionKey, globalVersionKey],
+        [
+          version,
+          globalVersion,
+          String(withTtlJitter(CACHE_TTL.PERMISSIONS)),
+          ...members,
+        ],
       );
     } catch {
       // Redis 写入失败不影响主业务

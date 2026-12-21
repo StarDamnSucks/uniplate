@@ -56,6 +56,40 @@ interface JwtPayload {
 }
 
 /**
+ * 认证快照读取脚本
+ *
+ * 把黑名单检查、用户状态版本与状态缓存读取合并为一次 Redis 往返。
+ * KEYS[1] 黑名单 key（ARGV[1] 为 "0" 时传占位 key，不读取）
+ * KEYS[2] 用户状态版本 key
+ * KEYS[3] 用户状态缓存 key
+ * ARGV[1] "1" 表示检查黑名单
+ * 返回 [blacklisted(0/1), version, raw]；raw 为空字符串表示未命中
+ */
+export const READ_AUTH_SNAPSHOT_LUA = `
+local blacklisted = 0
+if ARGV[1] == '1' and redis.call('GET', KEYS[1]) then
+  blacklisted = 1
+end
+local version = redis.call('GET', KEYS[2]) or '0'
+local raw = redis.call('GET', KEYS[3]) or ''
+return {blacklisted, version, raw}
+`;
+
+/**
+ * 用户状态缓存回写脚本
+ *
+ * 仅当版本键仍等于读取快照时的版本才写入，避免失效后把旧状态写回。
+ * KEYS[1] 状态缓存 key，KEYS[2] 状态版本 key；
+ * ARGV[1] 期望版本，ARGV[2] 缓存 JSON，ARGV[3] TTL（秒）。
+ */
+export const WRITE_AUTH_SNAPSHOT_LUA = `
+local current = redis.call('GET', KEYS[2])
+if (current or '0') ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1
+`;
+
+/**
  * JWT 认证策略
  *
  * 继承 Passport Strategy，配置：
@@ -109,38 +143,26 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "无效的令牌" });
     }
 
-    // 检查 Token 是否在黑名单中（登出后立即失效）
-    try {
-      const token = extractBearerToken(req);
-      if (token) {
-        const tokenHash = crypto
-          .createHash("sha256")
-          .update(token)
-          .digest("hex");
-        const isBlacklisted = await this.redis.get(
-          `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
-        );
-        this.redisLog.success();
-        if (isBlacklisted) {
-          throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "令牌已失效" });
-        }
-      }
-    } catch (error) {
-      // 如果是 UnauthorizedException 则直接抛出
-      if (error instanceof UnauthorizedException) throw error;
-      // Redis 不可用时放行（Access Token 有效期仅 15 分钟，自然过期即可）
-      // 日志由节流器合并，避免故障期间每个请求刷屏
-      this.redisLog.failure(
-        "Redis 不可用，JWT 黑名单检查跳过（Access Token 将在 15 分钟内自然过期）",
-        error,
-      );
-    }
-
     // 用户认证状态使用 30 秒短缓存；密码重置/状态变更时主动失效。
     // mustChangePassword 必须以数据库为准，避免旧 Access Token 绕过强制改密。
     // 版本号用于阻止「查库后、失效前」的旧状态回写（与权限缓存同构）。
     const statusKey = `${REDIS_KEYS.USER_STATUS}${payload.sub}`;
     const statusVersionKey = `${REDIS_KEYS.USER_STATUS_VERSION}${payload.sub}`;
+
+    // 黑名单、状态版本与状态缓存互不依赖，合并为一次 Lua 往返。
+    // 没有 token 时（Passport 正常不会走到）用状态 key 占位且不检查黑名单。
+    const token = extractBearerToken(req);
+    let blacklistKey = statusKey;
+    let checkBlacklist = "0";
+    if (token) {
+      const tokenHash = crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
+      blacklistKey = `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`;
+      checkBlacklist = "1";
+    }
+
     let authState: {
       status: number;
       mustChangePassword: boolean;
@@ -150,11 +172,23 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     let statusVersion: string | null = null;
 
     try {
-      statusVersion = (await this.redis.get(statusVersionKey)) ?? "0";
-      const cachedStatus = await this.redis.get(statusKey);
+      const [blacklisted, version, raw] = await this.redis.evalLua<
+        [number, string, string]
+      >(
+        READ_AUTH_SNAPSHOT_LUA,
+        [blacklistKey, statusVersionKey, statusKey],
+        [checkBlacklist],
+      );
       this.redisLog.success();
-      if (cachedStatus !== null) {
-        const parsed = JSON.parse(cachedStatus) as {
+      if (Number(blacklisted) === 1) {
+        throw new UnauthorizedException({
+          code: ERROR_CODES.AUTH_TOKEN_INVALID,
+          message: "令牌已失效",
+        });
+      }
+      statusVersion = version ?? "0";
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
           status?: number;
           mustChangePassword?: boolean;
           authVersion?: number;
@@ -173,9 +207,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         // 兼容旧版本缓存的纯数字值：视为未命中，重新查库
       }
     } catch (error) {
-      // Redis 不可用或缓存格式异常时回退数据库，且跳过回写
+      // 如果是 UnauthorizedException 则直接抛出
+      if (error instanceof UnauthorizedException) throw error;
+      // Redis 不可用或缓存格式异常时回退数据库，且跳过回写。
+      // 黑名单检查同时跳过（Access Token 仅 15 分钟有效期，自然过期即可）；
+      // 日志由节流器合并，避免故障期间每个请求刷屏。
       statusVersion = null;
-      this.redisLog.failure("Redis 用户状态缓存读取失败，回退数据库", error);
+      this.redisLog.failure(
+        "Redis 不可用，JWT 黑名单检查跳过且用户状态回退数据库（Access Token 将在 15 分钟内自然过期）",
+        error,
+      );
     }
 
     if (!authState) {
@@ -197,17 +238,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       };
       if (statusVersion !== null) {
         try {
-          await this.redis.getClient().eval(
-            `local cur = redis.call('GET', KEYS[2])
-             if (cur or '0') ~= ARGV[1] then return 0 end
-             redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-             return 1`,
-            2,
-            statusKey,
-            statusVersionKey,
-            statusVersion,
-            JSON.stringify({ ...authState, v: statusVersion }),
-            String(withTtlJitter(CACHE_TTL.USER_STATUS)),
+          await this.redis.evalLua(
+            WRITE_AUTH_SNAPSHOT_LUA,
+            [statusKey, statusVersionKey],
+            [
+              statusVersion,
+              JSON.stringify({ ...authState, v: statusVersion }),
+              String(withTtlJitter(CACHE_TTL.USER_STATUS)),
+            ],
           );
           this.redisLog.success();
         } catch (error) {

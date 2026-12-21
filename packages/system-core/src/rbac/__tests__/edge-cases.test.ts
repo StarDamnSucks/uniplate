@@ -20,8 +20,62 @@ import { BadRequestException, ExecutionContext } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 
+/**
+ * 创建有状态的内存权限缓存 fake
+ *
+ * 只模拟 PermissionsGuard 使用的两个脚本（快照读取 + 版本校验回写）：
+ * 快照读取一次返回版本号、全局版本号、命中标记与成员；回写校验版本后才写入。
+ * 这样版本号与 SMEMBERS 的语义在单测中真正生效，而不是恒为未命中。
+ */
+function createStatefulPermissionRedis() {
+  const versionStore = new Map<string, string>();
+  const redisStore = new Map<string, string[]>();
+  const redis = {
+    evalLua: vi.fn(
+      async (script: string, keys: string[], args: Array<string | number>) => {
+        if (script.includes("SMEMBERS")) {
+          const [key, versionKey, globalVersionKey] = keys;
+          const version = versionStore.get(versionKey!) ?? "0";
+          const globalVersion = versionStore.get(globalVersionKey!) ?? "0";
+          const members = redisStore.get(key!) ?? [];
+          const hit =
+            members.length > 0 &&
+            members.includes(`__VER__${version}`) &&
+            members.includes(`__GVER__${globalVersion}`);
+          return [version, globalVersion, hit ? 1 : 0, hit ? members : []];
+        }
+        if (script.includes("SADD")) {
+          const [key, versionKey, globalVersionKey] = keys;
+          if (
+            (versionStore.get(globalVersionKey!) ?? "0") !== String(args[1])
+          ) {
+            return 0;
+          }
+          if ((versionStore.get(versionKey!) ?? "0") !== String(args[0])) {
+            return 0;
+          }
+          redisStore.set(key!, args.slice(3).map(String));
+          return 1;
+        }
+        throw new Error("未预期的 Lua 脚本");
+      },
+    ),
+    get: vi.fn(async (key: string) => versionStore.get(key) ?? null),
+    setMembers: vi.fn(async (key: string) => redisStore.get(key) ?? []),
+    del: vi.fn(async (key: string) => {
+      redisStore.delete(key);
+    }),
+    getClient: vi.fn().mockReturnValue({
+      set: vi.fn().mockResolvedValue("OK"),
+      eval: vi.fn(),
+    }),
+  };
+  return { redis, versionStore, redisStore };
+}
+
 /** 共享 mock Redis，所有测试块复用 */
 const mockRedis = {
+  evalLua: vi.fn().mockResolvedValue(["0", "0", 0, []]),
   get: vi.fn().mockResolvedValue(null),
   setMembers: vi.fn().mockResolvedValue([]),
   expire: vi.fn(),
@@ -52,48 +106,8 @@ describe("边界场景测试", () => {
         },
       };
 
-      // 模拟 Redis Set + 版本号缓存：Lua 写入后 setMembers 返回带 __VER__ 的数据
-      const redisStore = new Map<string, string[]>();
-      const versionStore = new Map<string, string>();
-      const localMockRedis = {
-        get: vi
-          .fn()
-          .mockImplementation(async (key: string) => versionStore.get(key) ?? null),
-        setMembers: vi
-          .fn()
-          .mockImplementation(async (key: string) => redisStore.get(key) || []),
-        del: vi.fn().mockImplementation(async (key: string) => {
-          redisStore.delete(key);
-        }),
-        getClient: vi.fn().mockReturnValue({
-          eval: vi
-            .fn()
-            .mockImplementation(
-              async (
-                _script: string,
-                _count: number,
-                key: string,
-                versionKey: string,
-                globalVersionKey: string,
-                version: string,
-                globalVersion: string,
-                _ttl: string,
-                ...members: string[]
-              ) => {
-                if (
-                  (versionStore.get(globalVersionKey) ?? "0") !== globalVersion
-                ) {
-                  return 0;
-                }
-                if ((versionStore.get(versionKey) ?? "0") !== version) {
-                  return 0;
-                }
-                redisStore.set(key, members);
-                return 1;
-              },
-            ),
-        }),
-      };
+      // 模拟 Redis Set + 版本号缓存：原子快照读取与版本校验回写由 fake 实现
+      const { redis: localMockRedis } = createStatefulPermissionRedis();
 
       guard = new PermissionsGuard(
         reflector,
@@ -171,8 +185,6 @@ describe("边界场景测试", () => {
 
     beforeEach(() => {
       reflector = new Reflector();
-      versionStore = new Map();
-      redisStore = new Map();
 
       mockPrisma = {
         $queryRaw: vi
@@ -180,43 +192,17 @@ describe("边界场景测试", () => {
           .mockResolvedValue([{ permission: "system:user:list" }]),
       };
 
-      // 有状态 fake Redis：真正模拟「版本键 + 用户权限集合 + Lua 条件回写」，
-      // 否则 get 恒为 null、setMembers 恒为空，缓存永远不命中，断言必然成立。
-      const redis = {
-        get: vi.fn(async (key: string) => versionStore.get(key) ?? null),
-        setMembers: vi.fn(async (key: string) => redisStore.get(key) ?? []),
-        del: vi.fn(async (key: string) => {
-          redisStore.delete(key);
-        }),
-        getClient: vi.fn().mockReturnValue({
-          eval: vi.fn(
-            async (
-              _script: string,
-              _count: number,
-              key: string,
-              versionKey: string,
-              globalVersionKey: string,
-              version: string,
-              globalVersion: string,
-              _ttl: string,
-              ...members: string[]
-            ) => {
-              if (
-                (versionStore.get(globalVersionKey) ?? "0") !== globalVersion
-              ) {
-                return 0;
-              }
-              if ((versionStore.get(versionKey) ?? "0") !== version) {
-                return 0;
-              }
-              redisStore.set(key, members);
-              return 1;
-            },
-          ),
-        }),
-      };
+      // 有状态 fake Redis：真正模拟版本校验与条件回写，
+      // 否则缓存永远不命中，断言必然成立。
+      const fake = createStatefulPermissionRedis();
+      versionStore = fake.versionStore;
+      redisStore = fake.redisStore;
 
-      guard = new PermissionsGuard(reflector, mockPrisma as any, redis as any);
+      guard = new PermissionsGuard(
+        reflector,
+        mockPrisma as any,
+        fake.redis as any,
+      );
     });
 
     function createContext(userId: number, permissions: string[]) {

@@ -21,6 +21,7 @@ const mockEval = vi.fn();
 const mockRedis = {
   get: vi.fn().mockResolvedValue(null),
   setMembers: vi.fn().mockResolvedValue([]),
+  evalLua: mockEval,
   expire: vi.fn(),
   del: vi.fn().mockResolvedValue(undefined),
   getClient: vi.fn().mockReturnValue({ eval: mockEval }),
@@ -41,7 +42,8 @@ describe("PermissionsGuard", () => {
     mockPrisma.$queryRaw.mockResolvedValue([]);
     mockRedis.get.mockResolvedValue(null);
     mockRedis.setMembers.mockResolvedValue([]);
-    mockEval.mockResolvedValue(1);
+    // 默认：权限缓存未命中（版本 0、无成员）
+    mockEval.mockResolvedValue(["0", "0", 0, []]);
     mockRedis.getClient.mockReturnValue({ eval: mockEval });
   });
 
@@ -186,12 +188,12 @@ describe("PermissionsGuard", () => {
     );
   });
 
-  it("缓存版本匹配时应直接命中，不再查询数据库", async () => {
-    mockRedis.get.mockResolvedValue("3");
-    mockRedis.setMembers.mockResolvedValue([
-      "system:user:list",
-      "__VER__3",
-      "__GVER__3",
+  it("缓存命中时应只发起一次 Redis 往返，不再查询数据库", async () => {
+    mockEval.mockResolvedValueOnce([
+      "3",
+      "3",
+      1,
+      ["system:user:list", "__VER__3", "__GVER__3"],
     ]);
     const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
       "system:user:list",
@@ -199,15 +201,20 @@ describe("PermissionsGuard", () => {
 
     expect(await guard.canActivate(context)).toBe(true);
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+    // 版本号与 SMEMBERS 在同一个 Lua 内读取，只消耗一次往返
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    expect(mockRedis.get).not.toHaveBeenCalled();
+    expect(mockRedis.setMembers).not.toHaveBeenCalled();
+    const [script, keys] = mockEval.mock.calls[0] ?? [];
+    expect(script).toContain("SMEMBERS");
+    expect(keys).toEqual(["perm:user:2", "perm:ver:2", "perm:ver:global"]);
   });
 
   it("缓存版本不匹配时应视为未命中并重新查库", async () => {
-    mockRedis.get.mockResolvedValue("4");
-    mockRedis.setMembers.mockResolvedValue([
-      "system:user:list",
-      "__VER__3",
-      "__GVER__3",
-    ]);
+    // Lua 在 Redis 内比较版本标记，不匹配时返回 hit=0
+    mockEval
+      .mockResolvedValueOnce(["4", "4", 0, []])
+      .mockResolvedValueOnce(1);
     mockPrisma.$queryRaw.mockResolvedValue([
       { permission: "system:user:list" },
     ]);
@@ -217,10 +224,13 @@ describe("PermissionsGuard", () => {
 
     expect(await guard.canActivate(context)).toBe(true);
     expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+    expect(mockEval).toHaveBeenCalledTimes(2);
   });
 
   it("回写缓存时应通过 Lua 原子校验版本并写入 SADD/EXPIRE", async () => {
-    mockRedis.get.mockResolvedValue("5");
+    mockEval
+      .mockResolvedValueOnce(["5", "5", 0, []])
+      .mockResolvedValueOnce(1);
     mockPrisma.$queryRaw.mockResolvedValue([
       { permission: "system:user:list" },
     ]);
@@ -230,37 +240,30 @@ describe("PermissionsGuard", () => {
 
     await guard.canActivate(context);
 
-    expect(mockEval).toHaveBeenCalled();
-    const [
-      script,
-      keyCount,
-      key,
-      versionKey,
-      globalVersionKey,
-      version,
-      globalVersion,
-      ttl,
-      ...members
-    ] = mockEval.mock.calls[0] ?? [];
-    expect(script).toContain("SADD");
-    expect(script).toContain("EXPIRE");
-    expect(keyCount).toBe(3);
-    expect(key).toBe("perm:user:2");
-    expect(versionKey).toBe("perm:ver:2");
-    expect(globalVersionKey).toBe("perm:ver:global");
-    expect(version).toBe("5");
-    expect(globalVersion).toBe("5");
+    // 第 1 次为快照读取，第 2 次为版本校验后的原子回写
+    expect(mockEval).toHaveBeenCalledTimes(2);
+    const [readScript, readKeys] = mockEval.mock.calls[0] ?? [];
+    expect(readScript).toContain("SMEMBERS");
+    expect(readKeys).toEqual(["perm:user:2", "perm:ver:2", "perm:ver:global"]);
+    const [writeScript, writeKeys, writeArgs] = mockEval.mock.calls[1] ?? [];
+    expect(writeScript).toContain("SADD");
+    expect(writeScript).toContain("EXPIRE");
+    expect(writeKeys).toEqual(["perm:user:2", "perm:ver:2", "perm:ver:global"]);
+    expect(writeArgs?.[0]).toBe("5");
+    expect(writeArgs?.[1]).toBe("5");
     // TTL 带 ±10% 抖动，避免同一时刻批量写入的权限缓存同时过期
-    expect(Number(ttl)).toBeGreaterThanOrEqual(270);
-    expect(Number(ttl)).toBeLessThanOrEqual(330);
+    expect(Number(writeArgs?.[2])).toBeGreaterThanOrEqual(270);
+    expect(Number(writeArgs?.[2])).toBeLessThanOrEqual(330);
+    const members = writeArgs?.slice(3) ?? [];
     expect(members).toContain("system:user:list");
     expect(members).toContain("__VER__5");
     expect(members).toContain("__GVER__5");
   });
 
   it("版本在查库期间变化时应跳过旧值回写", async () => {
-    mockRedis.get.mockResolvedValue("5");
-    mockEval.mockResolvedValue(0);
+    mockEval
+      .mockResolvedValueOnce(["5", "5", 0, []])
+      .mockResolvedValueOnce(0);
     mockPrisma.$queryRaw.mockResolvedValue([
       { permission: "system:user:list" },
     ]);
@@ -269,15 +272,15 @@ describe("PermissionsGuard", () => {
     ]);
 
     expect(await guard.canActivate(context)).toBe(true);
-    expect(mockEval).toHaveBeenCalled();
+    expect(mockEval).toHaveBeenCalledTimes(2);
   });
 
   it("无权限标记与版本匹配时应返回空权限集", async () => {
-    mockRedis.get.mockResolvedValue("2");
-    mockRedis.setMembers.mockResolvedValue([
-      "__NO_PERM__",
-      "__VER__2",
-      "__GVER__2",
+    mockEval.mockResolvedValueOnce([
+      "2",
+      "2",
+      1,
+      ["__NO_PERM__", "__VER__2", "__GVER__2"],
     ]);
     const context = createContext({ id: 2, isAdmin: false, status: 1 }, [
       "system:user:list",

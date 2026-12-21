@@ -210,6 +210,32 @@ RPS 20 → 88、p95 2.05s → 75ms。
 
 > 以上数字只用于同机同数据集的回归对比，不能与其他机器或 E2E 小数据集横向比较。
 
+### 鉴权链路 Redis 往返合并（#411）
+
+改动前后在同一台机器、同一 `uniplate_perf` 数据集（约 1.1 万用户、508 部门、
+100 万操作日志、20 万登录日志）上分别跑只读 `load`：20 VU，10s 爬坡 +
+120s 保持 + 10s 回落；`PERF_WRITE_ENABLED=0`、`PERF_READ_WEIGHT=100`、
+`PERF_LOGIN_WEIGHT=0`，按上文约定 `THROTTLE_ENABLED=false`。
+基线为 `main@0fba739`，改动后为 JwtStrategy 与 PermissionsGuard
+各自合并为单次 Lua 快照的版本。四轮压测错误率均为 0，阈值全部通过。
+
+| 场景 | 版本 | 请求数 / RPS | p50 / p95 / p99 | Redis 往返/请求 |
+| --- | --- | --- | --- | --- |
+| 超管只读 | 改动前 | 11,152 / 79.4 | 12.8 / 117.0 / 203.7ms | 3.14 |
+| 超管只读 | 改动后 | 12,017 / 85.6 | 6.6 / 61.5 / 76.6ms | 1.14 |
+| 普通用户只读（`perf_user_0`） | 改动前 | 12,337 / 87.9 | 7.4 / 24.1 / 68.5ms | 5.86 |
+| 普通用户只读（`perf_user_0`） | 改动后 | 12,576 / 89.3 | 5.8 / 12.3 / 28.8ms | 2.48 |
+
+- 「Redis 往返/请求」按客户端层命令计算：`redis_command_duration_seconds_count`
+  的增量（走 `RedisService` 的 GET/EVAL/SMEMBERS 等）加上 `INFO commandstats`
+  中 `eval` 增量与指标 `eval` 增量之差（`CacheHelper` 直连客户端的版本化读取
+  Lua）。`INFO commandstats` 会把 Lua 内部的 GET/SMEMBERS 也计入命令数，
+  不能直接当作网络往返数。
+- 改动后黑名单 / 用户状态版本 / 用户状态缓存合并为一次 Lua，权限版本 /
+  全局版本 / SMEMBERS 合并为一次 Lua；数据范围缓存仍是原有的单次版本化 Lua。
+  限流按上文约定关闭，未计入本次往返数（开启时超管/普通用户列表各再加 1 次）。
+- 以上分位数来自单轮 120s 采样，用于同机回归对比，不代表生产容量结论。
+
 ## CI
 
 [`ci.yml`](../../.github/workflows/ci.yml) 的 `perf` 作业在每个 PR 上跑 30s smoke：
