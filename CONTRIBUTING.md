@@ -14,6 +14,14 @@
 
    ```bash
    pnpm install
+   pnpm setup   # 补齐 env、启动 PostgreSQL/Redis、执行迁移、非生产环境 seed
+   ```
+
+   `pnpm setup` 幂等，重复执行安全；之后用 `pnpm dev` 在一个终端同时起 API 与 Web（也可分别用 `pnpm dev:api` / `pnpm dev:web`）。
+
+   需要逐步控制或排错时的等价手动命令：
+
+   ```bash
    install -m 600 apps/admin-api/.env.example apps/admin-api/.env
    install -m 600 packages/database/.env.example packages/database/.env
    install -m 600 .env.example .env   # 根目录 .env：pgAdmin 凭据（必填）
