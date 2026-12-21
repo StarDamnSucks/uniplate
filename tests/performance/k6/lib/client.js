@@ -53,6 +53,9 @@ export function request(method, path, options = {}) {
     headers,
     tags,
     timeout: "30s",
+    // 并发写同一实体时 Prisma 会返回 P2034/P2028，API 映射为 409；
+    // 对声明了 409 的请求，把它标记为预期结果，不污染 http_req_failed。
+    responseCallback: http.expectedStatuses(...expected),
   });
 
   const label = tags.name || `${method} ${path}`;

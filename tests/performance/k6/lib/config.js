@@ -5,8 +5,6 @@
  * 便于本地、独立 perf 环境与 CI 复用同一套脚本。
  */
 
-import http from "k6/http";
-
 /** 被测 API 地址（去掉末尾斜杠，避免拼出 `//sys-users`） */
 export const BASE_URL = (
   __ENV.PERF_BASE_URL ||
@@ -125,11 +123,6 @@ export function baseOptions(overrides = {}) {
     summaryTrendStats: SUMMARY_TREND_STATS,
     tags: { suite: "k6" },
     thresholds: baseThresholds(),
-    http: {
-      // 并发写同一实体时 Prisma 会返回 P2034/P2028，API 映射为 409。
-      // 这是预期的并发冲突，不应计入错误率；具体请求仍用自己的 check 断言。
-      responseCallback: http.expectedStatuses(200, 201, 409),
-    },
     ...overrides,
   };
 }
