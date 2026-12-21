@@ -32,3 +32,10 @@ export const DEFAULT_LOG_RETENTION_DAYS = 180;
  * 显式设置 LOG_ARCHIVE_RETENTION_DAYS=0 可关闭清理。
  */
 export const DEFAULT_LOG_ARCHIVE_RETENTION_DAYS = 365;
+
+/**
+ * 关闭时等待在途归档批次结束的上限（毫秒）
+ *
+ * 超过上限后不再等待，由入口层继续关闭流程；避免归档长期占用优雅关闭窗口。
+ */
+export const DEFAULT_LOG_RETENTION_SHUTDOWN_WAIT_MS = 10_000;
