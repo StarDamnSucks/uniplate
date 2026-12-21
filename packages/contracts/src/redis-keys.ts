@@ -36,6 +36,10 @@ export const REDIS_KEYS = {
   CACHE_DEPTS_FLAT: "cache:depts:flat",
   /** 部门缓存版本号 */
   CACHE_DEPTS_VERSION: "cache:depts:ver",
+  /** 功能开关全量缓存: cache:feature-flags */
+  CACHE_FEATURE_FLAGS: "cache:feature-flags",
+  /** 功能开关缓存版本号: cache:feature-flags:ver */
+  CACHE_FEATURE_FLAGS_VERSION: "cache:feature-flags:ver",
   /** 用户数据权限: cache:datascope:{userId} */
   CACHE_DATA_SCOPE: "cache:datascope:",
   /** 数据范围缓存全局版本号 */

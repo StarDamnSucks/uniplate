@@ -10,9 +10,11 @@
  * - HTTP 方法枚举转换
  */
 
+import { randomUUID } from "node:crypto";
+
+import type { OperationLogPayload } from "../interfaces/operation-log-writer";
 import { maskSensitiveFields, safeStringify } from "./mask-sensitive-field";
 import { sanitizeErrorText } from "./sanitize-error-text";
-import type { OperationLogPayload } from "../interfaces/operation-log-writer";
 
 /** 操作日志保存参数 */
 export interface SaveLogParams {
@@ -38,6 +40,8 @@ export interface SaveLogParams {
   deptName?: string;
   /** 请求耗时（毫秒）；未传时按 startTime 现算 */
   costTime?: number;
+  /** 投递幂等键；未传时生成新的 UUID（同一 payload 的重试必须复用同一个值） */
+  deliveryKey?: string;
 }
 
 /** 错误堆栈最大长度，避免异常信息撑爆日志表 */
@@ -161,6 +165,7 @@ export function buildOperationLogData(
   const operatorName = user?.username || bodyUsername;
 
   return {
+    deliveryKey: params.deliveryKey ?? randomUUID(),
     businessType,
     requestMethod: encodeRequestMethod(method),
     requestModule: module,

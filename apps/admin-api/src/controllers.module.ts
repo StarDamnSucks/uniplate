@@ -15,6 +15,7 @@ import { SysRoleControllerModule } from "@/system/role/sys-role-controller.modul
 import { SysMenuControllerModule } from "@/system/menu/sys-menu-controller.module";
 import { SysDeptControllerModule } from "@/system/dept/sys-dept-controller.module";
 import { SysLogControllerModule } from "@/system/log/sys-log-controller.module";
+import { SysFeatureFlagControllerModule } from "@/system/feature-flag/sys-feature-flag-controller.module";
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { SysLogControllerModule } from "@/system/log/sys-log-controller.module";
     SysMenuControllerModule,
     SysDeptControllerModule,
     SysLogControllerModule,
+    SysFeatureFlagControllerModule,
   ],
 })
 export class ControllersModule {}

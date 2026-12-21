@@ -107,7 +107,7 @@ git config core.hooksPath .githooks   # 启用钩子（每个克隆执行一次�
 
 ```bash
 pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
-  && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build \
+  && pnpm check:migrations && pnpm check:docs && pnpm lint && pnpm check:test-types && pnpm build \
   && pnpm test:api:cov && pnpm -F admin-api test:integration \
   && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage
 ```
@@ -137,6 +137,7 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 | 改动 | 必须跑 |
 | --- | --- |
 | controller / 包导出 | `pnpm check:structure` |
+| Markdown 文档引用 | `pnpm check:docs`（相对链接、锚点与反引号中的 `.md` 路径必须存在） |
 | DTO / OpenAPI | `pnpm gen:swagger && pnpm check:api-types` |
 | 数据库迁移 | `pnpm check:migrations`（大表重写、非并发索引、非 `NOT VALID` 约束会被拦截）；大表索引需登记到 `packages/database/scripts/lib/prebuild-indexes.mjs`，由迁移入口在部署前自动并发预建 |
 | 前端页面 / 组件 | `pnpm -F admin-web test` + 相关 E2E；影响布局或样式时再跑 `pnpm test:visual` |

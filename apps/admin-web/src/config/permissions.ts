@@ -30,6 +30,11 @@ export const PERMISSIONS = {
   systemDeptEdit: "system:dept:edit",
   systemDeptRemove: "system:dept:remove",
 
+  systemFlagList: "system:flag:list",
+  systemFlagAdd: "system:flag:add",
+  systemFlagEdit: "system:flag:edit",
+  systemFlagRemove: "system:flag:remove",
+
   monitorOperlogList: "monitor:operlog:list",
   monitorOperlogRemove: "monitor:operlog:remove",
   monitorLogininforList: "monitor:logininfor:list",
@@ -47,6 +52,7 @@ export const PAGE_PERMISSIONS = {
   "/system/roles": PERMISSIONS.systemRoleList,
   "/system/menus": PERMISSIONS.systemMenuList,
   "/system/depts": PERMISSIONS.systemDeptList,
+  "/system/feature-flags": PERMISSIONS.systemFlagList,
   "/system/logs/operation": PERMISSIONS.monitorOperlogList,
   "/system/logs/login": PERMISSIONS.monitorLogininforList,
 } as const;

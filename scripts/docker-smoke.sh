@@ -199,7 +199,7 @@ log "✔ seed 通过"
 
 # --- 4. 起 API -----------------------------------------------------------
 log "启动 API 容器（NODE_ENV=production, CORS_ORIGIN=$CORS_ORIGIN）"
-docker run -d --name "$API_NAME" --network "$NETWORK" --network-alias api \
+docker run -d --name "$API_NAME" --network "$NETWORK" --network-alias api-blue --network-alias api-green \
   -p "127.0.0.1:${PORT}:8080" \
   -e NODE_ENV=production \
   -e DATABASE_URL="$DATABASE_URL" \
@@ -237,9 +237,9 @@ curl -fsS "http://127.0.0.1:${PORT}/health/ready"
 printf '\n'
 
 # --- 6. 起 web 并校验首页 ------------------------------------------------
-# nginx 启动时就会解析 proxy_pass 的 upstream `api`，所以 web 必须和带 api
-# 网络别名的 API 容器在同一网络；同时确认镜像真的能吐出入口页，覆盖
-# Dockerfile.web 未拷 schema 导致依赖层安装失败的回归。
+# nginx 启动时就会解析 upstream 的 api-blue / api-green（双实例槽位），
+# 所以 web 必须和同时带这两个网络别名的 API 容器在同一网络；同时确认镜像
+# 真的能吐出入口页，覆盖 Dockerfile.web 未拷 schema 导致依赖层安装失败的回归。
 log "启动 web 容器（127.0.0.1:${WEB_PORT}）"
 docker run -d --name "$WEB_NAME" --network "$NETWORK" \
   -p "127.0.0.1:${WEB_PORT}:8080" \

@@ -224,4 +224,24 @@ describe("buildOperationLogData", () => {
       expect(payload).not.toContain("carol@example.com");
     }
   });
+
+  it("应携带调用方指定的投递幂等键", () => {
+    const log = buildOperationLogData({
+      ...base,
+      deliveryKey: "fixed-delivery-key",
+    });
+
+    expect(log.deliveryKey).toBe("fixed-delivery-key");
+  });
+
+  it("未指定投递幂等键时为每条日志生成不同的 UUID", () => {
+    const first = buildOperationLogData(base);
+    const second = buildOperationLogData(base);
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+    expect(first.deliveryKey).toMatch(uuid);
+    expect(second.deliveryKey).toMatch(uuid);
+    expect(first.deliveryKey).not.toBe(second.deliveryKey);
+  });
 });

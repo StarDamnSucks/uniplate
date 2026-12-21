@@ -6,7 +6,8 @@
  * 死信确认后再删除文件；进程重启时扫描目录重放未确认记录。
  *
  * 语义为 at-least-once：已落盘记录不会因进程崩溃丢失，但写库成功、删除
- * 文件前崩溃时重启后会重复投递一次。
+ * 文件前崩溃时重启后会重复投递一次。重复投递由 payload 的 deliveryKey 在
+ * 写入端去重（见 PrismaOperationLogWriter），不会产生重复审计行。
  */
 
 import { randomUUID } from "node:crypto";
@@ -115,6 +116,15 @@ export function deserializeOperationLogPayload(
     }
     return BigInt(value);
   };
+  const readDeliveryKey = (): string => {
+    const value = record["deliveryKey"];
+    // 升级前落盘的记录没有幂等键：补一个新的继续投递，不能当损坏文件隔离
+    if (value === undefined) return randomUUID();
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error("操作日志 spool 字段 deliveryKey 必须是非空字符串");
+    }
+    return value;
+  };
 
   const operationTimeRaw = record["operationTime"];
   if (typeof operationTimeRaw !== "string") {
@@ -126,6 +136,7 @@ export function deserializeOperationLogPayload(
   }
 
   return {
+    deliveryKey: readDeliveryKey(),
     businessType: readNumber("businessType"),
     requestMethod: readNumber("requestMethod"),
     requestModule: readString("requestModule"),
