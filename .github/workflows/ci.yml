@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+# 本工作流不使用 paths 过滤：分支保护的必需检查若因路径不匹配而整体不运行，
+# 对应上下文会一直停在 Pending，PR 永远无法合并（#380）。需要按路径省时，
+# 必须同时提供始终上报同名上下文的 gate 作业。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -381,6 +384,9 @@ jobs:
 
   docker:
     name: docker
+    # 分支保护把 docker 设为必需检查：它是唯一验证「生产镜像能起来 + /health
+    # 可达 + 滚动重启零 5xx」的链路（#380）。改名或移除作业会让 main 卡在
+    # Required status check "docker" is expected。
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
