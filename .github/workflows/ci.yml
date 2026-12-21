@@ -102,6 +102,9 @@ jobs:
       - name: 包边界与结构检查
         run: pnpm check:structure
 
+      - name: 文档引用检查
+        run: pnpm check:docs
+
       - name: 迁移安全门禁
         run: pnpm check:migrations
 
