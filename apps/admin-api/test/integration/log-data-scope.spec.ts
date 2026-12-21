@@ -20,6 +20,12 @@ describe("登录日志数据范围（5000 人部门）", () => {
   const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const usernamePrefix = `itest_scope412_${suffix}`;
   const DEPARTMENT_USERS = 5000;
+  // 显式使用高位主键：5000 个用户不能推进全局自增序列，否则后续依赖
+  // 固定 fixture 主键（1001+）的集成测试会撞主键。
+  const idBase =
+    5_000_000_000_000_000n +
+    BigInt(Math.floor(Math.random() * 1_000_000_000)) * 100_000n;
+  const loginIdBase = idBase + 100_000n;
 
   let app: INestApplication;
   let prisma: PrismaService;
@@ -37,6 +43,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
 
     const deptA = await prisma.sysDept.create({
       data: {
+        deptId: idBase + 1n,
         deptName: `scope412_a_${suffix}`,
         ancestors: "0",
         orderNum: 1,
@@ -45,6 +52,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     });
     const deptB = await prisma.sysDept.create({
       data: {
+        deptId: idBase + 2n,
         deptName: `scope412_b_${suffix}`,
         ancestors: "0",
         orderNum: 2,
@@ -56,6 +64,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
 
     const consumer = await prisma.sysUser.create({
       data: {
+        userId: idBase + 100n,
         username: `${usernamePrefix}_consumer`,
         nickname: "scope412_consumer",
         password: "",
@@ -72,6 +81,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     ]);
     await prisma.sysUser.createMany({
       data: Array.from({ length: DEPARTMENT_USERS - 1 }, (_, index) => ({
+        userId: idBase + 1000n + BigInt(index),
         username: `${usernamePrefix}_u${index}`,
         nickname: `scope412_u${index}`,
         password: "",
@@ -82,6 +92,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
 
     const role = await prisma.sysRole.create({
       data: {
+        roleId: idBase + 10n,
         roleName: `scope412_${suffix}`.slice(0, 32),
         roleKey: `scope412_${suffix}`.slice(0, 64),
         roleSort: 1,
@@ -108,6 +119,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     const baseTime = Date.now();
     await prisma.sysLoginInfo.createMany({
       data: [...inScopeUsernames].map((username, index) => ({
+        infoId: loginIdBase + BigInt(index),
         username,
         ipAddress: "127.0.0.1",
         status: 1,
@@ -117,6 +129,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     });
     const outsider = await prisma.sysUser.create({
       data: {
+        userId: idBase + 7000n,
         username: `${usernamePrefix}_outsider`,
         nickname: "scope412_outsider",
         password: "",
@@ -126,6 +139,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     });
     await prisma.sysUser.create({
       data: {
+        userId: idBase + 7001n,
         username: `${usernamePrefix}_outsider2`,
         nickname: "scope412_outsider2",
         password: "",
@@ -135,6 +149,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     });
     await prisma.sysLoginInfo.create({
       data: {
+        infoId: loginIdBase + 6000n,
         username: outsider.username,
         ipAddress: "127.0.0.1",
         status: 1,
@@ -259,6 +274,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     const outUsername = `${usernamePrefix}_outsider`;
     await prisma.sysLoginInfo.create({
       data: {
+        infoId: loginIdBase + 6001n,
         username: inUsername,
         ipAddress: "127.0.0.1",
         status: 1,
@@ -268,6 +284,7 @@ describe("登录日志数据范围（5000 人部门）", () => {
     });
     await prisma.sysLoginInfo.create({
       data: {
+        infoId: loginIdBase + 6002n,
         username: outUsername,
         ipAddress: "127.0.0.1",
         status: 1,
