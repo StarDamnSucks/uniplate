@@ -308,6 +308,20 @@ export class MetricsService implements OnModuleDestroy {
     }),
   );
 
+  /** 日志归档 Cron 最终失败的运行次数 */
+  private readonly logArchiveFailures = this.createCounter(
+    "log_archive_failures_total",
+    "日志归档 Cron 最终失败的运行次数（在线归档或归档表清理失败）",
+    () => LOG_ARCHIVE_STATS.failedRuns,
+  );
+
+  /** 启动时检测到错过窗口而补跑的累计次数 */
+  private readonly logArchiveCatchUpRuns = this.createCounter(
+    "log_archive_catch_up_runs_total",
+    "日志归档 Cron 启动时检测到错过窗口并补跑的累计次数",
+    () => LOG_ARCHIVE_STATS.catchUpRuns,
+  );
+
   private readonly redisAofLastCowSize = this.createRedisGauge(
     "redis_aof_last_cow_size_bytes",
     "Redis 最近一次 AOF 重写的 fork/COW 内存（字节）",

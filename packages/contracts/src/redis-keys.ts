@@ -46,6 +46,10 @@ export const REDIS_KEYS = {
   CACHE_DEPT_NAME: "cache:dept:name:",
   /** 日志清理任务状态: log:cleanup:task:{taskId} */
   LOG_CLEANUP_TASK: "log:cleanup:task:",
+  /** 日志保留调度状态（JSON）：最近成功/失败的窗口与时间 */
+  LOG_RETENTION_STATE: "log:retention:state",
+  /** 日志保留按调度窗口的执行权: log:retention:claim:{windowKey} */
+  LOG_RETENTION_CLAIM: "log:retention:claim:",
   /** 归档冲突指标: metrics:log:archive:conflict */
   METRICS_LOG_ARCHIVE_CONFLICT: "metrics:log:archive:conflict",
   /**

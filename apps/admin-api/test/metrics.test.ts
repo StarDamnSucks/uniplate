@@ -258,6 +258,8 @@ describe("MetricsService", () => {
       archivedLoginRows: 3,
       purgedOperationRows: 7,
       purgedLoginRows: 2,
+      failedRuns: 5,
+      catchUpRuns: 2,
     });
 
     try {
@@ -292,6 +294,12 @@ describe("MetricsService", () => {
       expect(output).toContain(
         'log_archive_purged_rows_total{domain="login"} 2',
       );
+      expect(output).toContain("# TYPE log_archive_failures_total counter");
+      expect(output).toContain("log_archive_failures_total 5");
+      expect(output).toContain(
+        "# TYPE log_archive_catch_up_runs_total counter",
+      );
+      expect(output).toContain("log_archive_catch_up_runs_total 2");
 
       LOG_ARCHIVE_STATS.running = false;
       LOG_ARCHIVE_STATS.runningStartedAtMs = 0;

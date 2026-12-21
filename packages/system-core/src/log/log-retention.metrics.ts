@@ -42,6 +42,10 @@ export interface LogArchiveStats {
   purgedOperationRows: number;
   /** 定时清理累计删除的登录日志归档条数 */
   purgedLoginRows: number;
+  /** 定时保留任务最终失败的运行次数（在线归档或归档表清理失败） */
+  failedRuns: number;
+  /** 启动时检测到错过窗口并触发补跑的次数 */
+  catchUpRuns: number;
 }
 
 /** 全局共享的日志保留统计 */
@@ -54,6 +58,8 @@ export const LOG_ARCHIVE_STATS: LogArchiveStats = {
   archivedLoginRows: 0,
   purgedOperationRows: 0,
   purgedLoginRows: 0,
+  failedRuns: 0,
+  catchUpRuns: 0,
 };
 
 export class LogRetentionMetrics {
@@ -108,6 +114,16 @@ export class LogRetentionMetrics {
     if (Number.isFinite(loginLogs) && loginLogs > 0) {
       LOG_ARCHIVE_STATS.purgedLoginRows += loginLogs;
     }
+  }
+
+  /** 累计一次最终失败的定时保留运行（重试耗尽或部分任务失败） */
+  recordFailure(): void {
+    LOG_ARCHIVE_STATS.failedRuns += 1;
+  }
+
+  /** 累计一次启动补跑 */
+  recordCatchUp(): void {
+    LOG_ARCHIVE_STATS.catchUpRuns += 1;
   }
 
   /** 记录一次归档冲突（带滚动 TTL）；Redis 故障时静默忽略 */

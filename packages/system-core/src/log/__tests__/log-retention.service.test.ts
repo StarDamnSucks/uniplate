@@ -1,5 +1,6 @@
 import { Logger } from "@nestjs/common";
 import { CronExpression } from "@nestjs/schedule";
+import { REDIS_KEYS } from "@uniplate/contracts";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { LogRetentionService } from "../log-retention.service";
 import { LOG_ARCHIVE_STATS } from "../log-retention.metrics";
@@ -53,12 +54,58 @@ function createPrisma() {
   };
 }
 
-/** Redis mock：仅用于记录归档冲突指标（无锁依赖） */
+/** Redis mock：记录归档冲突指标，调度状态按无历史/可抢占处理 */
 function createRedis() {
   const incr = vi.fn().mockResolvedValue(1);
+  const get = vi.fn().mockResolvedValue(null);
+  const set = vi.fn().mockResolvedValue(undefined);
   return {
-    getClient: () => ({ incr }),
+    getClient: () => ({
+      incr,
+      set: vi.fn().mockResolvedValue("OK"),
+      eval: vi.fn().mockResolvedValue(1),
+    }),
+    get,
+    set,
     incr,
+  };
+}
+
+/** 带内存存储的 Redis mock：支持状态读写、SET NX EX 与比较删除 Lua */
+function createStatefulRedis() {
+  const store = new Map<string, string>();
+  const client = {
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes("NX") && store.has(key)) return null;
+      store.set(key, value);
+      return "OK";
+    }),
+    eval: vi.fn(
+      async (
+        _script: string,
+        _numKeys: number,
+        key: string,
+        token: string,
+      ) => {
+        if (store.get(key) === token) {
+          store.delete(key);
+          return 1;
+        }
+        return 0;
+      },
+    ),
+    incr: vi.fn().mockResolvedValue(1),
+  };
+  return {
+    store,
+    client,
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string) => {
+      store.set(key, value);
+    }),
+    incr: vi.fn().mockResolvedValue(1),
+    getClient: () => client,
   };
 }
 
@@ -740,6 +787,8 @@ describe("LogRetentionService 定时归档指标", () => {
       archivedLoginRows: 0,
       purgedOperationRows: 0,
       purgedLoginRows: 0,
+      failedRuns: 0,
+      catchUpRuns: 0,
     });
   }
 
@@ -818,5 +867,267 @@ describe("LogRetentionService 定时归档指标", () => {
       running: false,
       runningStartedAtMs: 0,
     });
+  });
+});
+
+describe("LogRetentionService 调度可靠性与关闭（#359）", () => {
+  let prisma: ReturnType<typeof createPrisma>;
+  let redis: ReturnType<typeof createStatefulRedis>;
+  let service: LogRetentionService;
+
+  /** 重置共享统计，避免用例间相互污染 */
+  function resetStats(): void {
+    Object.assign(LOG_ARCHIVE_STATS, {
+      lastSuccessTimestampSeconds: 0,
+      lastDurationSeconds: 0,
+      running: false,
+      runningStartedAtMs: 0,
+      archivedOperationRows: 0,
+      archivedLoginRows: 0,
+      purgedOperationRows: 0,
+      purgedLoginRows: 0,
+      failedRuns: 0,
+      catchUpRuns: 0,
+    });
+  }
+
+  beforeEach(() => {
+    resetStats();
+    // 只替换 Date，保证需求解超时的计时器仍是真实计时器
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T04:00:00Z"));
+    vi.stubEnv("LOG_RETENTION_TIMEZONE", "Asia/Shanghai");
+    vi.stubEnv("LOG_RETENTION_DAYS", "30");
+    vi.stubEnv("LOG_ARCHIVE_RETENTION_DAYS", "0");
+    prisma = createPrisma();
+    redis = createStatefulRedis();
+    service = new LogRetentionService(prisma as any, redis as any);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    resetStats();
+  });
+
+  it("启动时检测到上一窗口未成功应补跑并持久化最近成功窗口", async () => {
+    prisma.queue.push({ deleted: 0, inserted: 0 }, { deleted: 0, inserted: 0 });
+    redis.store.set(
+      REDIS_KEYS.LOG_RETENTION_STATE,
+      JSON.stringify({
+        version: 1,
+        lastSuccessWindow: "2026-12-20",
+        lastSuccessAtMs: Date.UTC(2026, 11, 20, 19),
+      }),
+    );
+
+    await service.catchUpMissedWindow();
+
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+    expect(LOG_ARCHIVE_STATS.catchUpRuns).toBe(1);
+    const saved = JSON.parse(
+      redis.store.get(REDIS_KEYS.LOG_RETENTION_STATE) ?? "{}",
+    );
+    expect(saved.lastSuccessWindow).toBe("2026-12-21");
+    expect(saved.lastSuccessAtMs).toEqual(expect.any(Number));
+
+    // 同一窗口已成功后再触发启动检测应直接跳过
+    const calls = prisma.$queryRaw.mock.calls.length;
+    await service.catchUpMissedWindow();
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(calls);
+  });
+
+  it("启动时最近到期窗口已成功则跳过补跑并恢复历史成功时间", async () => {
+    const storedAtMs = Date.UTC(2026, 11, 21, 0);
+    redis.store.set(
+      REDIS_KEYS.LOG_RETENTION_STATE,
+      JSON.stringify({
+        version: 1,
+        lastSuccessWindow: "2026-12-21",
+        lastSuccessAtMs: storedAtMs,
+      }),
+    );
+
+    await service.catchUpMissedWindow();
+
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(LOG_ARCHIVE_STATS.catchUpRuns).toBe(0);
+    expect(LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds).toBe(
+      Math.floor(storedAtMs / 1000),
+    );
+  });
+
+  it("多实例同一窗口只执行一次（抢占失败与已完成状态都跳过）", async () => {
+    const serviceB = new LogRetentionService(prisma as any, redis as any);
+    let releaseCleanup!: (value: {
+      operationLogs: number;
+      loginLogs: number;
+      truncated: boolean;
+      conflicted: boolean;
+    }) => void;
+    const cleanupGate = new Promise<{
+      operationLogs: number;
+      loginLogs: number;
+      truncated: boolean;
+      conflicted: boolean;
+    }>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const cleanupA = vi.spyOn(service, "cleanup").mockImplementation(() => {
+      markStarted();
+      return cleanupGate;
+    });
+    const cleanupB = vi.spyOn(serviceB, "cleanup");
+
+    const runA = service.handleCron();
+    await started;
+    expect(redis.store.has("log:retention:claim:2026-12-21")).toBe(true);
+
+    await serviceB.handleCron();
+    expect(cleanupB).not.toHaveBeenCalled();
+
+    releaseCleanup({
+      operationLogs: 0,
+      loginLogs: 0,
+      truncated: false,
+      conflicted: false,
+    });
+    await runA;
+    expect(cleanupA).toHaveBeenCalledTimes(1);
+
+    const serviceC = new LogRetentionService(prisma as any, redis as any);
+    const cleanupC = vi.spyOn(serviceC, "cleanup");
+    await serviceC.handleCron();
+    expect(cleanupC).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(LOG_ARCHIVE_STATS.failedRuns).toBe(0);
+  });
+
+  it("关闭时应等待当前批次完成并在批次间提前结束", async () => {
+    vi.stubEnv("LOG_ARCHIVE_BATCH_SIZE", "2");
+    let resolveBatch!: (rows: Array<{ deleted: number; inserted: number }>) => void;
+    const batch = new Promise<Array<{ deleted: number; inserted: number }>>(
+      (resolve) => {
+        resolveBatch = resolve;
+      },
+    );
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const $queryRaw = vi.fn(() => {
+      markStarted();
+      return batch;
+    });
+    const runningService = new LogRetentionService(
+      { $queryRaw } as any,
+      redis as any,
+    );
+
+    const run = runningService.handleCron();
+    await started;
+    let drained = false;
+    const drain = runningService.drain().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    // 当前批次尚未完成，drain 必须继续等待
+    expect(drained).toBe(false);
+    expect(redis.store.has("log:retention:claim:2026-12-21")).toBe(true);
+
+    resolveBatch([{ deleted: 2, inserted: 2 }]);
+    await Promise.all([run, drain]);
+
+    expect(drained).toBe(true);
+    // 完成当前批次后不应再开启下一批
+    expect($queryRaw).toHaveBeenCalledTimes(1);
+    expect(LOG_ARCHIVE_STATS.running).toBe(false);
+    // 关闭中止不算失败，也不推进最近成功窗口
+    expect(LOG_ARCHIVE_STATS.failedRuns).toBe(0);
+    expect(redis.store.has("log:retention:claim:2026-12-21")).toBe(false);
+    const saved = redis.store.get(REDIS_KEYS.LOG_RETENTION_STATE);
+    if (saved) {
+      expect(JSON.parse(saved).lastSuccessWindow).toBeUndefined();
+    }
+  });
+
+  it("关闭等待超过上限时应停止等待并告警", async () => {
+    let resolveBatch!: (rows: Array<{ deleted: number; inserted: number }>) => void;
+    const batch = new Promise<Array<{ deleted: number; inserted: number }>>(
+      (resolve) => {
+        resolveBatch = resolve;
+      },
+    );
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const $queryRaw = vi.fn(() => {
+      markStarted();
+      return batch;
+    });
+    const runningService = new LogRetentionService(
+      { $queryRaw } as any,
+      redis as any,
+    );
+    (runningService as any).shutdownWaitMs = 20;
+    const warn = vi
+      .spyOn(Logger.prototype, "warn")
+      .mockImplementation(() => {});
+
+    const run = runningService.handleCron();
+    await started;
+    const begin = performance.now();
+    await runningService.drain();
+    const elapsed = performance.now() - begin;
+
+    expect(elapsed).toBeGreaterThanOrEqual(15);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("等待日志归档批次结束超时"),
+    );
+
+    // 放行挂起批次，避免后台任务悬挂
+    resolveBatch([{ deleted: 0, inserted: 0 }]);
+    await run;
+  });
+
+  it("重试耗尽应累计失败指标、持久化失败窗口并释放窗口抢占", async () => {
+    vi.spyOn(service, "cleanup").mockRejectedValue(new Error("boom"));
+    (service as any).sleep = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+
+    await service.handleCron();
+
+    expect(LOG_ARCHIVE_STATS.failedRuns).toBe(1);
+    expect(LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds).toBe(0);
+    const saved = JSON.parse(
+      redis.store.get(REDIS_KEYS.LOG_RETENTION_STATE) ?? "{}",
+    );
+    expect(saved.lastFailureWindow).toBe("2026-12-21");
+    expect(saved.lastFailureMessage).toContain("boom");
+    expect(saved.lastSuccessWindow).toBeUndefined();
+    expect(redis.store.has("log:retention:claim:2026-12-21")).toBe(false);
+
+    // 释放抢占后同一窗口允许重试，成功后不再重复失败计数
+    const cleanup = vi.spyOn(service, "cleanup").mockResolvedValue({
+      operationLogs: 0,
+      loginLogs: 0,
+      truncated: false,
+      conflicted: false,
+    });
+    cleanup.mockClear();
+    await service.handleCron();
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(LOG_ARCHIVE_STATS.failedRuns).toBe(1);
+    const recovered = JSON.parse(
+      redis.store.get(REDIS_KEYS.LOG_RETENTION_STATE) ?? "{}",
+    );
+    expect(recovered.lastSuccessWindow).toBe("2026-12-21");
   });
 });
