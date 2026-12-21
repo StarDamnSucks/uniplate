@@ -17,6 +17,7 @@ import { FileOperationLogSpool, type OperationLogSpool } from "../operation-log-
 
 /** 一条最小可用的日志 payload */
 const payload: OperationLogPayload = {
+  deliveryKey: "test-delivery-key",
   businessType: 1,
   requestMethod: 1,
   requestModule: "测试",

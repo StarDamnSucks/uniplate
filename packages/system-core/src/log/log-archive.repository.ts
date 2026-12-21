@@ -284,14 +284,14 @@ export class LogArchiveRepository {
                 request_url, called_method, operator_type, user_id, username,
                 operator_ip, operator_location, dept_id, dept_name,
                 operation_param, operation_result, status, error_stack,
-                cost_time, operation_time
+                cost_time, operation_time, delivery_key
               )
               SELECT
                 operation_id, business_type, request_method, request_module,
                 request_url, called_method, operator_type, user_id, username,
                 operator_ip, operator_location, dept_id, dept_name,
                 operation_param, operation_result, status, error_stack,
-                cost_time, operation_time
+                cost_time, operation_time, delivery_key
               FROM candidate
               ON CONFLICT (operation_id)
               DO UPDATE SET operation_id = EXCLUDED.operation_id
@@ -473,7 +473,7 @@ export class LogArchiveRepository {
           o.request_url, o.called_method, o.operator_type, o.user_id, o.username,
           o.operator_ip, o.operator_location, o.dept_id, o.dept_name,
           o.operation_param, o.operation_result, o.status, o.error_stack,
-          o.cost_time, o.operation_time
+          o.cost_time, o.operation_time, o.delivery_key
         FROM sys_operation_log o
         WHERE o.operation_time < ${cutoff}
           ${scopeSql}
@@ -496,14 +496,14 @@ export class LogArchiveRepository {
           request_url, called_method, operator_type, user_id, username,
           operator_ip, operator_location, dept_id, dept_name,
           operation_param, operation_result, status, error_stack,
-          cost_time, operation_time
+          cost_time, operation_time, delivery_key
         )
         SELECT
           operation_id, business_type, request_method, request_module,
           request_url, called_method, operator_type, user_id, username,
           operator_ip, operator_location, dept_id, dept_name,
           operation_param, operation_result, status, error_stack,
-          cost_time, operation_time
+          cost_time, operation_time, delivery_key
         FROM candidates
         ON CONFLICT (operation_id)
         DO UPDATE SET operation_id = EXCLUDED.operation_id

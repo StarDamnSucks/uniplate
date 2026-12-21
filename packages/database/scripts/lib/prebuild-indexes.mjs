@@ -14,17 +14,41 @@
  * 会校验登记项与迁移 SQL、LARGE_TABLES 保持一致。
  */
 
-/** @typedef {{ table: string, index: string, createSql: string, extension?: string }} PrebuildIndex */
+/**
+ * @typedef {{
+ *   table: string,
+ *   index: string,
+ *   createSql: string,
+ *   extension?: string,
+ *   prepareSql?: string[],
+ * }} PrebuildIndex
+ */
 
 /**
  * 按迁移目录登记的预建索引。
  *
- * `createSql` 必须是单条 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`，与迁移里的
- * 非并发语句目标完全一致（索引名、表名、索引方法、列/表达式）。
+ * `createSql` 必须是单条 `CREATE [UNIQUE] INDEX CONCURRENTLY IF NOT EXISTS`，
+ * 与迁移里的非并发语句目标完全一致（索引名、表名、索引方法、列/表达式）。
+ *
+ * `prepareSql` 用于索引依赖的列由同一条待应用迁移新增的场景：并发建索引前
+ * 必须先让列存在，否则预建会因「列不存在」直接失败。语句必须幂等
+ * （`ADD COLUMN IF NOT EXISTS`），迁移里保留同样的语句作为空库路径。
  *
  * @type {Record<string, PrebuildIndex[]>}
  */
 export const PREBUILD_INDEXES = {
+  "20261221061000_operation_log_delivery_idempotency": [
+    {
+      table: "sys_operation_log",
+      index: "sys_operation_log_delivery_key_key",
+      createSql:
+        'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "sys_operation_log_delivery_key_key" ' +
+        'ON "sys_operation_log" ("delivery_key")',
+      prepareSql: [
+        'ALTER TABLE "sys_operation_log" ADD COLUMN IF NOT EXISTS "delivery_key" VARCHAR(64)',
+      ],
+    },
+  ],
   "20261219090000_log_data_scope_indexes": [
     {
       table: "sys_operation_log",

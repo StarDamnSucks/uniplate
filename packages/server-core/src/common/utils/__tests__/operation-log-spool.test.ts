@@ -13,6 +13,7 @@ import type { OperationLogPayload } from "../../interfaces/operation-log-writer"
 const createPayload = (
   overrides: Partial<OperationLogPayload> = {},
 ): OperationLogPayload => ({
+  deliveryKey: "test-delivery-key",
   businessType: 1,
   requestMethod: 1,
   requestModule: "测试模块",
@@ -55,9 +56,24 @@ describe("操作日志 spool 编解码", () => {
     ["非对象", "[]"],
     ["缺少必需字段", JSON.stringify({ businessType: 1 })],
     ["BigInt 字段不是数字字符串", serializeOperationLogPayload(createPayload()).replace('"userId":"9007199254740993"', '"userId":"abc"')],
+    ["投递幂等键不是字符串", serializeOperationLogPayload(createPayload()).replace('"deliveryKey":"test-delivery-key"', '"deliveryKey":123')],
     ["时间非法", serializeOperationLogPayload(createPayload()).replace("2026-01-01T00:00:00.000Z", "not-a-date")],
   ])("反序列化应拒绝非法数据：%s", (_name, raw) => {
     expect(() => deserializeOperationLogPayload(raw)).toThrow();
+  });
+
+  it("升级前落盘的记录缺少投递幂等键时补生成，不当作损坏文件", () => {
+    const legacy = JSON.parse(
+      serializeOperationLogPayload(createPayload()),
+    ) as Record<string, unknown>;
+    delete legacy["deliveryKey"];
+
+    const restored = deserializeOperationLogPayload(JSON.stringify(legacy));
+
+    expect(restored.deliveryKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(restored.username).toBe("admin");
   });
 });
 
