@@ -1,10 +1,20 @@
 /**
  * @file 菜单管理页面组件测试
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@test/utils";
+import { stubVirtualViewport } from "@test/virtual-viewport";
+import type { SysMenu } from "@/services/menu";
 import { MenuTable } from "../_components/menu-table";
 import { mockMenus } from "@test/fixtures";
 
@@ -67,5 +77,40 @@ describe("菜单管理页面", () => {
     expect(
       screen.queryByRole("option", { name: /用户管理/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("菜单管理页面 大数据量渲染", () => {
+  let restoreViewport: () => void;
+
+  beforeAll(() => {
+    restoreViewport = stubVirtualViewport();
+  });
+  afterAll(() => restoreViewport());
+
+  it("展开一万个菜单节点后只渲染可视区行", async () => {
+    const base = mockMenus[0]!;
+    const bigMenus: SysMenu[] = [
+      {
+        ...base,
+        menuName: "根菜单",
+        children: Array.from({ length: 9999 }, (_, index) => ({
+          ...base,
+          menuId: String(index + 2),
+          menuName: `菜单${index + 2}`,
+          parentId: "1",
+          children: [],
+        })),
+      },
+    ];
+
+    renderWithProviders(
+      <MenuTable menus={bigMenus} loading={false} onRefresh={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "展开菜单" }));
+
+    expect(screen.getAllByRole("row").length).toBeLessThan(80);
+    expect(screen.getByText("菜单2")).toBeInTheDocument();
+    expect(screen.queryByText("菜单9999")).not.toBeInTheDocument();
   });
 });

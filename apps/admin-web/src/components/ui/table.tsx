@@ -2,15 +2,22 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+/** Table 额外属性：把滚动容器暴露给虚拟化逻辑 */
+interface TableProps extends React.ComponentProps<"table"> {
+  /** 滚动容器 ref（虚拟化时用于读取可视区高度与滚动位置） */
+  viewportRef?: React.Ref<HTMLDivElement>;
+}
+
 /**
  * 表格滚动容器
  *
  * 纵向滚动收在容器内，表头用 z-10 吸顶；应用顶栏为 z-50，层级需保持在其下。
  * 可用 --table-viewport-offset 覆盖可视高度偏移（默认 22rem）。
  */
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({ className, viewportRef, ...props }: TableProps) {
   return (
     <div
+      ref={viewportRef}
       data-slot="table-container"
       role="region"
       aria-label="表格滚动区域"

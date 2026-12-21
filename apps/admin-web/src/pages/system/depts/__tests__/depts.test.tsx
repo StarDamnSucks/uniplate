@@ -1,10 +1,20 @@
 /**
  * @file 部门管理页面组件测试
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@test/utils";
+import { stubVirtualViewport } from "@test/virtual-viewport";
+import type { SysDept } from "@/services/dept";
 import { DeptTable } from "../_components/dept-table";
 import { mockDepts } from "@test/fixtures";
 
@@ -86,5 +96,41 @@ describe("部门管理页面", () => {
     expect(
       screen.queryByRole("option", { name: /技术部/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("部门管理页面 大数据量渲染", () => {
+  let restoreViewport: () => void;
+
+  beforeAll(() => {
+    restoreViewport = stubVirtualViewport();
+  });
+  afterAll(() => restoreViewport());
+
+  it("搜索展开一万个部门节点后只渲染可视区行", async () => {
+    const base = mockDepts[0]!;
+    const bigDepts: SysDept[] = [
+      {
+        ...base,
+        deptName: "根部门",
+        children: Array.from({ length: 9999 }, (_, index) => ({
+          ...base,
+          id: String(index + 2),
+          deptName: `部门${index + 2}`,
+          parentId: "1",
+          children: [],
+        })),
+      },
+    ];
+
+    renderWithProviders(
+      <DeptTable depts={bigDepts} loading={false} onRefresh={vi.fn()} />,
+    );
+    await userEvent.type(screen.getByPlaceholderText("搜索部门名称"), "部门");
+
+    // 搜索会展开全部节点，但 DOM 里只保留视口附近的行
+    expect(screen.getAllByRole("row").length).toBeLessThan(80);
+    expect(screen.getByText("部门2")).toBeInTheDocument();
+    expect(screen.queryByText("部门9999")).not.toBeInTheDocument();
   });
 });
