@@ -23,7 +23,8 @@ export function useThemeCycle() {
   const cycleTheme = useCallback(() => {
     const currentIndex = THEME_MODE_VALUES.indexOf(themeMode);
     const nextIndex = (currentIndex + 1) % THEME_MODE_VALUES.length;
-    setThemeMode(THEME_MODE_VALUES[nextIndex]);
+    const nextMode = THEME_MODE_VALUES[nextIndex];
+    if (nextMode) setThemeMode(nextMode);
   }, [setThemeMode, themeMode]);
 
   return {

@@ -122,7 +122,7 @@ export function UsersFormDialog({
     form,
     onSuccess,
     errorMessage: "保存用户失败",
-    submit: async (values) => {
+    submit: async (values, { idempotencyKey }) => {
       if (isEdit && selectedUser) {
         const newPassword = values.password;
         await updateUser(
@@ -151,9 +151,10 @@ export function UsersFormDialog({
           newPassword ? "用户信息已更新，密码已重置" : "用户更新成功",
         );
       } else {
-        await createUser(buildCreateUserPayload(values));
+        await createUser(buildCreateUserPayload(values), idempotencyKey);
         toast.success("用户创建成功");
       }
+      return true;
     },
     onError: (_error, message) => {
       applyServerFieldError(form, message, [

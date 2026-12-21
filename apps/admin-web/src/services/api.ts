@@ -105,6 +105,30 @@ const api = axios.create({
   timeout: API_TIMEOUT_MS,
 });
 
+/**
+ * 构造可选的 AbortSignal 配置项
+ *
+ * exactOptionalPropertyTypes 下不能把 `signal: undefined` 显式写入请求配置，
+ * 未提供 signal 时省略该键，与 axios 的运行时行为保持一致。
+ */
+export function signalConfig(signal?: AbortSignal): { signal?: AbortSignal } {
+  return signal ? { signal } : {};
+}
+
+/**
+ * 构造创建类请求的幂等键配置
+ *
+ * 提供 key 时附加 `Idempotency-Key` 请求头；未提供时返回 undefined，
+ * 请求头完全不出现，保持原有行为。
+ */
+export function idempotencyConfig(
+  idempotencyKey?: string,
+): { headers: { "Idempotency-Key": string } } | undefined {
+  return idempotencyKey
+    ? { headers: { "Idempotency-Key": idempotencyKey } }
+    : undefined;
+}
+
 /** 401 刷新并发队列 */
 const refreshQueue = new RefreshQueue();
 
@@ -117,17 +141,96 @@ function isSessionClearedError(error: unknown): boolean {
   );
 }
 
+/** 后端标准响应包装 */
+interface ResponseEnvelope {
+  code?: unknown;
+  message?: unknown;
+  data?: unknown;
+}
+
+/** 判断响应体是否为标准包装格式 { code, message, data } */
+function isResponseEnvelope(payload: unknown): payload is ResponseEnvelope {
+  return (
+    payload !== null &&
+    typeof payload === "object" &&
+    "code" in payload &&
+    "message" in payload &&
+    "data" in payload
+  );
+}
+
+/** 将未知的消息值格式化为可读文本，避免对象被默认字符串化 */
+function formatMessage(value: unknown, fallback: string): string {
+  if (typeof value === "string") return value;
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return String(value);
+  }
+  return fallback;
+}
+
+/** 将未知的 Promise 拒绝原因规范为 Error，保留已有 Error 实例（如 AxiosError 的 response） */
+function toError(error: unknown, fallback = "请求失败"): Error {
+  if (error instanceof Error) return error;
+  if (typeof error === "string" && error) return new Error(error);
+  return new Error(fallback);
+}
+
+/** 是否为取消/超时类错误（用于判断刷新锁等待是否超时） */
+function isAbortError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const record = error as { name?: unknown; code?: unknown };
+  return record.name === "AbortError" || record.code === "ERR_CANCELED";
+}
+
+/** 提取 Axios 错误中的 HTTP 响应状态码 */
+function getResponseStatus(error: unknown): number | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  return error.response?.status;
+}
+
 /**
  * 401 刷新后允许重放的 HTTP 方法。
  *
- * 只重放幂等请求：POST/PATCH 没有幂等键，若 401 来自副作用之后的 handler，
- * 重放会重复执行。GET/HEAD/OPTIONS 是安全方法，PUT/DELETE 按 RFC 9110 幂等。
+ * GET/HEAD/OPTIONS 是安全方法，PUT/DELETE 按 RFC 9110 幂等；POST 仅在携带
+ * 非空 Idempotency-Key 时可重放（服务端按键去重并重放首次响应），
+ * PATCH 及无 key 的 POST 仍不重放，避免 401 来自副作用之后的 handler 时重复执行。
  */
 const REPLAYABLE_METHODS = new Set(["get", "head", "options", "put", "delete"]);
 
+/** 请求配置是否带有非空 Idempotency-Key（兼容 AxiosHeaders 与普通对象） */
+function hasIdempotencyKeyHeader(headers: unknown): boolean {
+  if (
+    headers === null ||
+    headers === undefined ||
+    typeof headers !== "object"
+  ) {
+    return false;
+  }
+  const getter = (headers as { get?: unknown }).get;
+  if (typeof getter === "function") {
+    const value: unknown = getter.call(headers, "Idempotency-Key");
+    return typeof value === "string" && value.length > 0;
+  }
+  return Object.entries(headers as Record<string, unknown>).some(
+    ([name, value]) =>
+      name.toLowerCase() === "idempotency-key" &&
+      typeof value === "string" &&
+      value.length > 0,
+  );
+}
+
 /** 该请求在 401 刷新成功后是否可以安全重放 */
-function isReplayableRequest(config: { method?: string }): boolean {
-  return REPLAYABLE_METHODS.has((config.method ?? "get").toLowerCase());
+function isReplayableRequest(config: {
+  method?: string;
+  headers?: unknown;
+}): boolean {
+  const method = (config.method ?? "get").toLowerCase();
+  if (REPLAYABLE_METHODS.has(method)) return true;
+  return method === "post" && hasIdempotencyKeyHeader(config.headers);
 }
 
 /**
@@ -152,7 +255,7 @@ export async function refreshAccessToken(
       api.post<LoginResponse>(
         "/auth/refresh",
         {},
-        { skipAuthRefresh: true, signal },
+        { skipAuthRefresh: true, ...signalConfig(signal) },
       ),
     lockTimeoutMs,
   );
@@ -194,48 +297,51 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => {
     // 解包 { code, message, data } → data，保持 AxiosResponse 结构以保留类型信息
-    const payload = response.data;
+    const payload: unknown = response.data;
     // 仅解包标准格式 { code, message, data }，避免误解包含 data 字段的普通对象
-    if (
-      payload &&
-      typeof payload === "object" &&
-      "code" in payload &&
-      "message" in payload &&
-      "data" in payload
-    ) {
+    if (isResponseEnvelope(payload)) {
       // 防御性校验：2xx + code!=0 也应视为失败，避免把错误当成功
       if (payload.code !== 0) {
-        return Promise.reject(new Error(String(payload.message ?? "请求失败")));
+        return Promise.reject(
+          new Error(formatMessage(payload.message, "请求失败")),
+        );
       }
       response.data = payload.data;
     }
     return response;
   },
-  async (error) => {
-    const originalRequest = error.config;
+  async (error: unknown) => {
+    const axiosError = axios.isAxiosError<unknown, unknown>(error)
+      ? error
+      : null;
+    const originalRequest = axiosError?.config;
+    const rejectReason = toError(error);
 
     // 无 config（非 Axios 错误/极少数网络错误）时直接透传，避免后续解引用抛 TypeError
     if (!originalRequest) {
-      return Promise.reject(error);
+      return Promise.reject(rejectReason);
     }
 
     // 跳过自动刷新的请求
     if (originalRequest.skipAuthRefresh) {
-      return Promise.reject(error);
+      return Promise.reject(rejectReason);
     }
 
+    const status = axiosError?.response?.status;
+
     // 已重试过一次但仍 401（二次失败），说明 Token 即使刷新后仍无效
-    if (error.response?.status === 401 && originalRequest._retry) {
+    if (status === 401 && originalRequest._retry) {
       clearCachedCsrfToken();
       notifyAuthCleared();
       navigateTo("/auth/login");
-      return Promise.reject(error);
+      return Promise.reject(rejectReason);
     }
 
     // 401 → 尝试刷新 token（带并发锁）
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      // 非幂等请求（POST/PATCH）没有幂等键：刷新会话后也不重放，
-      // 避免 401 来自副作用之后的 handler 时重复执行。
+    if (status === 401 && !originalRequest._retry) {
+      // 无幂等键的 POST 与 PATCH：刷新会话后也不重放，
+      // 避免 401 来自副作用之后的 handler 时重复执行；
+      // 带 Idempotency-Key 的 POST 复用原 config 重放（请求头保持不变）。
       const replayable = isReplayableRequest(originalRequest);
 
       // 如果正在刷新中，排队等待
@@ -245,8 +351,8 @@ api.interceptors.response.use(
         return new Promise((resolve, reject) => {
           refreshQueue.enqueue({
             resolve: () =>
-              replayable ? resolve(api(originalRequest)) : reject(error),
-            reject,
+              replayable ? resolve(api(originalRequest)) : reject(rejectReason),
+            reject: (reason: unknown) => reject(toError(reason)),
           });
         });
       }
@@ -261,17 +367,11 @@ api.interceptors.response.use(
         // 刷新成功，helper 内已更新 store token 与 CSRF 缓存
         await refreshAccessToken(undefined, sessionEpoch);
         refreshQueue.resolveAll();
-        return replayable ? api(originalRequest) : Promise.reject(error);
-      } catch (refreshError) {
+        return replayable ? api(originalRequest) : Promise.reject(rejectReason);
+      } catch (refreshError: unknown) {
         // 仅 401/403 表示会话确实失效；网络中断、429、5xx 等应保留 Token 供重试
-        const status = (
-          refreshError as { response?: { status?: number } } | undefined
-        )?.response?.status;
-        const isAbort =
-          (refreshError as { name?: string } | undefined)?.name ===
-            "AbortError" ||
-          (refreshError as { code?: string } | undefined)?.code ===
-            "ERR_CANCELED";
+        const refreshStatus = getResponseStatus(refreshError);
+        const isAbort = isAbortError(refreshError);
 
         // 等跨标签刷新锁超时：不清认证，短暂等待后重试一次；
         // 仍失败则给出明确提示，避免用户看到「已登录但全页报错」却无原因。
@@ -287,19 +387,19 @@ api.interceptors.response.use(
               REFRESH_LOCK_RETRY_TIMEOUT_MS,
             );
             refreshQueue.resolveAll();
-            return replayable ? api(originalRequest) : Promise.reject(error);
-          } catch (retryError) {
+            return replayable
+              ? api(originalRequest)
+              : Promise.reject(rejectReason);
+          } catch (retryError: unknown) {
             refreshQueue.rejectAll(retryError);
             // 第二次刷新也可能真的是 401/403（例如另一标签页已轮换会话）：
             // 与正常失败分支保持一致，清除认证并跳转登录页。
-            const retryStatus = (
-              retryError as { response?: { status?: number } } | undefined
-            )?.response?.status;
+            const retryStatus = getResponseStatus(retryError);
             if (retryStatus === 401 || retryStatus === 403) {
               clearCachedCsrfToken();
               notifyAuthCleared();
               navigateTo("/auth/login");
-              return Promise.reject(retryError);
+              return Promise.reject(toError(retryError));
             }
             // session-cleared 没有 response：真实原因是会话代际已被推进
             // （通常是另一标签页登出）。直接透出真实原因而不是统一报「繁忙」，
@@ -308,25 +408,25 @@ api.interceptors.response.use(
               clearCachedCsrfToken();
               notifyAuthCleared();
               navigateTo("/auth/login");
-              return Promise.reject(retryError);
+              return Promise.reject(toError(retryError));
             }
             return Promise.reject(new Error("会话刷新繁忙，请稍后重试"));
           }
         }
 
         refreshQueue.rejectAll(refreshError);
-        if (status === 401 || status === 403) {
+        if (refreshStatus === 401 || refreshStatus === 403) {
           clearCachedCsrfToken();
           notifyAuthCleared();
           navigateTo("/auth/login");
         }
-        return Promise.reject(refreshError);
+        return Promise.reject(toError(refreshError));
       } finally {
         refreshQueue.finish();
       }
     }
 
-    return Promise.reject(error);
+    return Promise.reject(rejectReason);
   },
 );
 

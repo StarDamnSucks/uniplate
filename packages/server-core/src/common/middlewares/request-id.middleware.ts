@@ -11,6 +11,8 @@
 
 import { Injectable, NestMiddleware } from "@nestjs/common";
 import { Request, Response, NextFunction } from "express";
+import { setRequestIdOnActiveSpan } from "../../infrastructure/tracing/trace-context";
+import { requestContextStore } from "../request-context";
 import { resolveRequestId } from "../utils/request-id";
 
 @Injectable()
@@ -25,6 +27,15 @@ export class RequestIdMiddleware implements NestMiddleware {
     // 响应头返回 Request-Id
     res.setHeader('X-Request-Id', requestId);
 
-    next();
+    // 已启用 OpenTelemetry 时把 Request-Id 写入当前 server span，便于指标/日志/链路互查
+    setRequestIdOnActiveSpan(requestId);
+
+    // 把 Request-Id 放进异步本地存储：后续任何异步链路（含未认证请求里的
+    // Prisma 查询）都能在不层层传参的情况下取到它。保留外层已有字段，
+    // 避免与拦截器后续写入的用户信息互相覆盖。
+    requestContextStore.run(
+      { ...requestContextStore.getStore(), requestId },
+      next,
+    );
   }
 }

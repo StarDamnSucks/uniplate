@@ -1,9 +1,9 @@
 {
   "server-core": {
-    "statements": 61,
-    "branches": 52,
-    "functions": 60,
-    "lines": 62
+    "statements": 85,
+    "branches": 80,
+    "functions": 84,
+    "lines": 86
   },
   "system-core": {
     "statements": 81,
@@ -33,12 +33,14 @@
     {
       "package": "server-core",
       "file": "src/infrastructure/prisma/extensions/audit-fields.extension.ts",
-      "lines": 40
+      "lines": 100,
+      "branches": 100
     },
     {
       "package": "server-core",
       "file": "src/common/interceptors/request-context.interceptor.ts",
-      "lines": 95
+      "lines": 95,
+      "branches": 95
     },
     {
       "package": "system-core",
@@ -107,5 +109,5 @@
       "branches": 50
     }
   ],
-  "baseline": "2026-11-13"
+  "baseline": "2026-12-20"
 }

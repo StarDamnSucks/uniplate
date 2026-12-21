@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import { uniqueId, waitForApiResponse, openRowActions } from "./helpers/common";
 import { E2E_API_URL } from "../shared/e2e-env";
 
@@ -7,7 +6,6 @@ test.describe("用户管理 - 高级操作", () => {
   /** 跟踪本 describe 中创建的用户名，用于 afterEach 自动清理 */
   const createdUsernames: string[] = [];
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/users");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),
@@ -47,7 +45,9 @@ test.describe("用户管理 - 高级操作", () => {
         message: `清理测试用户失败: ${
           error instanceof Error ? error.message : String(error)
         }`,
-        stack: error instanceof Error ? error.stack : undefined,
+        ...(error instanceof Error && error.stack !== undefined
+          ? { stack: error.stack }
+          : {}),
       });
     }
   });
@@ -387,20 +387,20 @@ test.describe("用户管理 - 高级操作", () => {
     { tag: ["@crud", "@slow"] },
     async ({ page }) => {
       const prefix = uniqueId("batch_user");
-      const usernames = [`${prefix}_a`, `${prefix}_b`];
+      const usernames = [`${prefix}_a`, `${prefix}_b`] as const;
 
       await test.step("创建两个测试用户", async () => {
-        for (let i = 0; i < usernames.length; i++) {
+        for (const [i, username] of usernames.entries()) {
           await page.getByRole("button", { name: "新建用户" }).click();
           await expect(page.getByRole("dialog")).toContainText("新建用户");
-          await page.locator("#create-username").fill(usernames[i]);
+          await page.locator("#create-username").fill(username);
           await page.locator("#create-nickname").fill(`${prefix}_${i}`);
           await page.locator("#create-password").fill("Str0ngPass123");
           await page.getByRole("button", { name: "保存" }).click();
           await expect(
             page.getByRole("listitem").filter({ hasText: "用户创建成功" }),
           ).toBeVisible({ timeout: 20_000 });
-          createdUsernames.push(usernames[i]);
+          createdUsernames.push(username);
         }
       });
 

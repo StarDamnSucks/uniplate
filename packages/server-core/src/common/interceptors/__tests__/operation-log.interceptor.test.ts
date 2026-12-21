@@ -88,15 +88,18 @@ describe("OperationLogInterceptor", () => {
 
     // saveLog 是 fire-and-forget（tap + .catch），需要等待异步写入完成
     await new Promise<void>((resolve) => {
-      interceptor.intercept(context, callHandler).subscribe(async () => {
-        // 等待异步 saveLog 完成
-        await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
-        const callArgs = mockWrite.mock.calls[0][0];
-        expect(callArgs.businessType).toBe(1);
-        expect(callArgs.requestModule).toBe("测试");
-        expect(callArgs.status).toBe(1);
-        expect(callArgs.costTime).toBeGreaterThanOrEqual(0);
-        resolve();
+      interceptor.intercept(context, callHandler).subscribe(() => {
+        void (async () => {
+          // 等待异步 saveLog 完成
+          await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
+          // 上方 waitFor 已确认写入被调用
+          const callArgs = mockWrite.mock.calls[0]![0];
+          expect(callArgs.businessType).toBe(1);
+          expect(callArgs.requestModule).toBe("测试");
+          expect(callArgs.status).toBe(1);
+          expect(callArgs.costTime).toBeGreaterThanOrEqual(0);
+          resolve();
+        })();
       });
     });
   });
@@ -126,16 +129,18 @@ describe("OperationLogInterceptor", () => {
     const callHandler = { handle: () => of("result") };
 
     await new Promise<void>((resolve) => {
-      interceptor.intercept(context, callHandler).subscribe(async () => {
-        await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
-        expect(mockGetDeptName).toHaveBeenCalledWith("10");
-        expect(mockWrite.mock.calls[0][0].deptName).toBe("");
-        resolve();
+      interceptor.intercept(context, callHandler).subscribe(() => {
+        void (async () => {
+          await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
+          expect(mockGetDeptName).toHaveBeenCalledWith("10");
+          expect(mockWrite.mock.calls[0]![0].deptName).toBe("");
+          resolve();
+        })();
       });
     });
   });
 
-  it("应用关闭时应等待未完成的日志写入", async () => {
+  it("drain 应等待未完成的日志写入", async () => {
     let resolveCreate: (() => void) | undefined;
     mockWrite.mockImplementationOnce(
       () =>
@@ -165,7 +170,7 @@ describe("OperationLogInterceptor", () => {
     await vi.waitFor(() => expect(mockWrite).toHaveBeenCalled());
 
     let shutdownDone = false;
-    const shutdown = interceptor.onApplicationShutdown().then(() => {
+    const shutdown = interceptor.drain().then(() => {
       shutdownDone = true;
     });
 
@@ -227,11 +232,11 @@ describe("OperationLogInterceptor", () => {
     // 使用独立的脱敏工具函数测试
     const result = maskSensitiveFields(body) as Record<string, any>;
 
-    expect(result.username).toBe("admin");
-    expect(result.password).toBe("***");
-    expect(result.token).toBe("***");
-    expect(result.secret).toBe("***");
-    expect(result.normalField).toBe("value");
+    expect(result["username"]).toBe("admin");
+    expect(result["password"]).toBe("***");
+    expect(result["token"]).toBe("***");
+    expect(result["secret"]).toBe("***");
+    expect(result["normalField"]).toBe("value");
   });
 
   it("应递归脱敏嵌套对象中的敏感字段", () => {
@@ -248,10 +253,10 @@ describe("OperationLogInterceptor", () => {
 
     const result = maskSensitiveFields(body) as Record<string, any>;
 
-    expect(result.user.name).toBe("admin");
-    expect(result.user.password).toBe("***");
-    expect(result.data.token).toBe("***");
-    expect(result.data.value).toBe("ok");
+    expect(result["user"].name).toBe("admin");
+    expect(result["user"].password).toBe("***");
+    expect(result["data"].token).toBe("***");
+    expect(result["data"].value).toBe("ok");
   });
 
   it("非对象类型的 body 应原样返回", () => {

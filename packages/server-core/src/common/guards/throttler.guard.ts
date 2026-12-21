@@ -117,7 +117,7 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
     try {
       tracker = await getTracker(req, context);
     } catch {
-      tracker = String(req.ip ?? "unknown");
+      tracker = String(req["ip"] ?? "unknown");
     }
 
     const key = `${throttler.name}:${context.getClass().name}.${context.getHandler().name}:${tracker}`;
@@ -179,11 +179,11 @@ export class DevSkipThrottlerGuard extends ThrottlerGuard {
   }
 
   override async canActivate(context: ExecutionContext): Promise<boolean> {
-    const throttleEnabled = process.env.THROTTLE_ENABLED ?? "true";
+    const throttleEnabled = process.env["THROTTLE_ENABLED"] ?? "true";
 
     // H11: 生产环境禁止通过环境变量禁用限流
     if (throttleEnabled === "false") {
-      if (process.env.NODE_ENV === "production") {
+      if (process.env["NODE_ENV"] === "production") {
         this.logger.warn("THROTTLE_ENABLED=false 在生产环境中被忽略");
         return super.canActivate(context);
       }

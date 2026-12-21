@@ -9,19 +9,19 @@ import { AuthHttpService } from "../auth-http.service";
 import type { HttpRequestLike } from "../http-context";
 
 describe("AuthHttpService", () => {
-  const originalNodeEnv = process.env.NODE_ENV;
+  const originalNodeEnv = process.env["NODE_ENV"];
   const service = new AuthHttpService();
 
   afterEach(() => {
     if (originalNodeEnv === undefined) {
-      delete process.env.NODE_ENV;
+      delete process.env["NODE_ENV"];
     } else {
-      process.env.NODE_ENV = originalNodeEnv;
+      process.env["NODE_ENV"] = originalNodeEnv;
     }
   });
 
   it("生产环境从 __Host- Cookie 读取 refresh/csrf", () => {
-    process.env.NODE_ENV = "production";
+    process.env["NODE_ENV"] = "production";
     const req: HttpRequestLike = {
       cookies: {
         "__Host-refresh_token": "host-rt",
@@ -42,7 +42,7 @@ describe("AuthHttpService", () => {
   });
 
   it("开发环境读取无前缀 Cookie", () => {
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     const req: HttpRequestLike = {
       cookies: { refresh_token: "rt", csrf_token: "csrf" },
       headers: { "x-csrf-token": "csrf" },
@@ -58,7 +58,7 @@ describe("AuthHttpService", () => {
   });
 
   it("刷新参数应携带客户端 IP 与 User-Agent 供复用告警审计", () => {
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     const req: HttpRequestLike = {
       ip: "10.1.2.3",
       cookies: { refresh_token: "rt", csrf_token: "csrf" },
@@ -75,7 +75,7 @@ describe("AuthHttpService", () => {
   });
 
   it("登出参数按同一套 Cookie 名读取 refresh token", () => {
-    process.env.NODE_ENV = "production";
+    process.env["NODE_ENV"] = "production";
     const req: HttpRequestLike = {
       cookies: { "__Host-refresh_token": "host-rt" },
       headers: { authorization: "Bearer access-token" },
@@ -88,7 +88,7 @@ describe("AuthHttpService", () => {
   });
 
   it("缺少 Cookie 时返回空字符串/undefined", () => {
-    process.env.NODE_ENV = "development";
+    process.env["NODE_ENV"] = "development";
     const req: HttpRequestLike = { cookies: {}, headers: {} };
 
     expect(service.extractRefreshParams(req)).toEqual({

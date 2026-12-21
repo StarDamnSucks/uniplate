@@ -9,8 +9,10 @@
 | 服务 | 端口 | 默认凭据 |
 | --- | --- | --- |
 | PostgreSQL 16 | 5432 | `user` / `password` / 库 `uniplate` |
-| pgAdmin 4 | 5050 | `admin@uniplate.com` / `admin123` |
+| pgAdmin 4（可选 profile） | 5050 | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认值，启用 profile 时未设置会启动失败） |
 | Redis 7 | 6379 | 无密码（可选 ACL，见「Redis 部署姿态」） |
+
+pgAdmin 4 没有默认口令，且默认不启动（`pgadmin` profile）：需在根目录 `.env` 显式设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`，再用 `docker compose --profile pgadmin up -d` 启动；未设置或为空时 pgAdmin 容器会报错退出（Compose 本身仍能启动，因为未启用 profile 的服务也会被插值）。配置方式见 [README](../../README.md#快速开始)。宿主机端口（5432 / 6379 / 5050）可分别用 `POSTGRES_PORT` / `REDIS_PORT` / `PGADMIN_PORT` 覆盖，供多个 worktree 并存。
 
 应用进程：`pnpm dev:api`（:8080，Node --watch + ts-node）、`pnpm dev:web`（:8081，Vite，`/api` 代理到 :8080 并去前缀）。
 
@@ -27,8 +29,9 @@
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`。独立部署（docker/k8s/pm2）必须显式设置 |
+| `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`（没有 `staging` 枚举）。独立部署（docker/k8s/pm2）必须显式设置；staging 按 `production` 运行并额外设置 `SWAGGER_ENABLED=true`，见 [staging-runbook.md](./staging-runbook.md) |
 | `PORT` | 否 | 默认 8080 |
+| `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` | 使用 `pgadmin` profile 时必填 | pgAdmin 登录邮箱与口令（根目录 `.env`）；compose 无默认值，未设置或为空时容器启动失败 |
 | `DATABASE_URL` / `APP_DATABASE_URL` | 是 | API 运行账号连接串（含 `DB_CONNECTION_LIMIT`、`DB_POOL_TIMEOUT`、`DB_STATEMENT_TIMEOUT_MS` 相关参数） |
 | `MIGRATOR_DATABASE_URL` | 生产 migrate/seed | 迁移账号 |
 | `REDIS_URL` / `REDIS_PASSWORD` / `REDIS_APP_PASSWORD` | 是 | 缓存与限流存储。生产 `REDIS_URL` 使用 ACL 用户 `app`，密码来自 `REDIS_APP_PASSWORD`；`REDIS_PASSWORD` 是 default 用户（运维/健康检查）密码 |
@@ -38,16 +41,22 @@
 | `REQUEST_TIMEOUT_MS` | 否 | 默认 30000，0 关闭 |
 | `THROTTLE_ENABLED` | 否 | `false` 只在非生产生效 |
 | `METRICS_ENABLED` / `METRICS_TOKEN` | 否/生产必填 | `/metrics` 开关与 Bearer 保护（常量时间比较） |
+| `SENTRY_DSN` | 否 | 错误聚合 DSN（Sentry / 自托管 GlitchTip 兼容）；仅 `NODE_ENV=production` 且非空时启用，格式非法启动失败 |
+| `SENTRY_ENVIRONMENT` | 否 | 上报环境名，默认 `NODE_ENV`（即 `production`）；staging 建议显式设为 `staging` |
+| `SENTRY_RELEASE` | 否 | 上报 release，建议使用 commit SHA / 镜像 tag；未设置时上报 `unknown` |
 | `ADMIN_IP_ALLOWLIST` | 否 | 逗号分隔 IP/CIDR；需配合正确的 `TRUST_PROXY` |
 | `IP_GEO_API_URL` | 否 | 登录日志归属地查询，`{ip}` 占位；默认不外发 |
-| `SWAGGER_ENABLED` | 否 | 生产默认关闭 |
+| `IP_GEO_CIRCUIT_FAILURES` / `IP_GEO_CIRCUIT_COOLDOWN_MS` | 否 | Geo API 熔断：连续失败阈值（默认 5）与冷却时间（默认 30000ms，0 立即探测） |
+| `SWAGGER_ENABLED` | 否 | 生产与 staging 默认关闭；staging 显式设为 `true` 开启 `/swagger` |
 | `LOG_RETENTION_DAYS` | 否 | 在线日志保留天数，默认 180，`0` 关闭整套保留任务 |
 | `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
 | `LOG_ARCHIVE_BATCH_SIZE` / `LOG_ARCHIVE_MAX_BATCHES` | 否 | 归档批量，默认 5000 / 100 |
-| `API_STOP_GRACE_PERIOD` | 否 | 优雅关闭窗口，默认 45s |
+| `API_STOP_GRACE_PERIOD` | 否 | 容器优雅关闭窗口，默认 60s；须 ≥ `REQUEST_TIMEOUT_MS` 秒数 + 20s 的日志 drain 上限 |
 | `POSTGRES_WAL_ARCHIVE_DIR` | 否 | WAL 归档宿主目录（bind mount），默认 `./backups/wal-archive`；内容等同数据库，见第 5.2 节 |
 
 完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
+
+Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SWAGGER_ENABLED=true`，复用生产校验与 `docker-compose.prod.yml`，变量模板见 [`.env.staging.example`](../../.env.staging.example)，隔离、首次启动与验收步骤见 [staging-runbook.md](./staging-runbook.md)。
 
 ### 2.1 连接池容量规划
 
@@ -111,19 +120,54 @@
 
 | 端点 | 用途 |
 | --- | --- |
-| `GET /health` | 汇总：database + redis |
-| `GET /health/live` | 存活探针 |
-| `GET /health/ready` | 就绪探针 |
+| `GET /health` | 汇总健康（`/health/ready` 兼容别名）：database + redis |
+| `GET /health/live` | 存活探针：恒 200，不访问依赖；镜像 `HEALTHCHECK` 与 k8s `livenessProbe` 使用 |
+| `GET /health/ready` | 就绪探针：DB/Redis 并行探测（单依赖 1.5s 超时、成功缓存 1s、失败缓存 5s），依赖不可用或优雅关闭中返回 503；k8s `readinessProbe` / 负载均衡使用 |
 | `GET /metrics` | Prometheus 指标（生产需 `Authorization: Bearer $METRICS_TOKEN`） |
 
 日志：pino（`nestjs-pino`），请求带 `requestId`（`RequestIdMiddleware`），响应头回传，便于前后端对齐报错。
 
+#### 错误聚合（Sentry / GlitchTip）
+
+`AllExceptionsFilter` 对 5xx 与未捕获异常做 best-effort 上报；4xx（含映射后的 Prisma 业务错误）不上报。只有 `NODE_ENV=production` 且设置 `SENTRY_DSN` 时启用；staging 通过 `NODE_ENV=production` + `SENTRY_ENVIRONMENT=staging` 区分，development/test 即使误配 DSN 也不会外发。实现不依赖 Sentry SDK，直接按 Sentry Envelope 协议 POST 到 DSN 对应的 `/api/<project-id>/envelope/`，兼容 Sentry SaaS 与自托管 GlitchTip。
+
+上报 payload 只包含白名单字段：
+
+- 异常 `type`、脱敏后的 `message` 与多行 `stack`（复用 `sanitizeErrorText` / `sanitizeStackTrace`；绝对路径、反引号标识符与敏感键值已打码）；
+- `request_id`、`route`（优先 Express 路由模板，否则为不含查询串的 path）、`http_method`、`status_code` tag；
+- `user.id`（仅内部用户 ID）、`environment`、`release`。
+
+**不会**上报 `Authorization`、Cookie、请求头、查询串、请求体、用户名/部门或原始请求对象。发送失败静默降级并最多每分钟一条通用告警，不重试、不阻塞错误响应；API 容器必须能访问 DSN 主机（外部 Sentry 需出网，自托管实例可通过内网或独立代理网络）。
+
+验收与排查：
+
+1. 在 staging 的 `.env.staging` 中设置 `SENTRY_DSN`、`SENTRY_ENVIRONMENT=staging` 与 `SENTRY_RELEASE`（commit SHA / 镜像 tag），重启 API。
+2. 在聚合平台按 `environment:staging` 过滤。仅在 staging 人工制造一次 500（例如临时收回测试库权限或断开测试依赖），确认 issue 带 `request_id` / `route` / `release`，且其 `tags.request_id` 与错误响应体/响应头中的 `X-Request-Id` 一致。
+3. 本地回归：`pnpm -F admin-api test test/sentry-reporting.test.ts test/error-reporting.integration.test.ts`（后者通过本地 mock ingest 服务验证真实 Envelope 与脱敏）。
+
 ### Redis 运行指标、告警与降级
 
 Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取同一实例的
-`INFO`、`SLOWLOG LEN` 与归档冲突计数，转换成 Prometheus Gauge
-（`METRICS_ENABLED=true` 时）。
-告警规则、Grafana 面板与 80% 水位演练步骤见 `docker/monitoring/`。
+`INFO`、`SLOWLOG LEN`、PING 延迟与归档冲突计数，转换成 Prometheus 指标
+（`METRICS_ENABLED=true` 时）。依赖与后台任务指标包括：
+
+| 指标 | 含义 |
+| --- | --- |
+| `db_pool_connections_open/used/available/waiting` | Prisma 连接池已打开、使用中、空闲与等待获取连接的查询数 |
+| `db_query_duration_seconds{operation}` | Prisma 查询耗时直方图，`operation` 为 SELECT/INSERT/UPDATE/DELETE/BEGIN/COMMIT/ROLLBACK/OTHER |
+| `external_dependency_requests_total{dependency,outcome}` / `external_dependency_duration_seconds{dependency,outcome}` | 外部依赖调用次数与耗时（`dependency=ip_geo`，`outcome=success/failure/skipped`；skipped 为熔断短路） |
+| `external_dependency_circuit_open{dependency}` | 外部依赖熔断状态（1=打开或半开探测中） |
+| `redis_ping_duration_seconds` | 最近一次抓取时 PING Redis 的往返耗时（秒） |
+| `redis_command_duration_seconds{command}` | RedisService 命令往返耗时直方图，命令名固定白名单（不含用户输入） |
+| `log_archive_last_success_timestamp_seconds` | 最近一次日志保留 Cron 完整成功的 Unix 时间戳（秒，0=尚未成功） |
+| `log_archive_last_duration_seconds` / `log_archive_running` / `log_archive_running_duration_seconds` | 最近一次运行耗时、是否运行中与已持续时长（判断卡死） |
+| `log_archive_archived_rows_total{domain}` / `log_archive_purged_rows_total{domain}` | 定时归档移出在线表、定时清理归档表的累计行数（domain=operation/login） |
+| `log_archive_conflict_total` | 归档主键冲突累计数（Redis 计数，7 天滚动 TTL，导出为 Counter） |
+| `log_archive_failures_total` | 日志保留任务最终失败的累计次数（重试耗尽或在线归档/归档表清理失败） |
+| `log_archive_catch_up_runs_total` | 启动时检测到错过窗口并实际补跑的累计次数 |
+
+Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
+[`docker/monitoring/README.md`](../../docker/monitoring/README.md)。
 
 | 指标 | 含义 | 建议阈值 |
 | --- | --- | --- |
@@ -135,6 +179,7 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | `redis_error_replies_total` | 命令错误回复（含 OOM） | 配合 OOM 一起看 |
 | `redis_slowlog_length` | 慢日志条数（上限 128） | 持续增长，详情用 `SLOWLOG GET` |
 | `log_archive_conflict_total` | 日志归档冲突累计数（主键相同但内容不同而跳过的行，计数 7 天滚动） | 5 分钟内有增量 |
+| `log_archive_failures_total` | 日志保留任务最终失败累计数 | 5 分钟内有增量（结合日志排查） |
 | `redis_memory_fragmentation_ratio` | RSS / used_memory | 长期 `> 1.5` |
 | `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 持久化已关闭，应恒为 0；重新开启时单次 `> 128MB` 告警 |
 | `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持久化已关闭，应恒为 0 |
@@ -155,7 +200,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行；jti 比较不承担防重放 / 防并发，不可用时跳过。旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证至多一个成功 | PostgreSQL `refresh_token_hash` |
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
 | 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
-| 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
+| 日志清理任务状态、日志保留调度状态、归档冲突指标 | `log:cleanup:*`、`log:retention:*`、`metrics:*` | 清理任务下一轮重建；调度状态丢失按无历史处理，最近窗口会幂等补跑一次（多实例严格单跑退化为行锁分摊）；少一个排查信号 | PostgreSQL |
+| 创建接口幂等记录（24h TTL） | `idem:*` | 已成功创建请求的重放响应丢失：重试可能再次执行创建；用户/角色/部门及同 path 菜单仍受数据库唯一约束兜底（可能返回 409），**同名不同 path 的菜单可能重复创建** | PostgreSQL（唯一约束，覆盖不全） |
 
 **不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
 `auth_version`。Redis 里的值都是它们的缓存或短期影子。
@@ -180,8 +226,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 
 - `default` 用户（`REDIS_PASSWORD`）：全权限，只给运维、健康检查和故障排查。
 - `app` 用户（`REDIS_APP_PASSWORD`）：`api` 与 `seed` 使用。只允许
-  `auth:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`
-  六个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
+  `auth:*`、`perm:*`、`cache:*`、`log:*`、`metrics:*`、`throttle:*`、`idem:*`
+  七个顶层前缀，以及读写、连接握手、`EVAL`、`INFO`、`SLOWLOG LEN`；
   `-@dangerous` 移除了 `FLUSHDB`、`KEYS`、`CONFIG`、`ACL`、`DEBUG` 等。
 - **新增顶层 key 前缀时必须同步 `docker/redis-entrypoint.sh`**，否则应用会收到 `NOPERM`。
   前缀与 `packages/contracts` 的 `REDIS_KEYS` 对应。
@@ -223,6 +269,8 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
 | 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
+| 日志保留调度状态/窗口抢占（`log:retention:*`） | 读取视为无历史、抢占降级放行；状态保存失败只告警 | 同一窗口可能重复执行，但每批行锁与幂等写入保证每行只归档一次，不丢数据 |
+| 创建接口幂等记录（`idem:*`） | 抢占/读取失败时降级为无幂等执行；完成响应写入失败仍返回本次成功结果并尝试释放占位 | 相同 `Idempotency-Key` 的重试可能再次执行创建：用户、角色、部门与同 path 菜单由数据库唯一约束兜底（409）；同名不同 path 的菜单可能重复创建 |
 
 #### 排查命令
 
@@ -368,7 +416,7 @@ docker compose exec -T redis timeout 10 redis-cli MONITOR \
 完成」线。拆分目标：
 
 - **状态实例**（`noeviction`；按 issue #222 仍不做持久化）：`auth:blacklist:*`、
-  `auth:rt:*`、`auth:fail:*`、`throttle:*`、
+  `auth:rt:*`、`auth:fail:*`、`throttle:*`、`idem:*`、
   `metrics:*`。这些丢了会在有限窗口内削弱锁、限流或登出语义（逐项影响见
   「Redis 部署姿态」的丢失矩阵），拆分是为了隔离内存与故障域，不是要求持久化。
 - **缓存实例**（可重建）：`cache:*`、`perm:*`。丢了只是回源数据库，可以给更大的
@@ -430,7 +478,9 @@ docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
 
 ## 4. 日志保留策略
 
-- 每天 03:00 由 `LogRetentionService` 执行；多副本并发由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）。
+- 每天 03:00 由 `LogRetentionService` 执行；启动时检测最近到期窗口（按 `LOG_RETENTION_TIMEZONE` 的本地日期）是否已成功，错过则自动补跑。同一窗口通过 Redis `log:retention:claim:{window}`（`SET NX EX`）抢占，最近成功/失败窗口持久化在 `log:retention:state`（无 TTL，Redis 重启丢失时按无历史处理并幂等重跑）。
+- 多副本并发由窗口抢占减少重复执行，并由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）；Redis 不可用时抢占降级放行，仍按行锁保证每行只归档一次。调度方案取舍见 [日志保留调度决策](./log-retention-scheduling-decision.md)。
+- 优雅关闭时 `LogRetentionService.drain()` 会停止 Cron、让仓储在完成当前批次后提前结束（不再开启下一批/下一个日志域），最多等待 10s；超时告警后继续关闭。关闭中止不推进最近成功窗口、不计失败次数，并释放窗口抢占以便下次启动补跑。
 - 在线日志超过 `LOG_RETENTION_DAYS` → 搬入归档表 → 归档超过 `LOG_ARCHIVE_RETENTION_DAYS` 后清理。
 - 管理端「批量清理」接口复用同一路径；注意它目前同步执行（issue #146）。
 - 保留期最小值 7 天（接口参数校验）。
@@ -552,13 +602,16 @@ docker compose up -d
 pnpm dev:api
 pnpm dev:web
 
-# 生产
+# 生产（首次启动/配置变更）
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
-docker compose -f docker-compose.prod.yml --env-file .env.prod restart api
+# 生产滚动发布：逐槽位重建 api-blue / api-green，每个槽位等 /health/ready 通过
+bash scripts/rolling-deploy.sh --env-file .env.prod
+# 查看日志与指定槽位状态
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api-blue api-green
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps api-blue api-green
 ```
 
-API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 Prisma/Redis 连接，并等待操作日志投递队列 drain（上限 20s，与 45s 关闭窗口对齐）。
+API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等待在途请求结束，再并发 drain 操作日志与登录日志（各自上限 20s）以及日志保留任务（等待当前归档批次上限 10s），最后关闭应用释放 Prisma/Redis 连接。默认关闭窗口 60s = 请求超时 30s + 日志并发 drain 20s + 10s 余量；调大 `REQUEST_TIMEOUT_MS` 时要同步调大 `API_STOP_GRACE_PERIOD`。
 
 ## 7. 常见故障排查
 
@@ -584,11 +637,13 @@ API 启用了 shutdown hooks：SIGTERM/SIGINT 触发 `onModuleDestroy`，关闭 
 - `ADMIN_IP_ALLOWLIST` 只在 `TRUST_PROXY` 正确时有效。
 - 数据库最小权限：migrator / app / audit 三账号（`scripts/setup-db-roles.sql`）。
 - Redis 最小权限：应用只用 ACL 用户 `app`，不要复用 `default` 的 `REDIS_PASSWORD`。
-- 敏感字段默认打码，查看触发审计日志。
+- 敏感字段默认打码；明文只能通过带数据权限校验的查看接口获取，由服务端写审计日志（`敏感信息查看`）。
 - `/swagger` 与 `/metrics` 生产默认关闭/需 token。
 - Refresh token 在 httpOnly Cookie；access token 只在内存。
 
 ## 9. 发布检查清单
+
+> 发布与回滚的完整流程（`IMAGE_TAG`、发布步骤、回滚决策树、迁移不可逆时的前向修复、镜像保留清理）见 [release-runbook.md](./release-runbook.md)。以下是最小检查清单。
 
 1. `pnpm install --frozen-lockfile`
 2. `pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build`

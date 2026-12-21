@@ -6,15 +6,15 @@ import { FieldError } from "@/components/forms/field-error";
 
 interface FormFieldProps {
   /** 关联控件 id，同时作为错误提示的默认 id 前缀 */
-  id?: string;
+  id?: string | undefined;
   /** 字段标签 */
   label: ReactNode;
   /** 标签行右侧的附加内容（如“查看明文”按钮） */
   labelAction?: ReactNode;
   /** 校验错误信息 */
-  error?: string;
+  error?: string | undefined;
   /** 自定义错误提示 id（默认 `${id}-error`） */
-  errorId?: string;
+  errorId?: string | undefined;
   /** 控件下方的辅助说明 */
   description?: ReactNode;
   /** 错误与说明之后的附加内容 */

@@ -115,7 +115,7 @@ export function RolesFormDialog({
     form,
     onSuccess,
     errorMessage: "保存角色失败",
-    submit: async (values) => {
+    submit: async (values, { idempotencyKey }) => {
       const isCustomScope =
         parseDataScope(values.dataScope) === DATA_SCOPE.CUSTOM;
       if (isCustomScope && selectedDeptIds.size === 0) {
@@ -134,18 +134,22 @@ export function RolesFormDialog({
           await assignRoleDepts(selectedRole.id, deptIds);
         }
       } else {
-        await createRole({
-          ...payload,
-          roleName: values.roleName.trim(),
-          roleKey: values.roleKey.trim(),
-          dataScope: parseDataScope(values.dataScope),
-          status: parseStatus(values.status),
-          // 创建与部门授权在同一事务内完成，避免第二步失败留下零部门角色
-          ...(isCustomScope ? { deptIds } : {}),
-        });
+        await createRole(
+          {
+            ...payload,
+            roleName: values.roleName.trim(),
+            roleKey: values.roleKey.trim(),
+            dataScope: parseDataScope(values.dataScope),
+            status: parseStatus(values.status),
+            // 创建与部门授权在同一事务内完成，避免第二步失败留下零部门角色
+            ...(isCustomScope ? { deptIds } : {}),
+          },
+          idempotencyKey,
+        );
       }
 
       toast.success(isEdit ? "角色更新成功" : "角色创建成功");
+      return true;
     },
     onError: (_error, message) => {
       applyServerFieldError(form, message, [

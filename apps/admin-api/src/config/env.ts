@@ -8,6 +8,8 @@
 import { isIP } from "node:net";
 import { z } from "zod";
 import { logEnvSchema } from "@uniplate/server-core";
+import { isValidSentryDsn } from "./sentry-dsn";
+import { tracingEnvSchema } from "./tracing-env";
 
 /** 将空字符串环境变量视为未设置，兼容 compose 的空默认值 */
 const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
@@ -24,6 +26,7 @@ function isIpOrCidr(value: string): boolean {
   // 通过校验后运行期 parseCIDR 抛错导致全站 403。
   if (parts.length > 2) return false;
   const [ip, prefix] = parts;
+  if (ip === undefined) return false;
   const version = isIP(ip);
   if (version === 0) return false;
   if (prefix === undefined) return true;
@@ -40,7 +43,7 @@ function isIpOrCidr(value: string): boolean {
  * 判断来源是否为本地回环
  *
  * 与 CORS 来源解析的 host 判断保持一致：只认 localhost/127.0.0.1/::1。
- * 生产环境的 CORS_ORIGIN 若只有回环地址，登录/刷新会把真实域名的
+ * 生产环境的 CORS_ORIGIN 若只有回环地址，登录/刷新/登出会把真实域名的
  * Origin 判为不可信并直接 403。
  */
 function isLoopbackOrigin(origin: string): boolean {
@@ -213,14 +216,45 @@ const envSchema = z
     THROTTLE_ENABLED: optionalBooleanString,
     /** 日志保留/归档配置：与业务层共用 server-core 的同一份 schema */
     ...logEnvSchema.shape,
+    /** OpenTelemetry 追踪配置（默认关闭；OTEL_EXPORTER_OTLP_ENDPOINT 为空不启用） */
+    ...tracingEnvSchema.shape,
     /** 是否启用 Prometheus 指标端点 */
     METRICS_ENABLED: optionalBooleanString,
     /** 指标端点访问令牌（Bearer） */
     METRICS_TOKEN: optionalString,
+    /**
+     * 错误聚合 DSN（Sentry / 自托管 GlitchTip 兼容）
+     *
+     * 留空表示关闭；仅 production（staging 也以 production 运行）实际启用。
+     */
+    SENTRY_DSN: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine(
+          isValidSentryDsn,
+          "SENTRY_DSN 必须是 Sentry/GlitchTip DSN（如 https://<public-key>@host/<project-id>）",
+        )
+        .optional(),
+    ),
+    /** 错误聚合环境名（默认 NODE_ENV；staging 建议显式设为 staging） */
+    SENTRY_ENVIRONMENT: optionalString,
+    /** 错误聚合 release（建议使用 commit SHA 或镜像版本） */
+    SENTRY_RELEASE: optionalString,
     /** 管理员 IP 白名单（逗号分隔，支持 CIDR；为空表示不限制） */
     ADMIN_IP_ALLOWLIST: optionalString,
     /** 登录 IP 归属地查询 API（可选，URL 中用 {ip} 占位；配置后客户端 IP 会发送给该第三方） */
     IP_GEO_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    /** Geo API 熔断：连续失败多少次后打开（默认 5） */
+    IP_GEO_CIRCUIT_FAILURES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(1000).optional(),
+    ),
+    /** Geo API 熔断冷却时间（毫秒，默认 30000；0 表示立即探测） */
+    IP_GEO_CIRCUIT_COOLDOWN_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).max(600000).optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     // 生产环境强制使用足够强度且非占位的密钥
@@ -330,8 +364,8 @@ const envSchema = z
         message: "CORS_ORIGIN 不能为 *（认证依赖 credentials，浏览器不接受通配符）",
       });
     }
-    // 登录/刷新会把 Origin 与 CORS_ORIGIN 比对（同源也要求命中白名单或回环）。
-    // 生产环境若仍保留 localhost 默认值，浏览器访问真实域名时 login/refresh
+    // 登录/刷新/登出会把 Origin 与 CORS_ORIGIN 比对（同源也要求命中白名单或回环）。
+    // 生产环境若仍保留 localhost 默认值，浏览器访问真实域名时认证接口
     // 一律 403，而启动阶段毫无提示。这里直接 fail-fast，避免「能打开页面但登录不了」。
     if (env.NODE_ENV === "production") {
       const localOnly = env.CORS_ORIGIN.split(",")
@@ -344,7 +378,7 @@ const envSchema = z
           path: ["CORS_ORIGIN"],
           message:
             "生产环境 CORS_ORIGIN 不能只包含 localhost/127.0.0.1：" +
-            "登录与刷新会把浏览器 Origin 与其比对，不一致将直接 403。" +
+            "登录、刷新与登出会把浏览器 Origin 与其比对，不一致将直接 403。" +
             "请填写对外访问的 scheme+host(+port)",
         });
       }

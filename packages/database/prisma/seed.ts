@@ -10,6 +10,7 @@
  * 全程使用显式主键 upsert，任一步失败后重跑即可收敛。
  */
 import { PrismaClient } from "@prisma/client";
+import { BCRYPT_SALT_ROUNDS } from "@uniplate/contracts/server";
 import bcrypt from "bcryptjs";
 
 import { invalidateSeedCaches } from "./seed-cache";
@@ -51,10 +52,10 @@ async function syncSequences(): Promise<void> {
 
 async function main() {
   const adminPassword = assertSeedAllowed();
-  const hashedPassword = await bcrypt.hash(adminPassword, 10);
+  const hashedPassword = await bcrypt.hash(adminPassword, BCRYPT_SALT_ROUNDS);
   // 默认不覆盖已有 admin 密码；显式开启后轮换并撤销旧会话
   const rotateAdminPassword =
-    process.env.SEED_ROTATE_ADMIN_PASSWORD === "true";
+    process.env["SEED_ROTATE_ADMIN_PASSWORD"] === "true";
 
   // 部门/角色/用户写入第一个事务；菜单因树 advisory lock 单独一个事务。
   // 任一步失败都会留下可重跑的中途状态（seed 全程使用显式主键 upsert），
@@ -247,7 +248,7 @@ async function main() {
             ? {
                 password: hashedPassword,
                 mustChangePassword:
-                  process.env.SEED_ADMIN_MUST_CHANGE_PASSWORD === "true",
+                  process.env["SEED_ADMIN_MUST_CHANGE_PASSWORD"] === "true",
                 refreshTokenHash: null,
                 authVersion: { increment: 1 },
               }
@@ -261,7 +262,7 @@ async function main() {
           status: 1,
           isAdmin: true,
           mustChangePassword:
-            process.env.SEED_ADMIN_MUST_CHANGE_PASSWORD === "true",
+            process.env["SEED_ADMIN_MUST_CHANGE_PASSWORD"] === "true",
         },
       });
 

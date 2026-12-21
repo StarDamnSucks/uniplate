@@ -15,6 +15,7 @@ import { test as baseTest, expect } from "@playwright/test";
 import { writeFileSync, mkdirSync, existsSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { redactCookies, redactText } from "./redact";
+import { disposeAdminSession } from "../helpers/admin-session";
 
 /**
  * 收集页面运行时的诊断信息
@@ -31,18 +32,33 @@ export type CollectedDiagnostics = {
 };
 
 // 扩展基础 test，注入 auto 诊断 fixture
-export const test = baseTest.extend<{
-  diagnostics: CollectedDiagnostics;
-  debugLogger: void;
-  /**
-   * 允许本用例产生运行时诊断（页面异常 / 5xx / 请求失败）。
-   *
-   * 通过用例默认会因这三类信号失败：此前只在失败时打印诊断，
-   * 页面抛异常或接口 500 的用例仍可能变绿。仅「故意模拟故障」的
-   * 用例才显式开启。
-   */
-  allowRuntimeDiagnostics: boolean;
-}>({
+export const test = baseTest.extend<
+  {
+    diagnostics: CollectedDiagnostics;
+    debugLogger: void;
+    /**
+     * 允许本用例产生运行时诊断（页面异常 / 5xx / 请求失败）。
+     *
+     * 通过用例默认会因这三类信号失败：此前只在失败时打印诊断，
+     * 页面抛异常或接口 500 的用例仍可能变绿。仅「故意模拟故障」的
+     * 用例才显式开启。
+     */
+    allowRuntimeDiagnostics: boolean;
+  },
+  {
+    /** worker 结束时释放管理员共享会话的 APIRequestContext */
+    _adminSessionCleanup: void;
+  }
+>({
+  _adminSessionCleanup: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright fixture 要求第一个参数为空解构
+    async ({}, use) => {
+      await use();
+      await disposeAdminSession();
+    },
+    { scope: "worker", auto: true },
+  ],
+
   allowRuntimeDiagnostics: [false, { option: true }],
 
   diagnostics: [
@@ -199,7 +215,7 @@ export const test = baseTest.extend<{
           // 注解写入失败不影响判定
         }
       }
-      const allowByEnv = process.env.E2E_ALLOW_RUNTIME_DIAGNOSTICS === "1";
+      const allowByEnv = process.env["E2E_ALLOW_RUNTIME_DIAGNOSTICS"] === "1";
       if (
         workerInfo.status === "passed" &&
         blockingErrors.length > 0 &&

@@ -52,6 +52,10 @@ const mockRoleService = {
   removeDeptGrants: vi.fn().mockResolvedValue([]),
 };
 
+const mockSensitiveAudit = {
+  record: vi.fn().mockResolvedValue(undefined),
+};
+
 /** 超管操作者 */
 const adminUser: CurrentUser = {
   id: "1",
@@ -117,6 +121,7 @@ describe("SysDeptService", () => {
       mockCache as any,
       mockCache as any,
       mockRoleService as any,
+      mockSensitiveAudit as any,
     );
     vi.clearAllMocks();
     mockPrisma.$transaction.mockImplementation((fn: any) => fn(mockPrisma));
@@ -134,7 +139,7 @@ describe("SysDeptService", () => {
       const result = await service.list(adminUser);
 
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(2);
+      expect(result[0]?.children).toHaveLength(2);
     });
 
     it("变更部门后应同时失效树与扁平缓存", async () => {
@@ -176,8 +181,8 @@ describe("SysDeptService", () => {
       const result = await service.listOptions(user);
 
       expect(result).toHaveLength(1);
-      expect(result[0].deptName).toBe("总部");
-      expect(result[0].children.map((d: any) => d.deptName)).toEqual(["研发"]);
+      expect(result[0]?.deptName).toBe("总部");
+      expect(result[0]?.children.map((d: any) => d.deptName)).toEqual(["研发"]);
     });
 
     it("listOptions 应返回轻量部门树", async () => {
@@ -189,7 +194,7 @@ describe("SysDeptService", () => {
       const result = await service.listOptions(adminUser);
 
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(1);
+      expect(result[0]?.children).toHaveLength(1);
       expect(mockPrisma.sysDept.findMany).toHaveBeenCalledWith({
         where: { status: 1 },
         select: DEPT_OPTION_SELECT,
@@ -213,7 +218,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0", status: 1 });
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "IT", parentId: "1" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.ancestors).toBe("0,1");
     });
 
@@ -228,7 +233,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "Root" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.ancestors).toBe("0");
     });
 
@@ -239,7 +244,7 @@ describe("SysDeptService", () => {
 
       await service.create({ deptName: "IT", parentId: "007" }, adminUser);
 
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.parentId).toBe(BigInt(7));
       expect(callArgs.data.ancestors).toBe("0,5,7");
     });
@@ -275,7 +280,7 @@ describe("SysDeptService", () => {
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.create.mockResolvedValue({ deptId: 1 });
       await service.create({ deptName: "Test" }, adminUser);
-      const callArgs = mockPrisma.sysDept.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.create.mock.calls[0]?.[0];
       expect(callArgs.data.orderNum).toBe(0);
       expect(callArgs.data.status).toBe(1);
     });
@@ -317,7 +322,7 @@ describe("SysDeptService", () => {
     it("应按 ID 更新部门", async () => {
       mockPrisma.sysDept.update.mockResolvedValue({});
       await service.update(BigInt(1), { deptName: "New Name" }, adminUser);
-      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0]?.[0];
       expect(callArgs.where).toEqual({ deptId: BigInt(1) });
       expect(callArgs.data.deptName).toBe("New Name");
     });
@@ -336,7 +341,7 @@ describe("SysDeptService", () => {
 
       await service.update(BigInt(1), { parentId: "007" }, adminUser);
 
-      const callArgs = mockPrisma.sysDept.update.mock.calls[0][0];
+      const callArgs = mockPrisma.sysDept.update.mock.calls[0]?.[0];
       expect(callArgs.data.parentId).toBe(BigInt(7));
       expect(callArgs.data.ancestors).toBe("0,5,7");
     });
@@ -381,6 +386,9 @@ describe("SysDeptService", () => {
         mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
       const parentLookupOrder =
         mockPrisma.sysDept.findUnique.mock.invocationCallOrder[1];
+      if (lockOrder === undefined || parentLookupOrder === undefined) {
+        throw new Error("缺少加锁或父部门查询的调用顺序");
+      }
       expect(lockOrder).toBeLessThan(parentLookupOrder);
       expect(mockPrisma.sysDept.update).toHaveBeenCalled();
       expect(mockCache.invalidateFor).toHaveBeenCalled();
@@ -514,6 +522,9 @@ describe("SysDeptService", () => {
       const lockOrder =
         mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
       const userCountOrder = mockPrisma.sysUser.count.mock.invocationCallOrder[0];
+      if (lockOrder === undefined || userCountOrder === undefined) {
+        throw new Error("缺少加锁或用户计数查询的调用顺序");
+      }
       expect(lockOrder).toBeLessThan(userCountOrder);
       expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
     });
@@ -627,6 +638,48 @@ describe("SysDeptService", () => {
     it("应返回仅本人数据权限（level 5）", () => {
       const filter = buildDataScopeFilter(user, 5);
       expect(filter).toEqual({ userId: BigInt(1) });
+    });
+  });
+
+  describe("revealSensitiveFields", () => {
+    const requestInfo = {
+      method: "GET",
+      url: "/sys-depts/1/sensitive",
+      ip: "127.0.0.1",
+    };
+
+    it("应返回范围内部门的敏感字段并写审计", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        leaderName: "张三",
+        phone: "13800138000",
+        email: "dept@example.com",
+      });
+
+      const result = await service.revealSensitiveFields(
+        1n,
+        undefined,
+        adminUser,
+        requestInfo,
+      );
+
+      expect(result.fields).toEqual({
+        phone: "13800138000",
+        email: "dept@example.com",
+      });
+      expect(mockSensitiveAudit.record).toHaveBeenCalledWith(
+        { scene: "dept-list", targetId: "1", fields: ["phone", "email"] },
+        adminUser,
+        requestInfo,
+      );
+    });
+
+    it("不存在时返回 404 且不写审计", async () => {
+      mockPrisma.sysDept.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.revealSensitiveFields(1n, undefined, adminUser, requestInfo),
+      ).rejects.toThrow("部门不存在");
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });
 });

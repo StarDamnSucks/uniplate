@@ -1,7 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { createPinoHttpOptions } from "@/config/logger";
 
 describe("createPinoHttpOptions", () => {
+  let contextManager: AsyncLocalStorageContextManager;
+
+  beforeAll(() => {
+    contextManager = new AsyncLocalStorageContextManager();
+    contextManager.enable();
+    context.setGlobalContextManager(contextManager);
+  });
+
+  afterAll(() => {
+    contextManager.disable();
+    context.disable();
+  });
+
   it("生产环境使用 info 级别", () => {
     expect(createPinoHttpOptions("production").level).toBe("info");
   });
@@ -28,9 +43,58 @@ describe("createPinoHttpOptions", () => {
     );
   });
 
+  it("脱敏常见认证类请求头", () => {
+    expect(createPinoHttpOptions("production").redact).toEqual(
+      expect.arrayContaining([
+        "req.headers['proxy-authorization']",
+        "req.headers['x-api-key']",
+        "req.headers['x-auth-token']",
+        "req.headers['x-access-token']",
+        "req.headers['x-refresh-token']",
+        "req.headers['x-xsrf-token']",
+      ]),
+    );
+  });
+
+  it("请求头按白名单序列化，未知的认证头默认不落盘", () => {
+    const options = createPinoHttpOptions("production");
+    const serializer = options.serializers?.["req"] as (req: unknown) => {
+      headers: Record<string, unknown>;
+    };
+    const req = {
+      id: "req-1",
+      method: "GET",
+      url: "/sys-users",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "user-agent": "vitest",
+        "x-request-id": "req-1",
+        authorization: "Bearer secret-token",
+        cookie: "session=secret-cookie",
+        "x-api-key": "secret-api-key",
+        "proxy-authorization": "Basic secret-proxy",
+        "x-auth-token": "secret-auth-token",
+        "x-custom-auth": "secret-custom",
+        referer: "https://example.com/?token=secret-referer",
+      },
+      socket: { remoteAddress: "127.0.0.1", remotePort: 1234 },
+    };
+
+    const serialized = serializer(req);
+
+    expect(serialized.headers).toEqual({
+      accept: "application/json",
+      "content-type": "application/json",
+      "user-agent": "vitest",
+      "x-request-id": "req-1",
+    });
+    expect(JSON.stringify(serialized)).not.toContain("secret");
+  });
+
   it("访问日志只记录 path，不落查询串中的 PII", () => {
     const options = createPinoHttpOptions("production");
-    const serializer = options.serializers?.req as (req: unknown) => {
+    const serializer = options.serializers?.["req"] as (req: unknown) => {
       url: string;
     };
     const req = {
@@ -100,5 +164,28 @@ describe("createPinoHttpOptions", () => {
     expect(requestId).toEqual(expect.any(String));
     expect(requestId).not.toBe("");
     expect(res.setHeader).toHaveBeenCalledWith("X-Request-Id", requestId);
+  });
+
+  it("无活动 span 时日志 mixin 不增加字段", () => {
+    const options = createPinoHttpOptions("production");
+    const mixin = options.mixin as unknown as () => Record<string, unknown>;
+    expect(mixin()).toEqual({});
+  });
+
+  it("有活动 span 时日志 mixin 输出 trace_id 与 span_id", () => {
+    const span = trace.wrapSpanContext({
+      traceId: "0af7651916cd43dd8448eb211c80319c",
+      spanId: "b7ad6b7169203331",
+      traceFlags: 1,
+    });
+    const options = createPinoHttpOptions("production");
+    const mixin = options.mixin as unknown as () => Record<string, unknown>;
+    const fields = context.with(trace.setSpan(context.active(), span), () =>
+      mixin(),
+    );
+    expect(fields).toEqual({
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+      span_id: "b7ad6b7169203331",
+    });
   });
 });

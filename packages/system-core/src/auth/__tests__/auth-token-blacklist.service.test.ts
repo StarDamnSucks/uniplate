@@ -51,7 +51,7 @@ describe("AuthTokenBlacklistService", () => {
 
     await service.blacklistAccessToken("raw-token");
 
-    expect(redis.set.mock.calls[0][2]).toBe(remaining);
+    expect(redis.set.mock.calls[0]?.[2]).toBe(remaining);
   });
 
   it("无法解析 exp 时使用兜底 TTL", async () => {
@@ -59,7 +59,7 @@ describe("AuthTokenBlacklistService", () => {
 
     await service.blacklistAccessToken("raw-token");
 
-    expect(redis.set.mock.calls[0][2]).toBe(CACHE_TTL.TOKEN_BLACKLIST);
+    expect(redis.set.mock.calls[0]?.[2]).toBe(CACHE_TTL.TOKEN_BLACKLIST);
   });
 
   it("已过期或无法解析的 Token 不应写入黑名单", async () => {

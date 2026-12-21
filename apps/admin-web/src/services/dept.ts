@@ -5,7 +5,7 @@ import type {
   DeptResponse,
   UpdateDeptDto,
 } from "@/types/api";
-import api, { unwrap } from "./api";
+import api, { idempotencyConfig, signalConfig, unwrap } from "./api";
 import {
   transformDept,
   transformDeptOptionTree,
@@ -27,7 +27,7 @@ export type UpdateDeptParams = UpdateDeptDto;
 /** 获取部门列表（树形结构） */
 export function getDeptList(signal?: AbortSignal) {
   return api
-    .get<DeptResponse[]>("/sys-depts", { signal })
+    .get<DeptResponse[]>("/sys-depts", { ...signalConfig(signal) })
     .then(unwrap)
     .then(transformDeptTree);
 }
@@ -35,15 +35,15 @@ export function getDeptList(signal?: AbortSignal) {
 /** 获取表单选项用的部门树（权限要求更宽松） */
 export function getDeptOptions(signal?: AbortSignal) {
   return api
-    .get<DeptOptionDto[]>("/sys-depts/options", { signal })
+    .get<DeptOptionDto[]>("/sys-depts/options", { ...signalConfig(signal) })
     .then(unwrap)
     .then(transformDeptOptionTree);
 }
 
 /** 创建部门 */
-export function createDept(data: CreateDeptParams) {
+export function createDept(data: CreateDeptParams, idempotencyKey?: string) {
   return api
-    .post<DeptResponse>("/sys-depts", data)
+    .post<DeptResponse>("/sys-depts", data, idempotencyConfig(idempotencyKey))
     .then(unwrap)
     .then(transformDept);
 }

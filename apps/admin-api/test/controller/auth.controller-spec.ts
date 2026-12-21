@@ -17,7 +17,7 @@ import {
 } from "@uniplate/system-core";
 import { AuthHttpService } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
-import { expectSwaggerShape } from "./helpers/swagger-contract";
+import { expectSwaggerShape } from "../helpers/swagger-contract";
 
 /** 模拟认证服务 */
 const mockAuthService = {
@@ -268,6 +268,37 @@ describe("认证模块 (controller)", () => {
           expect(res.body.code).toBe(0);
           expect(res.body.data.success).toBe(true);
       });
+    });
+
+    it("非受信 Origin 的登出请求应返回 403（阻止跨站强制登出）", async () => {
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+      mockAuthService.logoutByRefreshToken.mockResolvedValue({ success: true });
+
+      await request(app.getHttpServer())
+        .post("/auth/logout")
+        .set("Origin", "https://evil.example")
+        .expect(403)
+        .expect((res) => {
+          expect(res.headers["set-cookie"]).toBeUndefined();
+        });
+
+      expect(mockAuthService.logoutByRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it("受信 Origin 的登出请求应放行", async () => {
+      vi.stubEnv("CORS_ORIGIN", "http://localhost:8081");
+      mockAuthService.logoutByRefreshToken.mockResolvedValue({ success: true });
+
+      await request(app.getHttpServer())
+        .post("/auth/logout")
+        .set("Origin", "http://localhost:8081")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.success).toBe(true);
+        });
+
+      expect(mockAuthService.logoutByRefreshToken).toHaveBeenCalled();
     });
   });
 

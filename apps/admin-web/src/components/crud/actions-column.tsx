@@ -25,11 +25,11 @@ export interface ActionButton<T> {
   /** 点击回调 */
   onClick: (item: T) => void;
   /** 按钮样式变体 */
-  variant?: "ghost" | "destructive" | "default";
+  variant?: "ghost" | "destructive" | "default" | undefined;
   /** 额外类名 */
-  className?: string;
+  className?: string | undefined;
   /** 所需权限码（为空则不校验） */
-  permission?: string;
+  permission?: string | undefined;
 }
 
 /**
@@ -130,9 +130,9 @@ export interface DropdownActionItem<T> {
   /** 点击回调 */
   onClick: (item: T) => void;
   /** 所需权限码（为空则不校验） */
-  permission?: string;
+  permission?: string | undefined;
   /** 菜单项样式变体 */
-  variant?: "default" | "destructive";
+  variant?: "default" | "destructive" | undefined;
   /** 是否展示（如系统内置角色不可删除） */
   visible?: (item: T) => boolean;
 }

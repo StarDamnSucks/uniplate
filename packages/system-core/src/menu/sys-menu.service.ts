@@ -197,15 +197,37 @@ export class SysMenuService {
   /**
    * 创建菜单
    *
-   * 权限标识决定接口鉴权结果，非超级管理员不能通过新建菜单写入任意权限码。
+   * 权限标识决定接口鉴权结果，路由路径与元信息影响前端导航入口，
+   * 状态和菜单类型也会改变菜单的展示与授权语义；非超级管理员只能创建
+   * 使用默认值的目录菜单，不能通过 create 写入这些敏感字段（与 update
+   * 只允许维护展示性字段的边界保持一致）。
    *
    * @param data - 菜单数据
    * @param currentUser - 当前登录用户
    * @returns 创建的菜单对象
    */
   async create(data: CreateMenuDto, currentUser: CurrentUser) {
-    if (!currentUser.isAdmin && data.permission) {
-      throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可设置菜单权限标识" });
+    if (!currentUser.isAdmin) {
+      if (data.permission) {
+        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可设置菜单权限标识" });
+      }
+      const sensitiveFields = [
+        data.path !== undefined &&
+          (data.path ?? "").trim() !== "" &&
+          "path",
+        data.menuType !== undefined && data.menuType !== 0 && "menuType",
+        data.status !== undefined && data.status !== 1 && "status",
+        data.metaInfo !== undefined &&
+          data.metaInfo.trim() !== "" &&
+          data.metaInfo.trim() !== "{}" &&
+          "metaInfo",
+      ].filter((field): field is string => Boolean(field));
+      if (sensitiveFields.length > 0) {
+        throw new ForbiddenException({
+          code: ERROR_CODES.MENU_FORBIDDEN,
+          message: `仅超级管理员可设置菜单的 ${sensitiveFields.join("/")}`,
+        });
+      }
     }
 
     // 校验父菜单是否存在（parentId 为 "0" 或 undefined 表示顶级菜单）
@@ -234,11 +256,11 @@ export class SysMenuService {
           orderNum: data.orderNum ?? 0,
           routerName: data.routerName || "",
           parentId: BigInt(data.parentId || "0"),
-          path: data.path,
-          permission: data.permission,
+          ...(data.path !== undefined ? { path: data.path } : {}),
+          ...(data.permission !== undefined ? { permission: data.permission } : {}),
           metaInfo: data.metaInfo || "{}",
           status: data.status ?? 1,
-          remark: data.remark,
+          ...(data.remark !== undefined ? { remark: data.remark } : {}),
         },
       });
     } catch (e: unknown) {
@@ -257,9 +279,9 @@ export class SysMenuService {
   /**
    * 更新菜单
    *
-   * 非超级管理员只能维护展示性字段：权限标识、状态、类型和路由路径
-   * 都会影响 RBAC 或前端入口，必须由超级管理员修改，避免持有
-   * system:menu:edit 的角色改写自己已挂载菜单的 permission 后提权。
+   * 非超级管理员只能维护展示性字段：权限标识、状态、类型、路由路径、
+   * 父级和元信息都会影响 RBAC 或前端入口，必须由超级管理员修改，避免
+   * 持有 system:menu:edit 的角色改写自己已挂载菜单后提权或投放导航入口。
    *
    * @param id - 菜单ID
    * @param data - 更新数据
@@ -269,7 +291,8 @@ export class SysMenuService {
   async update(id: bigint, data: UpdateMenuDto, currentUser: CurrentUser) {
     // 先确认菜单存在，避免菜单不存在时误报“父菜单不存在”
     const existing = await findOrThrow(
-      (args) => this.prisma.sysMenu.findUnique(args),
+      (args: Prisma.SysMenuFindUniqueArgs) =>
+        this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
       undefined,
@@ -299,6 +322,9 @@ export class SysMenuService {
         data.path !== undefined &&
           (data.path ?? null) !== (existing.path ?? null) &&
           "path",
+        data.metaInfo !== undefined &&
+          (data.metaInfo ?? null) !== (existing.metaInfo ?? null) &&
+          "metaInfo",
         data.parentId !== undefined &&
           String(data.parentId) !== String(existing.parentId) &&
           "parentId",
@@ -370,7 +396,8 @@ export class SysMenuService {
    */
   async remove(id: bigint, currentUser: CurrentUser) {
     const existing = await findOrThrow(
-      (args) => this.prisma.sysMenu.findUnique(args),
+      (args: Prisma.SysMenuFindUniqueArgs) =>
+        this.prisma.sysMenu.findUnique(args),
       { menuId: id },
       "菜单",
       undefined,
@@ -416,7 +443,7 @@ export class SysMenuService {
         }
 
         return softRemove(
-          (args) => tx.sysMenu.update(args),
+          (args: Prisma.SysMenuUpdateArgs) => tx.sysMenu.update(args),
           { menuId: id },
           "菜单",
         );

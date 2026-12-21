@@ -379,7 +379,7 @@ describe("AuthService", () => {
         authService.login(longUsername, "password123"),
       ).rejects.toThrow("用户名或密码错误");
 
-      const event = mockLoginLogWriter.record.mock.calls[0][0];
+      const event = mockLoginLogWriter.record.mock.calls[0]?.[0];
       expect(event.username).toHaveLength(64);
     });
   });
@@ -683,6 +683,7 @@ describe("AuthService", () => {
       );
 
       expect(result).toEqual({ success: true });
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("NewPass123", 12);
       expect(mockAuthUser.updatePassword).toHaveBeenCalledWith(
         BigInt(1),
         "new-hash",

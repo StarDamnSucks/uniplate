@@ -14,7 +14,8 @@ const document = JSON.parse(
         parameters?: Array<{
           name: string;
           in: string;
-          schema?: { type?: string };
+          required?: boolean;
+          schema?: { type?: string; maxLength?: number };
         }>;
         responses?: Record<
           string,
@@ -95,7 +96,7 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("角色响应 DTO 不包含生成列", () => {
-    const dto = document.components.schemas.RoleResponseDto as {
+    const dto = document.components.schemas["RoleResponseDto"] as {
       properties: Record<string, unknown>;
     };
     expect(dto.properties).not.toHaveProperty("roleKeySearch");
@@ -121,10 +122,10 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("操作日志列表摘要不应包含大字段", () => {
-    const summary = document.components.schemas.OperationLogSummaryDto as {
+    const summary = document.components.schemas["OperationLogSummaryDto"] as {
       properties: Record<string, unknown>;
     };
-    const detail = document.components.schemas.OperationLogResponseDto as {
+    const detail = document.components.schemas["OperationLogResponseDto"] as {
       properties: Record<string, unknown>;
     };
 
@@ -138,8 +139,9 @@ describe("OpenAPI 响应契约", () => {
     expect(detail.properties).toHaveProperty("operationResult");
     expect(detail.properties).toHaveProperty("errorStack");
 
-    const list = document.components.schemas
-      .OperationLogListResponseDto as {
+    const list = document.components.schemas[
+      "OperationLogListResponseDto"
+    ] as {
       properties: {
         rows: { items: { $ref: string } };
       };
@@ -150,11 +152,11 @@ describe("OpenAPI 响应契约", () => {
   });
 
   it("角色响应应包含 isSystem 且声明为必填布尔值", () => {
-    const role = document.components.schemas.RoleResponseDto as {
+    const role = document.components.schemas["RoleResponseDto"] as {
       properties: Record<string, { type?: string }>;
       required?: string[];
     };
-    expect(role.properties.isSystem).toMatchObject({ type: "boolean" });
+    expect(role.properties["isSystem"]).toMatchObject({ type: "boolean" });
     expect(role.required).toContain("isSystem");
   });
 
@@ -187,11 +189,37 @@ describe("OpenAPI 响应契约", () => {
 
     for (const path of ["/health", "/health/ready"]) {
       expect(
-        document.paths[path]?.get?.responses?.["503"]?.content?.[
+        document.paths[path]?.["get"]?.responses?.["503"]?.content?.[
           "application/json"
         ]?.schema,
         `${path} 缺少 503 错误响应`,
       ).toEqual({ $ref: "#/components/schemas/ApiErrorResponse" });
     }
+  });
+
+  it("四个创建接口应声明可选 Idempotency-Key 请求头", () => {
+    for (const path of [
+      "/sys-users",
+      "/sys-roles",
+      "/sys-menus",
+      "/sys-depts",
+    ]) {
+      const parameters = document.paths[path]?.["post"]?.parameters ?? [];
+      const header = parameters.find(
+        (parameter) =>
+          parameter.name === "Idempotency-Key" &&
+          parameter.in === "header",
+      );
+      expect(header, `POST ${path} 缺少 Idempotency-Key 参数`).toBeDefined();
+      expect(header?.required).not.toBe(true);
+      expect(header?.schema?.type).toBe("string");
+      expect(header?.schema?.maxLength).toBe(128);
+    }
+
+    // 不做全接口强制：非创建接口不应声明该请求头
+    const authHeaders = document.paths["/auth/login"]?.["post"]?.parameters ?? [];
+    expect(
+      authHeaders.some((parameter) => parameter.name === "Idempotency-Key"),
+    ).toBe(false);
   });
 });

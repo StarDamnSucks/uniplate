@@ -1,11 +1,6 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 
 test.describe("响应式布局测试", () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAs(page);
-  });
-
   test(
     "桌面端视口（1280px）侧边栏完整显示",
     { tag: ["@responsive"] },
@@ -61,7 +56,7 @@ test.describe("响应式布局测试", () => {
   );
 
   test("移动端登录页面表单适配", { tag: ["@responsive"] }, async ({ page }) => {
-    // beforeEach 已登录；已登录用户访问 /auth/login 会被重定向到首页，
+    // 认证 fixture 默认已登录；已登录用户访问 /auth/login 会被重定向到首页，
     // 这里先清除会话（cookie），再验证未登录状态下的登录页布局。
     await page.context().clearCookies();
     await page.setViewportSize({ width: 375, height: 667 });

@@ -15,7 +15,6 @@ import {
   SwaggerModule,
   type OpenAPIObject,
   type OperationObject,
-  type ParameterObject,
   type ReferenceObject,
   type ResponseObject,
   type SchemaObject,
@@ -169,8 +168,10 @@ function addErrorResponses(
 
   for (const status of statuses) {
     if (responses[status]) continue;
+    const description = ERROR_RESPONSES[status];
+    if (description === undefined) continue;
     responses[status] = {
-      description: ERROR_RESPONSES[status],
+      description,
       content: {
         "application/json": {
           schema: {
@@ -187,6 +188,6 @@ function hasPathParameters(operation: OperationObject): boolean {
   return (operation.parameters ?? []).some(
     (parameter) =>
       "in" in parameter &&
-      (parameter as ParameterObject).in === "path",
+      parameter.in === "path",
   );
 }

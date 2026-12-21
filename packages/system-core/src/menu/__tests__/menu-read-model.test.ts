@@ -80,8 +80,8 @@ describe("toMenuTree", () => {
     ]);
 
     expect(tree.map((node) => node.menuName)).toEqual(["System", "Monitor"]);
-    expect(tree[0].menuId).toBe("1");
-    expect(tree[0].children.map((node) => node.menuName)).toEqual([
+    expect(tree[0]?.menuId).toBe("1");
+    expect(tree[0]?.children.map((node) => node.menuName)).toEqual([
       "Users",
       "Roles",
     ]);

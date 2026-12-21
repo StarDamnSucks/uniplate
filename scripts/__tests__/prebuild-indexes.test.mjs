@@ -68,7 +68,7 @@ test("每个登记项都能在迁移 SQL 中找到同名索引与大表声明", 
     for (const entry of entries) {
       assert.match(
         entry.createSql,
-        /^CREATE INDEX CONCURRENTLY IF NOT EXISTS\b/,
+        /^CREATE (UNIQUE )?INDEX CONCURRENTLY IF NOT EXISTS\b/,
         `${entry.index} 的预建 SQL 必须使用 CONCURRENTLY`,
       );
       assert.ok(
@@ -83,6 +83,17 @@ test("每个登记项都能在迁移 SQL 中找到同名索引与大表声明", 
         LARGE_TABLES.has(entry.table),
         `${entry.table} 不在 LARGE_TABLES 中，无需预建（或在门禁中漏登记）`,
       );
+      for (const statement of entry.prepareSql ?? []) {
+        assert.match(
+          statement,
+          /^ALTER TABLE .+ ADD COLUMN IF NOT EXISTS /i,
+          `${entry.index} 的 prepareSql 必须是幂等的 ADD COLUMN IF NOT EXISTS`,
+        );
+        assert.ok(
+          sql.includes(statement),
+          `${migration} 的迁移 SQL 中找不到 prepareSql：${statement}`,
+        );
+      }
     }
   }
 });
@@ -113,10 +124,17 @@ test("生产 compose 与运行镜像都使用统一迁移入口", () => {
     path.join(REPO_ROOT, "docker-compose.prod.yml"),
     "utf8",
   );
+  const migrateService = compose.match(/\n {2}migrate:\n([\s\S]*?)\n {2}seed:\n/);
+  assert.ok(migrateService, "生产 compose 缺少 migrate 服务");
   assert.match(
-    compose,
+    migrateService[1],
     /command:\s*\["node",\s*"packages\/database\/scripts\/migrate\.mjs"\]/,
     "生产 migrate 服务不能绕过预建脚本直接调 prisma",
+  );
+  assert.match(
+    migrateService[1],
+    /target:\s*migrate\b/,
+    "migrate 服务必须构建迁移专用 target，避免把 Prisma CLI 带进 API 运行镜像",
   );
 
   const dockerfile = fs.readFileSync(
@@ -125,8 +143,13 @@ test("生产 compose 与运行镜像都使用统一迁移入口", () => {
   );
   assert.match(
     dockerfile,
-    /COPY --from=builder \/app\/packages\/database\/scripts/,
-    "运行镜像必须包含 packages/database/scripts，否则 migrate 服务找不到入口",
+    /COPY --from=builder \/migrate \/app\/packages\/database/,
+    "迁移镜像必须包含 packages/database 的脚本与迁移文件",
+  );
+  assert.match(
+    dockerfile,
+    /CMD \["node", "packages\/database\/scripts\/migrate\.mjs"\]/,
+    "迁移镜像默认命令必须走统一迁移入口",
   );
 });
 

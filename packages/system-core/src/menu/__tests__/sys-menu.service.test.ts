@@ -174,8 +174,8 @@ describe("SysMenuService", () => {
       // 缓存的是完整树（含停用节点），过滤在内存中做
       expect(mockCache.getOrSetVersioned).toHaveBeenCalled();
       expect(result).toHaveLength(1);
-      expect(result[0].menuName).toBe("System");
-      expect(result[0].children).toEqual([]);
+      expect(result[0]?.menuName).toBe("System");
+      expect(result[0]?.children).toEqual([]);
     });
 
     it("应查询全部未删除菜单（停用/按钮在内存中过滤，避免父节点被过滤成孤儿）", async () => {
@@ -209,8 +209,8 @@ describe("SysMenuService", () => {
       });
 
       expect(result).toHaveLength(1);
-      expect(result[0].menuName).toBe("System");
-      expect(result[0].children.map((m) => m.menuName)).toEqual(["Users"]);
+      expect(result[0]?.menuName).toBe("System");
+      expect(result[0]?.children.map((m) => m.menuName)).toEqual(["Users"]);
       expect(mockPrisma.sysRoleMenu.findMany).toHaveBeenCalledWith({
         where: { roleId: { in: [5n] } },
         select: { menuId: true },
@@ -257,8 +257,8 @@ describe("SysMenuService", () => {
       });
 
       expect(result).toHaveLength(1);
-      expect(result[0].menuName).toBe("System");
-      expect(result[0].children).toEqual([]);
+      expect(result[0]?.menuName).toBe("System");
+      expect(result[0]?.children).toEqual([]);
     });
 
     it("多角色时按角色菜单并集过滤", async () => {
@@ -287,7 +287,7 @@ describe("SysMenuService", () => {
         status: 1,
       });
 
-      expect(result[0].children.map((m) => m.menuName)).toEqual([
+      expect(result[0]?.children.map((m) => m.menuName)).toEqual([
         "Users",
         "Roles",
       ]);
@@ -315,7 +315,7 @@ describe("SysMenuService", () => {
       });
 
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(1);
+      expect(result[0]?.children).toHaveLength(1);
       expect(mockPrisma.sysRoleMenu.findMany).not.toHaveBeenCalled();
     });
   });
@@ -347,8 +347,8 @@ describe("SysMenuService", () => {
         orderBy: [{ orderNum: "asc" }, { menuId: "asc" }],
       });
       expect(result).toHaveLength(1);
-      expect(result[0].children).toHaveLength(1);
-      expect(result[0].children[0]).toMatchObject({
+      expect(result[0]?.children).toHaveLength(1);
+      expect(result[0]?.children[0]).toMatchObject({
         menuName: "Delete",
         menuType: 2,
         status: 0,
@@ -360,7 +360,7 @@ describe("SysMenuService", () => {
     it("应创建顶级菜单（parentId=0）", async () => {
       mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 1 });
       await service.create({ menuName: "System", parentId: "0" }, adminUser);
-      const callArgs = mockPrisma.sysMenu.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysMenu.create.mock.calls[0]?.[0];
       expect(callArgs.data.parentId).toEqual(BigInt(0));
       expect(mockCache.invalidateFor).toHaveBeenCalledWith({
         entity: "menu",
@@ -383,7 +383,7 @@ describe("SysMenuService", () => {
     it("应使用默认值填充可选字段", async () => {
       mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 1 });
       await service.create({ menuName: "Test" }, adminUser);
-      const callArgs = mockPrisma.sysMenu.create.mock.calls[0][0];
+      const callArgs = mockPrisma.sysMenu.create.mock.calls[0]?.[0];
       expect(callArgs.data.menuType).toBe(0);
       expect(callArgs.data.routerName).toBe("");
       expect(callArgs.data.metaInfo).toBe("{}");
@@ -398,6 +398,37 @@ describe("SysMenuService", () => {
         ),
       ).rejects.toThrow(ForbiddenException);
       expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管创建菜单时不能设置路由路径、菜单类型、状态或元信息", async () => {
+      const forbiddenPayloads = [
+        { menuName: "越权路径", path: "/evil" },
+        { menuName: "越权类型", menuType: 1 },
+        { menuName: "越权状态", status: 0 },
+        { menuName: "越权元信息", metaInfo: '{"icon":"shield"}' },
+      ];
+      for (const payload of forbiddenPayloads) {
+        await expect(service.create(payload, normalUser)).rejects.toThrow(
+          ForbiddenException,
+        );
+      }
+      expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
+    });
+
+    it("非超管可以创建仅含默认值的目录菜单", async () => {
+      mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 2 });
+      await service.create(
+        {
+          menuName: "普通目录",
+          menuType: 0,
+          status: 1,
+          path: null,
+          metaInfo: "{}",
+          parentId: "0",
+        },
+        normalUser,
+      );
+      expect(mockPrisma.sysMenu.create).toHaveBeenCalled();
     });
   });
 
@@ -615,6 +646,27 @@ describe("SysMenuService", () => {
       await expect(
         service.update(BigInt(1), { path: "/evil" }, normalUser),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it("非超管不能修改菜单元信息", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        creatorId: BigInt(2),
+        permission: null,
+        status: 1,
+        menuType: 1,
+        path: "/system/menus",
+        metaInfo: '{"icon":"old"}',
+      });
+
+      await expect(
+        service.update(
+          BigInt(1),
+          { metaInfo: '{"icon":"shield"}' },
+          normalUser,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
     });
 
     it("非超管可以维护名称等展示字段", async () => {

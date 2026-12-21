@@ -4,6 +4,8 @@
  * 集成测试的 PostgreSQL 容器刚启动时，TCP 端口可能尚未接受连接
  * （connection refused / starting up）。只有这类连接错误可以安全重试；
  * SQL 或迁移脚本本身的错误必须立即失败，不能被重试掩盖。
+ * 调用方通过 psql --single-transaction 保证失败时整体回滚，
+ * 因此连接中断后的整段重试不会撞到已执行过的 DDL。
  */
 
 /** psql 单次执行结果（与 Testcontainers ExecResult 的字段兼容） */
@@ -62,7 +64,8 @@ export async function execPsqlWithRetry(
   const maxAttempts = options.maxAttempts ?? 5;
   const delayMs = options.delayMs ?? 1000;
   const sleep =
-    options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    options.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   let last: PsqlExecResult = { exitCode: -1, output: "未执行" };
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {

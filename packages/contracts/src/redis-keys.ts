@@ -12,6 +12,8 @@ export const REDIS_KEYS = {
   AUTH_REFRESH_JTI: "auth:rt:",
   /** Refresh Token family: auth:rt:fam:{userId} */
   AUTH_REFRESH_FAMILY: "auth:rt:fam:",
+  /** 创建类接口幂等记录: idem:{scopeHash}:{keyHash} */
+  IDEMPOTENCY: "idem:",
   /** 登录失败计数（用户名 + IP）: auth:fail:{username}:{ip} */
   AUTH_FAIL: "auth:fail:",
   /** 账号维度登录失败计数: auth:fail:account:{username} */
@@ -34,6 +36,10 @@ export const REDIS_KEYS = {
   CACHE_DEPTS_FLAT: "cache:depts:flat",
   /** 部门缓存版本号 */
   CACHE_DEPTS_VERSION: "cache:depts:ver",
+  /** 功能开关全量缓存: cache:feature-flags */
+  CACHE_FEATURE_FLAGS: "cache:feature-flags",
+  /** 功能开关缓存版本号: cache:feature-flags:ver */
+  CACHE_FEATURE_FLAGS_VERSION: "cache:feature-flags:ver",
   /** 用户数据权限: cache:datascope:{userId} */
   CACHE_DATA_SCOPE: "cache:datascope:",
   /** 数据范围缓存全局版本号 */
@@ -46,6 +52,10 @@ export const REDIS_KEYS = {
   CACHE_DEPT_NAME: "cache:dept:name:",
   /** 日志清理任务状态: log:cleanup:task:{taskId} */
   LOG_CLEANUP_TASK: "log:cleanup:task:",
+  /** 日志保留调度状态（JSON）：最近成功/失败的窗口与时间 */
+  LOG_RETENTION_STATE: "log:retention:state",
+  /** 日志保留按调度窗口的执行权: log:retention:claim:{windowKey} */
+  LOG_RETENTION_CLAIM: "log:retention:claim:",
   /** 归档冲突指标: metrics:log:archive:conflict */
   METRICS_LOG_ARCHIVE_CONFLICT: "metrics:log:archive:conflict",
   /**

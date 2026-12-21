@@ -2,20 +2,75 @@ packages:
   - "apps/*"
   - "packages/*"
 
+# 工作区共享依赖的唯一版本来源（#301）：
+# 在多个 package.json 中声明的外部依赖统一用 "catalog:" 引用，升级只需改这里；
+# 仅单个包使用的依赖仍在各自 package.json 中声明。
+catalog:
+  "@axe-core/playwright": ^4.12.1
+  "@faker-js/faker": ^10.5.0
+  "@nestjs/common": ^11.2.8
+  "@nestjs/core": ^11.2.8
+  "@nestjs/schedule": ^12.0.2
+  "@nestjs/swagger": ^11.4.7
+  "@nestjs/testing": ^11.1.27
+  "@nestjs/throttler": ^6.7.1
+  "@prisma/client": ^6.19.3
+  "@opentelemetry/api": ^1.10.0
+  "@opentelemetry/context-async-hooks": 3.2.0
+  "@opentelemetry/sdk-trace": 3.2.0
+  "@types/bcryptjs": ^2.4.6
+  "@types/express": ^5.0.6
+  "@types/node": ^26.0.0
+  "@vitest/coverage-v8": ^4.1.12
+  bcryptjs: ^2.4.3
+  class-transformer: ^0.5.1
+  class-validator: ^0.15.1
+  dotenv: ^16.6.1
+  esbuild: ^0.28.0
+  express: 5.2.1
+  ioredis: ^5.11.1
+  reflect-metadata: ^0.2.2
+  rxjs: ^7.8.2
+  ts-node: ^10.9.2
+  typescript: ^6.0.3
+  vitest: ^4.1.12
+  zod: ^4.6.7
+
+# 只允许在 .nvmrc 已验证的 Node 主版本上安装依赖；
+# 与根 package.json 的 engines.node 上下限保持一致，避免仅告警后仍然安装。
+engineStrict: true
+
+# 供应链策略（#249）：
+# - 新发布的版本冷却 3 天（4320 分钟）再安装，留出投毒版本被发现和撤下的窗口；
+#   确实需要立刻用某个版本时，把包名加进 minimumReleaseAgeExclude。
+# - 拒绝信任等级相对历史版本下降的包（例如原本有可信发布/provenance，新版本没有）。
+# - 传递依赖只能来自注册表、workspace 等可信来源，禁止 git 仓库或直链 tarball。
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # 老版本传递依赖自身没有 provenance，而同包更早发布的版本有：
+  # 已核对 npm 元数据，是维护者手工发布造成的已知降级，不是包接管。
+  # 升级到带 provenance 的版本（或该包退出依赖树）后删除。
+  - chokidar@4.0.3
+blockExoticSubdeps: true
+
 allowBuilds:
-  "@prisma/client": true
-  "@prisma/engines": true
+  # 仅允许当前安装/构建确实需要的安装脚本，其余显式拒绝，避免同名传递依赖自动执行
+  # 根 postinstall 已显式执行 Prisma generate，无需客户端自身脚本
+  "@prisma/client": false
+  # 已随包提供当前平台引擎二进制，无需 postinstall 再下载
+  "@prisma/engines": false
   # swagger-ui-dist 的传递依赖，只在安装期做遥测，不需要构建脚本
   "@scarf/scarf": false
-  "@swc/core": true
+  # 原生绑定由 optionalDependencies 提供，无需 postinstall 校验/回退
+  "@swc/core": false
   cpu-features: false
   esbuild: true
-  msw: true
+  # 仅测试依赖，postinstall 只同步 worker 脚本，本项目未配置 workerDirectory
+  msw: false
   prisma: true
   protobufjs: false
-  sharp: true
   ssh2: false
-  unrs-resolver: true
 
 overrides:
   multer: ^2.5.0
@@ -25,11 +80,11 @@ overrides:
   "@types/node": 26.6.12
   # 修复 effect@3.21.0 ReDoS（GHSA-7589-6fvf-x4pw）：Prisma config 与 hookform resolvers 的传递依赖
   effect: ^3.22.1
+  # 修复 semver@7.8.5 ReDoS（GHSA-rfgr-cjwv-66j6）：仅抬 7.x，Babel 所需 6.x 由锁文件升至 6.3.2
+  "semver@7": ^7.8.6
   # 以下为开发/构建/测试链的高危告警（不进生产镜像）
   cross-spawn: ^7.1.2
   postcss: ^8.5.18
   "@grpc/grpc-js": ^1.14.5
-  # minimatch 5/9 用 brace-expansion 2.x，minimatch 10 用 5.x，按父版本分别抬到已修复版本
+  # minimatch 5 用 brace-expansion 2.x，抬到已修复版本；minimatch 11 自带 5.x 修复范围
   "minimatch@5>brace-expansion": ^2.1.8
-  "minimatch@9>brace-expansion": ^2.1.8
-  "minimatch@10>brace-expansion": ^5.1.4

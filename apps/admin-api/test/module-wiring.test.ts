@@ -4,10 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   DevSkipThrottlerGuard,
+  ERROR_REPORTER,
+  IdempotencyInterceptor,
   IpAllowlistGuard,
+  NOOP_ERROR_REPORTER,
   OPERATION_LOG_WRITER,
+  OperationLogInterceptor,
   PrismaService,
   RedisService,
+  RequestContextInterceptor,
+  ResponseTransformInterceptor,
 } from "@uniplate/server-core";
 import {
   JwtAuthGuard,
@@ -16,6 +22,7 @@ import {
   PrismaOperationLogWriter,
 } from "@uniplate/system-core";
 import { AppModule } from "@/app.module";
+import { HealthService } from "@/health.service";
 import { MockJwtGuard } from "./helpers/mock-jwt-guard";
 import {
   AllowAllPermissionsGuard,
@@ -72,7 +79,27 @@ describe("AppModule 装配", () => {
       expect(moduleRef.get(OPERATION_LOG_WRITER)).toBeInstanceOf(
         PrismaOperationLogWriter,
       );
+      // 测试环境即使遗留 SENTRY_DSN 也不会启用错误上报
+      expect(moduleRef.get(ERROR_REPORTER)).toBe(NOOP_ERROR_REPORTER);
       const config = moduleRef.get(ApplicationConfig);
+      // 入口层关闭编排需要取得与全局拦截器同一个实例，才能在断开连接前 drain
+      const operationLogInterceptor = moduleRef.get(OperationLogInterceptor, {
+        strict: false,
+      });
+      expect(
+        config
+          .getGlobalInterceptors()
+          .map((interceptor) => interceptor.constructor),
+      ).toEqual([
+        RequestContextInterceptor,
+        ResponseTransformInterceptor,
+        IdempotencyInterceptor,
+        OperationLogInterceptor,
+      ]);
+      expect(config.getGlobalInterceptors()).toContain(operationLogInterceptor);
+      expect(moduleRef.get(HealthService, { strict: false })).toBeInstanceOf(
+        HealthService,
+      );
       expect(
         config.getGlobalGuards().map((guard) => guard.constructor),
       ).toEqual([

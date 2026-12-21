@@ -8,6 +8,14 @@ import { renderWithProviders } from "@test/utils";
 import { DeptTable } from "../_components/dept-table";
 import { mockDepts } from "@test/fixtures";
 
+// 编辑前会向服务端读取完整敏感字段；单测里直接给出明文
+vi.mock("@/services/sensitive", () => ({
+  revealSensitiveFields: vi.fn(async () => ({
+    phone: "13800138000",
+    email: "dept@example.com",
+  })),
+}));
+
 describe("部门管理页面", () => {
   const mockOnRefresh = vi.fn();
 

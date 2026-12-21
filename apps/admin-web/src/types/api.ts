@@ -58,6 +58,15 @@ export type DeptResponse = Schemas["DeptResponseDto"];
 export type DeptOptionDto = Schemas["DeptOptionDto"];
 export type DeptRemoveResponse = Schemas["DeptRemoveResponseDto"];
 
+// ─── 功能开关 ────────────────────────────────────────────────
+export type CreateFeatureFlagDto = Schemas["CreateFeatureFlagDto"];
+export type UpdateFeatureFlagDto = Schemas["UpdateFeatureFlagDto"];
+export type FeatureFlagResponse = Schemas["FeatureFlagResponseDto"];
+export type FeatureFlagListResponse = Schemas["FeatureFlagListResponseDto"];
+export type ListFeatureFlagQuery = NonNullable<
+  operations["SysFeatureFlagController_list"]["parameters"]["query"]
+>;
+
 // ─── 日志 ────────────────────────────────────────────────────
 export type OperationLogSummary = Schemas["OperationLogSummaryDto"];
 export type OperationLogListResponse = Schemas["OperationLogListResponseDto"];
@@ -68,7 +77,7 @@ export type LogCleanupTaskAccepted = Schemas["LogCleanupTaskAcceptedDto"];
 export type LogCleanupTaskResponse = Schemas["LogCleanupTaskResponseDto"];
 export type LogCleanupTaskStatus = LogCleanupTaskResponse["status"];
 export type LogCleanupTaskDomain = LogCleanupTaskResponse["domain"];
-export type SensitiveAccessDto = Schemas["SensitiveAccessDto"];
+export type SensitiveFieldsResponse = Schemas["SensitiveFieldsResponseDto"];
 export type ListOperationLogQuery = NonNullable<
   operations["SysLogController_getOperationLogs"]["parameters"]["query"]
 >;

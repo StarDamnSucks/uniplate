@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+# 本工作流不使用 paths 过滤：分支保护的必需检查若因路径不匹配而整体不运行，
+# 对应上下文会一直停在 Pending，PR 永远无法合并（#380）。需要按路径省时，
+# 必须同时提供始终上报同名上下文的 gate 作业。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -13,8 +16,34 @@ permissions:
   contents: read
 
 jobs:
+  pr-metadata:
+    name: pr-metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # 只跑一个无依赖的 Node 脚本，不安装 workspace 依赖：几秒内给出标题反馈。
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      # PR 标题会作为合并提交（或 squash 提交）进入 main 历史；feat/fix 分支
+      # 还要求描述里带 Closes #N，合并后自动关闭 issue。push 到 main 时脚本跳过。
+      - name: 校验 PR 标题与关联 issue
+        run: node scripts/check-pr-metadata.mjs
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+
   unit:
     name: unit
+    # 不依赖 integration：单测门禁与集成测试并行启动，覆盖率合并与校验
+    # 移到独立的 coverage 作业，避免 unit 串行等待（#387）。
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -67,6 +96,21 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
+      - name: 缓存 Turbo 任务结果
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # 只缓存 unit 作业的构建产物与任务日志；该作业不注入部署密钥。
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      # 已知 high/critical 依赖漏洞必须阻断合并，同时覆盖生产与开发依赖。
+      # 仓库未启用 GitHub Dependency Graph 时 dependency-review-action 会 403，
+      # 因此用全量 audit 作为 PR 与主分支共用的等效漏洞门禁。
+      - name: 依赖漏洞扫描
+        run: pnpm audit --audit-level high
+
       - name: 准备 env 文件
         run: |
           cp apps/admin-api/.env.example apps/admin-api/.env
@@ -75,11 +119,18 @@ jobs:
       - name: 门禁脚本单测
         run: pnpm test:scripts
 
+      # 可变 tag 可被上游重新指向；Actions 必须固定 commit SHA、镜像必须固定 digest。
+      - name: 供应链引用固定检查
+        run: pnpm check:pinning
+
       - name: 数据库 seed 单测
         run: pnpm -F @uniplate/database test
 
       - name: 包边界与结构检查
         run: pnpm check:structure
+
+      - name: 文档引用检查
+        run: pnpm check:docs
 
       - name: 迁移安全门禁
         run: pnpm check:migrations
@@ -126,8 +177,18 @@ jobs:
       - name: 前端覆盖率
         run: pnpm test:web:cov
 
-      - name: 覆盖率门禁
-        run: pnpm check:coverage
+      # 覆盖率合并与门禁在 coverage 作业执行；这里只保留它消费的原始产物。
+      - name: 上传单测覆盖率
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage
+          path: |
+            packages/server-core/coverage/coverage-final.json
+            packages/system-core/coverage/coverage-final.json
+            apps/admin-api/coverage/coverage-final.json
+            apps/admin-web/coverage/coverage-summary.json
+          if-no-files-found: error
+          retention-days: 7
 
   integration:
     name: integration
@@ -189,6 +250,57 @@ jobs:
       - name: API 集成测试
         run: pnpm -F admin-api test:integration
 
+      - name: 上传集成覆盖率
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-integration-coverage
+          path: apps/admin-api/coverage-integration/coverage-final.json
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage:
+    name: coverage
+    # unit 与 integration 并行完成后合并覆盖率并跑门禁；分支保护把 coverage
+    # 设为必需检查，失败同样阻断合并（#387）。
+    needs: [unit, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 下载单测覆盖率
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # 制品保留了 packages/... 与 apps/... 的原始相对路径。
+          name: unit-coverage
+          path: .
+
+      - name: 下载集成覆盖率
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: api-integration-coverage
+          path: apps/admin-api/coverage-integration
+
+      # 制品来自先完成的作业，解压后 mtime 早于本作业 checkout；三者基于同一
+      # 提交，对齐时间戳以免 check:coverage 误判产物过期。合并后的 summary
+      # 由下一步生成，mtime 必然晚于这些输入。
+      - name: 对齐覆盖率产物时间戳
+        run: |
+          touch \
+            packages/server-core/coverage/coverage-final.json \
+            packages/system-core/coverage/coverage-final.json \
+            apps/admin-api/coverage/coverage-final.json \
+            apps/admin-web/coverage/coverage-summary.json \
+            apps/admin-api/coverage-integration/coverage-final.json
+
+      # 只跑 Node 脚本，不安装 workspace 依赖（避免 pnpm 在无 node_modules 时触发自动安装）。
+      - name: 合并覆盖率
+        run: node scripts/merge-coverage.mjs
+
+      - name: 覆盖率门禁
+        run: node scripts/check-coverage.mjs
+
   e2e:
     name: e2e
     runs-on: ubuntu-latest
@@ -249,10 +361,95 @@ jobs:
         run: pnpm -F @uniplate/database migrate
 
       - name: E2E 冒烟
+        env:
+          E2E_REPORT_DIR: e2e-smoke
         run: pnpm test:e2e:smoke
+
+      # @critical 是关键路径最小集合，失败即代表核心功能或安全回归，必须阻断合并。
+      # 单独成步，便于在 PR 的作业日志中区分冒烟与关键路径的结果。
+      - name: E2E 关键路径（@critical）
+        env:
+          E2E_REPORT_DIR: e2e-critical
+        run: pnpm test:e2e:critical
+
+      # 即使测试失败也要留痕：Job Summary 给出本轮 flaky / login-retry 指标，
+      # 完整 JSON 与 HTML 报告作为 artifact 留存，供后续对比趋势。
+      - name: 汇总 E2E flaky 指标
+        if: always()
+        run: node scripts/e2e-flaky-report.mjs --all
+
+      - name: 留存 E2E 报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-playwright-reports
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+
+  visual:
+    name: visual
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      # 视觉回归的浏览器、字体与运行时都在固定镜像内；宿主机这里只负责启动 Docker。
+      # 脚本会重置独立 uniplate_e2e 库并真实执行截图断言，不再有 CI 静默跳过。
+      - name: 视觉回归（固定 Playwright 容器）
+        run: pnpm test:visual
+
+      - name: 留存视觉回归失败产物
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-playwright-failures
+          path: test-results/visual/
+          if-no-files-found: warn
+          retention-days: 14
 
   docker:
     name: docker
+    # 分支保护把 docker 设为必需检查：它是唯一验证「生产镜像能起来 + /health
+    # 可达 + 滚动重启零 5xx」的链路（#380）。改名或移除作业会让 main 卡在
+    # Required status check "docker" is expected。
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -264,3 +461,8 @@ jobs:
       # 镜像能起来 + /health 可达，这条链路其余门禁都不覆盖。
       - name: 镜像启动冒烟
         run: bash scripts/docker-smoke.sh
+
+      # 复用上一步构建的 smoke 镜像：两个 API 槽位 + nginx 前置，持续压测期间
+      # 依次优雅重启两个槽位，断言没有任何 5xx（#358 验收）。
+      - name: 滚动重启零 5xx 验证
+        run: bash scripts/rolling-restart-check.sh --no-build

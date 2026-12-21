@@ -1,0 +1,255 @@
+# Uniplate API 与后台任务告警规则
+#
+# 阈值均为起始值，必须结合实际流量、SLO 与压测结果调整；说明见
+# docker/monitoring/README.md。job 名需与 prometheus.yml 中的 uniplate-api /
+# uniplate-health 保持一致。
+groups:
+  - name: uniplate-api-availability
+    rules:
+      - alert: UniplateApiMetricsMissing
+        expr: absent(up{job="uniplate-api"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "没有 Uniplate API 的抓取目标"
+          description: "Prometheus 中不存在 job=uniplate-api。检查抓取配置或服务发现；若只删除了抓取目标，Up 规则也会一起静默，所以单独保留本规则。"
+
+      - alert: UniplateApiTargetDown
+        expr: up{job="uniplate-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate API 指标抓取失败（{{ $labels.instance }}）"
+          description: "连续 2 分钟无法抓取 /metrics。检查 API 进程、容器状态、网络、METRICS_ENABLED 与 METRICS_TOKEN（Prometheus 读取的凭据文件是否与配置一致）。"
+
+      - alert: UniplateApiHealthProbeMissing
+        expr: absent(probe_success{job="uniplate-health"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "缺少 Uniplate 健康检查探测结果"
+          description: "没有 job=uniplate-health 的探测结果。确认已部署 blackbox-exporter、加载 blackbox.yml，且 prometheus.yml 配置了 /probe 抓取任务；否则 /health/ready 失败不会告警。"
+
+      - alert: UniplateApiHealthProbeFailing
+        expr: probe_success{job="uniplate-health"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate 健康检查失败（{{ $labels.instance }}）"
+          description: "blackbox-exporter 连续 1 分钟探测 /health/ready 失败。该端点检查 PostgreSQL 与 Redis，先核对 /health/ready、API 日志、数据库和 Redis 状态。"
+
+  - name: uniplate-api-slo
+    rules:
+      # 5xx 占比以 0.1 req/s（约 30 次 / 5 分钟）为最低流量门槛，避免一两条
+      # 请求失败就触发比例告警；低流量环境可改看绝对错误数或调低门槛。
+      - alert: UniplateApiHigh5xxRatio
+        expr: |
+          (
+            sum(rate(http_requests_total{job="uniplate-api", status=~"5.."}[5m]))
+            /
+            clamp_min(
+              sum(rate(http_requests_total{job="uniplate-api"}[5m])),
+              1e-9
+            )
+          ) > 0.05
+          and on ()
+          (
+            sum(rate(http_requests_total{job="uniplate-api"}[5m])) >= 0.1
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uniplate API 5xx 比例超过 5%"
+          description: "5 分钟窗口内 5xx 占比为 {{ $value | humanizePercentage }}，且总流量不低于 0.1 req/s。起始阈值 5%，按业务流量调整；结合 route 标签、API 日志与 Sentry 排查。"
+
+      - alert: UniplateApiCritical5xxRatio
+        expr: |
+          (
+            sum(rate(http_requests_total{job="uniplate-api", status=~"5.."}[5m]))
+            /
+            clamp_min(
+              sum(rate(http_requests_total{job="uniplate-api"}[5m])),
+              1e-9
+            )
+          ) > 0.2
+          and on ()
+          (
+            sum(rate(http_requests_total{job="uniplate-api"}[5m])) >= 0.1
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate API 5xx 比例超过 20%"
+          description: "5 分钟窗口内 5xx 占比为 {{ $value | humanizePercentage }}。立即检查 API 日志、依赖健康状态与最近发布；阈值按业务可接受错误预算调整。"
+
+      - alert: UniplateApiHighP95Latency
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_request_duration_seconds_bucket{job="uniplate-api"}[5m])
+              )
+            ) > 1
+          )
+          and on ()
+          (
+            sum(rate(http_request_duration_seconds_count{job="uniplate-api"}[5m])) >= 0.1
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uniplate API P95 延迟超过 1 秒"
+          description: "全站 P95 为 {{ $value }} 秒（5 分钟窗口，总流量至少 0.1 req/s）。起始阈值 1 秒，按接口基线与 SLO 调整；结合路由 P95 面板定位慢接口与数据库慢查询。"
+
+      - alert: UniplateApiCriticalP95Latency
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_request_duration_seconds_bucket{job="uniplate-api"}[5m])
+              )
+            ) > 3
+          )
+          and on ()
+          (
+            sum(rate(http_request_duration_seconds_count{job="uniplate-api"}[5m])) >= 0.1
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uniplate API P95 延迟超过 3 秒"
+          description: "全站 P95 为 {{ $value }} 秒。检查数据库连接池等待、慢查询、Redis 故障与 API 事件循环；阈值按实际 SLO 调整。"
+
+  - name: uniplate-audit-delivery
+    rules:
+      # 操作日志相关指标当前以 Gauge 导出累计值，进程重启会清零；
+      # increase()/rate() 能识别单调累计与复位，不要直接对绝对值告警。
+      - alert: UniplateOperationLogLost
+        expr: increase(operation_log_lost_total{job="uniplate-api"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "操作日志出现彻底丢失（{{ $labels.instance }}）"
+          description: "10 分钟内 operation_log_lost_total 有增量。检查 spool 目录空间/权限、进程崩溃时间点、操作日志队列与死信写入；详见 README 的操作日志持久性说明。"
+
+      - alert: UniplateOperationLogDeadLetter
+        expr: increase(operation_log_dead_letter_total{job="uniplate-api"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "操作日志进入死信表（{{ $labels.instance }}）"
+          description: "10 分钟内有日志重试耗尽并进入 sys_operation_log_dead_letter。请排查数据库后人工补录，并核对 operation_log_lost_total 是否同时增加。"
+
+      - alert: UniplateOperationLogRetrying
+        expr: increase(operation_log_write_retry_total{job="uniplate-api"}[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "操作日志写入持续重试（{{ $labels.instance }}）"
+          description: "5 分钟窗口内持续存在写入重试，已连续 10 分钟。优先检查 PostgreSQL 可用性、连接池与写权限。"
+
+      - alert: UniplateOperationLogSpoolFailure
+        expr: increase(operation_log_spool_failure_total{job="uniplate-api"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "操作日志 spool 落盘/读取/清理失败（{{ $labels.instance }}）"
+          description: "10 分钟内出现 spool 操作失败，可能已降级为内存投递并增加丢失风险。检查 OPERATION_LOG_SPOOL_DIR 所在磁盘空间、目录权限与损坏文件。"
+
+      - alert: UniplateOperationLogPendingHigh
+        expr: max by (instance) (operation_log_pending{job="uniplate-api"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "操作日志待处理任务积压（{{ $labels.instance }}）"
+          description: "当前未完成的写入/落盘/重放任务持续高于 100（起始阈值）。检查数据库写入延迟、spool 磁盘与日志重试速率；队列默认上限 10,000。"
+
+      - alert: UniplateOperationLogSpoolPendingHigh
+        expr: max by (instance) (operation_log_spool_pending{job="uniplate-api"}) > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "操作日志 spool 待确认积压（{{ $labels.instance }}）"
+          description: "spool 中待确认记录持续高于 100（起始阈值）。通常表示在线表与死信表都无法写入，或 spool 重放停滞；核对数据库健康和 spool 文件。"
+
+      - alert: UniplateLoginLogLost
+        expr: increase(login_log_lost_total{job="uniplate-api"}[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "登录日志出现丢失（{{ $labels.instance }}）"
+          description: "登录日志没有死信表；重试耗尽或队列满丢弃会直接计入 login_log_lost_total。检查数据库、连接池与登录请求量。"
+
+      - alert: UniplateLogArchiveConflict
+        expr: increase(log_archive_conflict_total{job="uniplate-api"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "日志归档发现主键冲突（{{ $labels.instance }}）"
+          description: "在线表与归档表存在主键相同但内容不同的记录，归档已跳过且未删除。检查序列回拨或恢复重放，按运行手册人工核对。"
+
+  - name: uniplate-throttler
+    rules:
+      # active 由每个 API 进程根据最近一次限流存储调用维护；Redis 恢复后会回到 0。
+      - alert: UniplateThrottlerFallbackActive
+        expr: http_throttler_fallback_active{job="uniplate-api"} == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "限流降级为进程内计数（{{ $labels.instance }}）"
+          description: "Redis 限流存储连续 2 分钟不可用，API 已降级为单进程限流。多副本下各实例独立计数，防护能力下降；先处理 RedisDown，并关注兜底计数器条目。"
+
+  - name: uniplate-log-retention
+    rules:
+      # log_archive_last_success_timestamp_seconds 表示最近一次日志保留 Cron
+      # 成功完成的 Unix 时间戳（秒），由 admin-api 的 /metrics 导出。
+      # max_over_time 兼容进程重启后 Gauge 清零，process_start_time 给新启动
+      # 进程 26 小时观察窗。
+      - alert: UniplateLogArchiveCronStale
+        expr: |
+          (
+            time()
+            - max(
+                max_over_time(
+                  log_archive_last_success_timestamp_seconds{job="uniplate-api"}[2d]
+                )
+              )
+            > 26 * 3600
+          )
+          and on ()
+          (
+            time() - min(process_start_time_seconds{job="uniplate-api"}) > 26 * 3600
+          )
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "日志归档 Cron 超过 26 小时没有成功"
+          description: "应用内日志归档每天 03:00 运行，26 小时未成功可能表示 Cron 未注册、进程错过调度或持续失败。该指标由 admin-api 的 /metrics 导出；首次成功前不会产生序列。"
+
+  - name: uniplate-external-dependencies
+    rules:
+      # Geo API 熔断：连续失败达到 IP_GEO_CIRCUIT_FAILURES 后打开，
+      # 冷却期（IP_GEO_CIRCUIT_COOLDOWN_MS）内不再请求，之后半开探测。
+      - alert: UniplateGeoLookupCircuitOpen
+        expr: external_dependency_circuit_open{dependency="ip_geo",job="uniplate-api"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IP 归属地查询熔断已打开（{{ $labels.instance }}）"
+          description: "Geo API 连续失败，熔断打开期间不再发起请求（登录日志只记录空归属地，不影响登录）。检查 IP_GEO_API_URL 可达性、网络与第三方限流；恢复后冷却结束会自动半开探测。"

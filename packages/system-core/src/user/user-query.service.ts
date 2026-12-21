@@ -6,8 +6,9 @@
  * 授权判定见 {@link UserAuthzService}。
  */
 
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { ERROR_CODES } from "@uniplate/contracts";
 import {
   buildOrderBy,
   CacheHelper,
@@ -20,13 +21,27 @@ import { NOT_DELETED_ROLE_FILTER } from "../rbac/relation-filters";
 import { buildUserFilters, USER_SORT_WHITELIST } from "./dto/user-filter";
 import { ListUserDto } from "./dto/list-user.dto";
 import type { UserRoleBriefResponseDto } from "./dto/user-response.dto";
-import { USER_SELECT, toUserListItem } from "./user-read-model";
+import {
+  USER_SELECT,
+  USER_SENSITIVE_FIELDS,
+  toUserListItem,
+} from "./user-read-model";
+import {
+  SensitiveAccessAuditService,
+  type SensitiveAccessRequestInfo,
+} from "../log/sensitive-access-audit.service";
+import {
+  pickSensitiveFields,
+  resolveSensitiveFields,
+} from "../log/sensitive-fields";
+import type { SensitiveFieldsResponseDto } from "../log/dto/sensitive-access.dto";
 
 @Injectable()
 export class UserQueryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cacheHelper: CacheHelper,
+    private readonly sensitiveAudit: SensitiveAccessAuditService,
   ) {}
 
   /**
@@ -88,6 +103,56 @@ export class UserQueryService {
       pageNum,
       pageSize,
     };
+  }
+
+  /**
+   * 查看用户敏感字段
+   *
+   * 先按当前用户的数据权限过滤目标记录（范围外按不存在处理），
+   * 再读取字段并写审计；审计失败时不返回明文。
+   *
+   * @param id - 用户 ID
+   * @param field - 只查看单个字段；省略时返回全部可查看字段
+   * @param currentUser - 当前登录用户
+   * @param requestInfo - HTTP 请求上下文（写入审计）
+   * @returns 字段名 → 明文值
+   */
+  async revealSensitiveFields(
+    id: bigint,
+    field: string | undefined,
+    currentUser: CurrentUser,
+    requestInfo: SensitiveAccessRequestInfo,
+  ): Promise<SensitiveFieldsResponseDto> {
+    const where: Prisma.SysUserWhereInput = { userId: id };
+    await resolveAndApplyDataScope(
+      where,
+      currentUser,
+      this.cacheHelper,
+      this.prisma,
+    );
+
+    const row = await this.prisma.sysUser.findFirst({
+      where,
+      select: { email: true, phoneNumber: true, loginIp: true },
+    });
+    if (!row) {
+      throw new NotFoundException({
+        code: ERROR_CODES.USER_NOT_FOUND,
+        message: "用户不存在",
+      });
+    }
+
+    const fields = resolveSensitiveFields(
+      field,
+      USER_SENSITIVE_FIELDS,
+      ERROR_CODES.USER_BAD_REQUEST,
+    );
+    await this.sensitiveAudit.record(
+      { scene: "user-list", targetId: String(id), fields },
+      currentUser,
+      requestInfo,
+    );
+    return { fields: pickSensitiveFields(row, fields) };
   }
 
   /**

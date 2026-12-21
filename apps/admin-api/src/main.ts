@@ -12,14 +12,9 @@
  * APP_PIPE / APP_INTERCEPTOR / APP_FILTER / APP_GUARD 注册，便于依赖注入与测试复用。
  */
 
-// 加载 .env 文件。注意：esbuild 会将 import 提升到本调用之前，
-// 因此其他模块不能在顶层读取并缓存 process.env；运行期读取才可靠。
-// ts-node 运行时 CWD 可能是项目根目录，需要用绝对路径定位到本模块
-import * as path from "path";
-import * as dotenv from "dotenv";
-const envPath = path.resolve(__dirname, "../.env");
-dotenv.config({ path: envPath });
-
+// 必须保持为第一个 import：内部先加载 .env 并启动 OpenTelemetry，
+// 之后才会求值 AppModule / express / ioredis / @prisma/client。
+import "./bootstrap-tracing";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "@/app.module";
 import {
@@ -30,6 +25,7 @@ import {
 import { validateEnv } from "@/config/env";
 import { SwaggerModule } from "@nestjs/swagger";
 import { createOpenApiDocument } from "@/config/swagger";
+import { shutdownTracing } from "@/config/tracing";
 import { Logger } from "@nestjs/common";
 import { Logger as PinoLogger } from "nestjs-pino";
 import cookieParser from "cookie-parser";
@@ -37,7 +33,13 @@ import compression from "compression";
 import helmet from "helmet";
 import type { NextFunction, Request, Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { createRequestTimeoutMiddleware } from "@uniplate/server-core";
+import {
+  createRequestTimeoutMiddleware,
+  OperationLogInterceptor,
+} from "@uniplate/server-core";
+import { LoginLogWriter, LogRetentionService } from "@uniplate/system-core";
+import { registerGracefulShutdown } from "@/config/graceful-shutdown";
+import { HealthService } from "@/health.service";
 
 // BigInt 序列化在 ResponseTransformInterceptor 中处理，避免修改全局原型影响第三方库
 
@@ -130,25 +132,48 @@ async function bootstrap() {
 
   // 限制请求体大小，防止恶意大 payload 攻击。
   // 通过 adapter 注册（而不是 app 直接 import express）：platform-express@11
-  // 运行 express@5，而应用自己的 `express` 依赖是 @4，两个 major 并存时
-  // body parser 与运行时不是同一套实现。useBodyParser 始终使用 adapter 的版本。
+  // 与应用的 `express` 依赖同为 @5（当前 5.2.1，lockfile 只有一份实现），
+  // useBodyParser 统一使用 adapter 绑定的版本，避免 body parser 与 HTTP 运行时脱节。
   // Express 中间件始终在 NestJS 管道之前执行，此处注册顺序不影响请求处理流程。
   app.useBodyParser("json", { limit: "1mb" });
   app.useBodyParser("urlencoded", { limit: "1mb", extended: true });
 
   const port = env.PORT;
-  // 允许 Nest 在 SIGTERM/SIGINT 时执行 onModuleDestroy（关闭 Prisma/Redis 连接）
-  app.enableShutdownHooks();
+  const operationLogs = app.get(OperationLogInterceptor);
+  const loginLogs = app.get(LoginLogWriter);
+  const logRetention = app.get(LogRetentionService);
+  const health = app.get(HealthService);
   await app.listen(port);
+  // 关闭顺序需显式编排：停止接收请求并等待在途请求 → 并发 drain 日志 →
+  // app.close() 释放 Prisma/Redis，避免 Nest 默认的 onModuleDestroy 先断开连接
+  registerGracefulShutdown({
+    httpServer: app.getHttpServer(),
+    onShutdownStart: () => health.beforeApplicationShutdown(),
+    drains: [
+      () => operationLogs.drain(),
+      () => loginLogs.drain(),
+      () => logRetention.drain(),
+    ],
+    closeApp: () => app.close(),
+  });
   const logger = new Logger("Bootstrap");
   logger.log(`运行环境: ${env.NODE_ENV}`);
   logger.log(`Admin API running on http://localhost:${port}`);
   if (swaggerEnabled) {
     logger.log(`Swagger docs at http://localhost:${port}/swagger`);
   }
+  // 启动时检测错过窗口并补跑；不阻塞监听，内部已兜底异常
+  void logRetention.catchUpMissedWindow().catch((error: unknown) => {
+    logger.warn(
+      `启动补跑日志保留任务失败：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  });
 }
 
-bootstrap().catch((error) => {
+bootstrap().catch(async (error) => {
+  await shutdownTracing().catch(() => undefined);
   const logger = new Logger("Bootstrap");
   logger.error(
     "Admin API 启动失败",

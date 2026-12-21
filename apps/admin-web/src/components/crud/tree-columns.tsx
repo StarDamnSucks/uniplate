@@ -30,7 +30,9 @@ import { treeIndentStyle } from "@/lib/tree";
  * })
  * ```
  */
-export function createTreeFirstColumn<T extends { children?: T[] }>(options: {
+export function createTreeFirstColumn<
+  T extends { children?: T[] | undefined },
+>(options: {
   accessorKey: string;
   header: string;
   getName: (item: T) => string;

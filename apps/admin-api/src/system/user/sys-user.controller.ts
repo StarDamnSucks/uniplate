@@ -21,7 +21,7 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { ParseBigIntPipe } from "@uniplate/server-core";
+import { ParseBigIntPipe, getClientIp } from "@uniplate/server-core";
 import {
   ApiTags,
   ApiParam,
@@ -39,8 +39,10 @@ import { ResetUserPasswordDto } from "@uniplate/system-core";
 import { ListUserDto } from "@uniplate/system-core";
 import { BatchRemoveUserDto } from "@uniplate/system-core";
 import { BatchUpdateUserStatusDto } from "@uniplate/system-core";
+import { SensitiveFieldQueryDto } from "@uniplate/system-core";
+import { SensitiveFieldsResponseDto } from "@uniplate/system-core";
 import { RequirePermissions } from "@uniplate/system-core";
-import { BizLog } from "@uniplate/server-core";
+import { BizLog, Idempotent } from "@uniplate/server-core";
 import { CountResponseDto, SuccessResponseDto } from "@uniplate/server-core";
 import type { AuthenticatedRequest } from "@uniplate/server-core";
 import { Throttle } from "@nestjs/throttler";
@@ -70,6 +72,39 @@ export class SysUserController {
   }
 
   /**
+   * 查看用户敏感字段
+   *
+   * 列表只下发掩码值；本接口在数据权限范围内读取目标用户，
+   * 由服务端写入审计后才返回完整手机号/邮箱/登录 IP。
+   *
+   * @param id - 用户 ID
+   * @param query - 可选的字段名
+   * @param req - 请求对象，包含当前登录用户信息
+   */
+  @Get(":id/sensitive")
+  @Throttle({ default: { limit: 60, ttl: 60000 } }) // 查看敏感字段限流：每分钟60次
+  @RequirePermissions("system:user:list")
+  @ApiOperation({ summary: "查看用户敏感字段" })
+  @ApiOkResponse({ type: SensitiveFieldsResponseDto })
+  @ApiParam({ name: "id", type: String, description: "主键 ID" })
+  async revealSensitive(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Query() query: SensitiveFieldQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysUserService.revealSensitiveFields(
+      id,
+      query.field,
+      req.user!,
+      {
+        method: req.method,
+        url: req.originalUrl,
+        ip: getClientIp(req),
+      },
+    );
+  }
+
+  /**
    * 创建用户
    *
    * 密码会自动进行 bcrypt 哈希处理
@@ -78,6 +113,7 @@ export class SysUserController {
    * @returns 创建的用户对象
    */
   @Post()
+  @Idempotent()
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // M7: 创建用户限流：每分钟10次
   @BizLog({ businessType: 1, module: "用户管理" })
   @RequirePermissions("system:user:add")

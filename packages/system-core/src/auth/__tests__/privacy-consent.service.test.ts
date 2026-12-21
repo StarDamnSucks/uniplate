@@ -50,7 +50,7 @@ describe("PrivacyConsentService", () => {
       "x".repeat(600),
     );
 
-    const call = mockPrisma.sysPrivacyConsent.createMany.mock.calls[0][0];
+    const call = mockPrisma.sysPrivacyConsent.createMany.mock.calls[0]?.[0];
     expect(call.data[0].ipAddress).toBeNull();
     expect(call.data[0].userAgent).toHaveLength(512);
   });

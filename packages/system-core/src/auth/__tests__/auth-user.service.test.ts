@@ -59,7 +59,7 @@ describe("AuthUserService.updateLoginInfo", () => {
 
     await service.updateLoginInfo(BigInt(1), "203.0.113.10");
 
-    const args = prisma.sysUser.update.mock.calls[0][0];
+    const args = prisma.sysUser.update.mock.calls[0]?.[0];
     expect(args.where).toEqual({ userId: BigInt(1) });
     expect(args.data.loginIp).toBe("203.0.113.10");
     expect(args.data.loginDate).toBeInstanceOf(Date);

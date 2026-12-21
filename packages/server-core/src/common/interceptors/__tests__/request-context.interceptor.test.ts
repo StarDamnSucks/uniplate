@@ -53,6 +53,23 @@ describe("RequestContextInterceptor", () => {
     expect(value).toEqual({ userId: "8", username: "" });
   });
 
+  it("应保留中间件写入的 requestId，供慢查询等日志使用", async () => {
+    const value = await requestContextStore.run({ requestId: "req-1" }, () =>
+      lastValueFrom(
+        interceptor.intercept(
+          contextFor({ id: "7", username: "admin" }),
+          handlerReturning(() => {}),
+        ),
+      ),
+    );
+
+    expect(value).toEqual({
+      requestId: "req-1",
+      userId: "7",
+      username: "admin",
+    });
+  });
+
   it("未认证请求应放行且不建立上下文", async () => {
     const value = await lastValueFrom(
       interceptor.intercept(contextFor(undefined), handlerReturning(() => {})),

@@ -21,6 +21,6 @@ describe("MaxByteLength", () => {
     const dto = plainToInstance(PasswordDto, { password: "密码".repeat(13) });
     const errors = await validate(dto);
     expect(errors).toHaveLength(1);
-    expect(errors[0].constraints?.maxByteLength).toContain("72");
+    expect(errors[0]?.constraints?.["maxByteLength"]).toContain("72");
   });
 });

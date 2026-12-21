@@ -47,7 +47,7 @@ import {
   RequireAnyPermissions,
   RequirePermissions,
 } from "@uniplate/system-core";
-import { BizLog } from "@uniplate/server-core";
+import { BizLog, Idempotent } from "@uniplate/server-core";
 import { SuccessResponseDto } from "@uniplate/server-core";
 
 @ApiTags("角色管理")
@@ -81,6 +81,7 @@ export class SysRoleController {
 
   /** 创建角色 */
   @Post()
+  @Idempotent()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @BizLog({ businessType: 1, module: "角色管理" })
   @RequirePermissions("system:role:add")

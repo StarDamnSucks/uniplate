@@ -1,0 +1,333 @@
+name: Nightly
+
+# 夜间回归：全量 E2E（4 分片并行）+ security / performance / accessibility。
+# 这些慢速套件不在 PR 的 ci.yml 里跑，也不参与分支保护：
+# 失败只会创建/追加 issue，不阻塞任何合并（#384）。
+on:
+  schedule:
+    # GitHub cron 使用 UTC：17:00 UTC = 次日 01:00（Asia/Shanghai）。
+    # 与 mutation.yml（19:30 UTC）错开，避免两个夜间任务同时抢 runner。
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # 所有套件共用同一个测试库与 Redis 逻辑库；并行 E2E 会按 shard 派生
+  # uniplate_e2e_shardN 与 db1..N，作业内部互不干扰。
+  E2E_DATABASE_URL: postgresql://user:password@localhost:5432/uniplate_e2e?schema=public
+  E2E_REDIS_URL: redis://localhost:6379/1
+
+jobs:
+  e2e_full:
+    name: e2e-full
+    runs-on: ubuntu-latest
+    # 4 个 shard 同时在本机编译/起服务，比单套件更吃资源，留足余量。
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装 Playwright 浏览器
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      # 四个 shard 各自建库、迁移、seed，并在独立端口起 API/Web；
+      # 单个 shard 内仍保持 workers=1（共享 admin 会话）。
+      - name: 全量 E2E（4 分片并行）
+        run: pnpm test:e2e:parallel
+
+      - name: 汇总 E2E flaky 指标
+        if: always()
+        run: node scripts/e2e-flaky-report.mjs --all
+
+      - name: 留存 E2E 报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-e2e-reports
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装 Playwright 浏览器
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 安全套件
+        run: pnpm test:security
+
+      - name: 留存失败产物
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-security-failures
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  performance:
+    name: performance
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装 Playwright 浏览器
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 性能套件
+        run: pnpm test:performance
+
+      - name: 留存失败产物
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-performance-failures
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  accessibility:
+    name: accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装 Playwright 浏览器
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 可访问性套件
+        run: pnpm test:accessibility
+
+      - name: 留存失败产物
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-accessibility-failures
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  notify_failure:
+    name: notify-failure
+    needs: [e2e_full, security, performance, accessibility]
+    # 只在有作业失败时运行；nightly 结果永远不参与分支保护（#384）。
+    if: always() && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: 创建或追加夜间回归失败 issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          E2E_FULL_RESULT: ${{ needs.e2e_full.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          PERFORMANCE_RESULT: ${{ needs.performance.result }}
+          ACCESSIBILITY_RESULT: ${{ needs.accessibility.result }}
+        run: |
+          set -euo pipefail
+
+          failures=""
+          for entry in \
+            "e2e-full:${E2E_FULL_RESULT}" \
+            "security:${SECURITY_RESULT}" \
+            "performance:${PERFORMANCE_RESULT}" \
+            "accessibility:${ACCESSIBILITY_RESULT}"; do
+            name="${entry%%:*}"
+            result="${entry##*:}"
+            if [ "$result" = "failure" ]; then
+              failures="${failures}- \`${name}\` 失败"$'\n'
+            fi
+          done
+
+          body="$(printf '夜间回归失败（%s）\n\n- 运行：%s\n- 提交：%s\n%s\n该工作流不参与分支保护，不影响合并；请根据运行日志与 artifact 定位回归。\n' \
+            "$(date -u '+%Y-%m-%d %H:%M UTC')" "$RUN_URL" "$COMMIT_SHA" "$failures")"
+
+          existing="$(gh issue list --state open --search '夜间回归失败 in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title 'chore(ci): 夜间回归失败' --body "$body"
+          fi

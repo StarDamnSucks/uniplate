@@ -55,20 +55,21 @@ export interface OperationLogDispatcherOptions
  */
 export class OperationLogDispatcher extends LogDispatcher<OperationLogPayload> {
   /** 默认最大尝试次数（含首次） */
-  static readonly DEFAULT_MAX_ATTEMPTS = LogDispatcher.DEFAULT_MAX_ATTEMPTS;
+  static override readonly DEFAULT_MAX_ATTEMPTS = LogDispatcher.DEFAULT_MAX_ATTEMPTS;
   /** 默认首次重试等待基数 */
-  static readonly DEFAULT_BASE_DELAY_MS = LogDispatcher.DEFAULT_BASE_DELAY_MS;
+  static override readonly DEFAULT_BASE_DELAY_MS = LogDispatcher.DEFAULT_BASE_DELAY_MS;
   /** 默认单次重试等待上限 */
-  static readonly DEFAULT_MAX_DELAY_MS = LogDispatcher.DEFAULT_MAX_DELAY_MS;
+  static override readonly DEFAULT_MAX_DELAY_MS = LogDispatcher.DEFAULT_MAX_DELAY_MS;
   /** 默认未完成任务上限 */
-  static readonly DEFAULT_MAX_PENDING = LogDispatcher.DEFAULT_MAX_PENDING;
+  static override readonly DEFAULT_MAX_PENDING = LogDispatcher.DEFAULT_MAX_PENDING;
   /**
    * 默认关闭等待上限
    *
-   * 与 API 的优雅关闭窗口（`API_STOP_GRACE_PERIOD`，默认 45s）对齐并留出
-   * 余量：数据库长时间不可用时不能把关闭流程拖到被 SIGKILL。
+   * 与 API 的优雅关闭窗口（`API_STOP_GRACE_PERIOD`，默认 60s = 请求超时 30s +
+   * 并发 drain 20s + 10s 余量）对齐并留出余量：数据库长时间不可用时不能把
+   * 关闭流程拖到被 SIGKILL。
    */
-  static readonly DEFAULT_SHUTDOWN_TIMEOUT_MS =
+  static override readonly DEFAULT_SHUTDOWN_TIMEOUT_MS =
     LogDispatcher.DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
   constructor(

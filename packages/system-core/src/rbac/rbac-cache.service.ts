@@ -15,6 +15,7 @@ import {
   PrismaService,
   RedisDegradedLogger,
   RedisService,
+  runInJobSpan,
 } from "@uniplate/server-core";
 import { findRoleMemberIds } from "./queries/role-membership-query";
 
@@ -92,7 +93,7 @@ export class RbacCacheService implements OnModuleDestroy {
    */
   private readonly pendingVersionBumps = new Set<string>();
   /** 恢复重试定时器 */
-  private flushTimer?: ReturnType<typeof setTimeout>;
+  private flushTimer?: ReturnType<typeof setTimeout> | undefined;
   /** 已重试次数（用于指数退避与上限判断） */
   private flushAttempts = 0;
   /** 恢复重试的初始间隔：15 秒 */
@@ -251,9 +252,13 @@ export class RbacCacheService implements OnModuleDestroy {
         `${REDIS_KEYS.CACHE_DATA_SCOPE}[0-9]*`,
       ]) {
         const stream = client.scanStream({ match: pattern, count: 100 });
-        for await (const keys of stream) {
+        for await (const chunk of stream) {
+          if (!Array.isArray(chunk)) continue;
           // 锁 key 也匹配前缀模式，删除会让并发回填失去互斥
-          const deletable = keys.filter((key: string) => !isCacheLockKey(key));
+          const deletable = chunk.filter(
+            (key: unknown): key is string =>
+              typeof key === "string" && !isCacheLockKey(key),
+          );
           if (deletable.length > 0) await client.del(...deletable);
         }
       }
@@ -448,30 +453,37 @@ export class RbacCacheService implements OnModuleDestroy {
   /** 恢复重试：逐个补递增失败过的版本号，全部成功即停止 */
   private async retryVersionFlush(): Promise<void> {
     if (this.pendingVersionBumps.size === 0) return;
-    this.flushAttempts += 1;
 
-    for (const key of [...this.pendingVersionBumps]) {
-      if (await this.bumpVersion(key, `补递增缓存版本失败: ${key}`)) {
-        this.pendingVersionBumps.delete(key);
-        RBAC_CACHE_STATS.recoveredKeys += 1;
-      }
-    }
+    // 每次恢复重试包成一个后台 job span，便于按 trace 追踪权限缓存失效补偿
+    await runInJobSpan(
+      { name: "rbac-cache-version-flush", type: "background" },
+      async () => {
+        this.flushAttempts += 1;
 
-    if (this.pendingVersionBumps.size === 0) {
-      this.logger.log("Redis 已恢复，已补做失败的缓存失效");
-      this.cancelVersionFlush();
-      return;
-    }
-    if (this.flushAttempts >= RbacCacheService.FLUSH_MAX_ATTEMPTS) {
-      // 已覆盖最长缓存 TTL，旧值自然过期，停止重试
-      RBAC_CACHE_STATS.abandonedKeys += this.pendingVersionBumps.size;
-      this.logger.warn(
-        `${this.pendingVersionBumps.size} 个缓存版本号补递增重试耗尽，旧缓存将自然过期`,
-      );
-      this.cancelVersionFlush();
-      return;
-    }
-    this.armFlushTimer();
+        for (const key of [...this.pendingVersionBumps]) {
+          if (await this.bumpVersion(key, `补递增缓存版本失败: ${key}`)) {
+            this.pendingVersionBumps.delete(key);
+            RBAC_CACHE_STATS.recoveredKeys += 1;
+          }
+        }
+
+        if (this.pendingVersionBumps.size === 0) {
+          this.logger.log("Redis 已恢复，已补做失败的缓存失效");
+          this.cancelVersionFlush();
+          return;
+        }
+        if (this.flushAttempts >= RbacCacheService.FLUSH_MAX_ATTEMPTS) {
+          // 已覆盖最长缓存 TTL，旧值自然过期，停止重试
+          RBAC_CACHE_STATS.abandonedKeys += this.pendingVersionBumps.size;
+          this.logger.warn(
+            `${this.pendingVersionBumps.size} 个缓存版本号补递增重试耗尽，旧缓存将自然过期`,
+          );
+          this.cancelVersionFlush();
+          return;
+        }
+        this.armFlushTimer();
+      },
+    );
   }
 
   /** 移除已完成的版本号；集合为空时取消重试 */

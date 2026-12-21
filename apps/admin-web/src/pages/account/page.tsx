@@ -81,7 +81,7 @@ export default function Page() {
       broadcastLogout();
       clearAuth();
       setDialogOpen(false);
-      navigate("/auth/login", { replace: true });
+      void navigate("/auth/login", { replace: true });
     } catch (error) {
       logError("注销账号失败", error);
       toast.error(getErrorMessage(error, "注销账号失败"));
@@ -137,7 +137,12 @@ export default function Page() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button onClick={handleExport} disabled={exporting}>
+          <Button
+            onClick={() => {
+              void handleExport();
+            }}
+            disabled={exporting}
+          >
             {exporting ? "正在导出..." : "导出我的数据"}
           </Button>
         </CardContent>
@@ -184,7 +189,9 @@ export default function Page() {
                 <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
                 <Button
                   variant="destructive"
-                  onClick={handleDelete}
+                  onClick={() => {
+                    void handleDelete();
+                  }}
                   disabled={deleting || password.length === 0}
                 >
                   {deleting ? "正在注销..." : "确认注销"}

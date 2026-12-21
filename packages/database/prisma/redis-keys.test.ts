@@ -16,6 +16,7 @@ const NAMESPACES = new Set([
   "log",
   "metrics",
   "throttle",
+  "idem",
 ]);
 
 describe("REDIS_KEYS 契约", () => {
@@ -25,7 +26,7 @@ describe("REDIS_KEYS 契约", () => {
     for (const [name, key] of entries) {
       expect(key, name).toContain(":");
       expect(key, name).toMatch(/^[a-z][a-z0-9-]*(?::[a-z0-9][a-z0-9._-]*)*:?$/);
-      expect(NAMESPACES.has(key.split(":")[0]), `${name}: ${key}`).toBe(true);
+      expect(NAMESPACES.has(key.split(":")[0] ?? ""), `${name}: ${key}`).toBe(true);
     }
   });
 
@@ -52,5 +53,9 @@ describe("REDIS_KEYS 契约", () => {
     expect(Object.values(REDIS_KEYS).some((key) => key.startsWith("csrf:"))).toBe(
       false,
     );
+  });
+
+  it("幂等键使用独立 idem: 命名空间", () => {
+    expect(REDIS_KEYS.IDEMPOTENCY).toBe("idem:");
   });
 });

@@ -4,8 +4,18 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedException, NotFoundException } from "@nestjs/common";
-import { OPERATION_LOG_STATS } from "@uniplate/server-core";
-import { LOGIN_LOG_STATS, RBAC_CACHE_STATS } from "@uniplate/system-core";
+import {
+  notifyPrismaQuery,
+  notifyRedisCommand,
+  OPERATION_LOG_STATS,
+} from "@uniplate/server-core";
+import {
+  GEO_LOOKUP_STATS,
+  LOG_ARCHIVE_STATS,
+  LOGIN_LOG_STATS,
+  notifyGeoLookup,
+  RBAC_CACHE_STATS,
+} from "@uniplate/system-core";
 import { MetricsService } from "@/metrics/metrics.service";
 import {
   MetricsMiddleware,
@@ -53,6 +63,7 @@ function createRedis(info = REDIS_INFO, slowlogLength = 7) {
     get: vi.fn().mockResolvedValue(null),
     info: vi.fn().mockResolvedValue(info),
     slowlogLength: vi.fn().mockResolvedValue(slowlogLength),
+    ping: vi.fn().mockResolvedValue("PONG"),
   };
 }
 
@@ -80,6 +91,12 @@ describe("MetricsService", () => {
     expect(output).toContain("operation_log_lost_total");
     expect(output).toContain("login_log_write_success_total");
     expect(output).toContain("login_log_lost_total");
+    // _total 必须导出为 counter，当前积压保持 gauge
+    expect(output).toContain("# TYPE operation_log_lost_total counter");
+    expect(output).toContain("# TYPE operation_log_write_success_total counter");
+    expect(output).toContain("# TYPE login_log_lost_total counter");
+    expect(output).toContain("# TYPE rbac_cache_version_bump_failures_total counter");
+    expect(output).toContain("# TYPE operation_log_pending gauge");
   });
 
   it("登录日志指标应读取共享投递统计", async () => {
@@ -170,9 +187,168 @@ describe("MetricsService", () => {
     const output = await service.metrics();
 
     expect(getPoolMetrics).toHaveBeenCalledTimes(1);
+    expect(output).toContain("db_pool_connections_open 6");
     expect(output).toContain("db_pool_connections_used 4");
     expect(output).toContain("db_pool_connections_available 2");
     expect(output).toContain("db_pool_connections_waiting 3");
+  });
+
+  it("Prisma 查询耗时按白名单操作类型记录，且注销后不再收集", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const service = new MetricsService();
+    try {
+      notifyPrismaQuery("SELECT", 0.012);
+      notifyPrismaQuery("INSERT", 0.3);
+      const output = await service.metrics();
+
+      expect(output).toContain("# TYPE db_query_duration_seconds histogram");
+      expect(output).toContain('db_query_duration_seconds_count{operation="SELECT"} 1');
+      expect(output).toContain(
+        'db_query_duration_seconds_bucket{le="0.025",operation="SELECT"} 1',
+      );
+      expect(output).toContain('db_query_duration_seconds_count{operation="INSERT"} 1');
+      expect(output).not.toContain('operation="UPDATE"');
+
+      service.onModuleDestroy();
+      notifyPrismaQuery("SELECT", 1);
+      const afterDestroy = await service.metrics();
+      expect(afterDestroy).toContain(
+        'db_query_duration_seconds_count{operation="SELECT"} 1',
+      );
+    } finally {
+      service.onModuleDestroy();
+    }
+  });
+
+  it("Redis 命令耗时按固定命令名记录，且注销后不再收集", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const service = new MetricsService();
+    try {
+      notifyRedisCommand("get", 0.003);
+      notifyRedisCommand("execBatch", 0.2);
+      const output = await service.metrics();
+
+      expect(output).toContain("# TYPE redis_command_duration_seconds histogram");
+      expect(output).toContain(
+        'redis_command_duration_seconds_count{command="get"} 1',
+      );
+      expect(output).toContain(
+        'redis_command_duration_seconds_count{command="execBatch"} 1',
+      );
+
+      service.onModuleDestroy();
+      notifyRedisCommand("get", 1);
+      const afterDestroy = await service.metrics();
+      expect(afterDestroy).toContain(
+        'redis_command_duration_seconds_count{command="get"} 1',
+      );
+    } finally {
+      service.onModuleDestroy();
+    }
+  });
+
+  it("Geo 归属地查询记录结果与耗时，并暴露熔断状态", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const previous = { ...GEO_LOOKUP_STATS };
+    Object.assign(GEO_LOOKUP_STATS, { circuitState: "open" });
+    const service = new MetricsService();
+
+    try {
+      notifyGeoLookup("success", 0.02);
+      notifyGeoLookup("failure", 0.5);
+      notifyGeoLookup("skipped", 0);
+
+      const output = await service.metrics();
+
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="success"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="failure"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="skipped"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_duration_seconds_count{dependency="ip_geo",outcome="failure"} 1',
+      );
+      // 熔断短路没有真实请求，不进入耗时直方图
+      expect(output).not.toContain(
+        'external_dependency_duration_seconds_count{dependency="ip_geo",outcome="skipped"}',
+      );
+      expect(output).toContain(
+        'external_dependency_circuit_open{dependency="ip_geo"} 1',
+      );
+    } finally {
+      service.onModuleDestroy();
+      Object.assign(GEO_LOOKUP_STATS, previous);
+    }
+  });
+
+  it("日志归档 Cron 指标应读取共享统计并区分 Counter/Gauge", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const previous = { ...LOG_ARCHIVE_STATS };
+    const startedAtMs = Date.now() - 5_000;
+    Object.assign(LOG_ARCHIVE_STATS, {
+      lastSuccessTimestampSeconds: 1_700_000_000,
+      lastDurationSeconds: 42.5,
+      running: true,
+      runningStartedAtMs: startedAtMs,
+      archivedOperationRows: 12,
+      archivedLoginRows: 3,
+      purgedOperationRows: 7,
+      purgedLoginRows: 2,
+      failedRuns: 5,
+      catchUpRuns: 2,
+    });
+
+    try {
+      const output = await new MetricsService().metrics();
+
+      expect(output).toContain(
+        "log_archive_last_success_timestamp_seconds 1700000000",
+      );
+      expect(output).toContain("log_archive_last_duration_seconds 42.5");
+      expect(output).toContain("log_archive_running 1");
+      const runningLine = output
+        .split("\n")
+        .find((line) => line.startsWith("log_archive_running_duration_seconds "));
+      const runningSeconds = Number(runningLine?.split(" ")[1]);
+      expect(runningSeconds).toBeGreaterThanOrEqual(4);
+      expect(runningSeconds).toBeLessThan(60);
+      expect(output).toContain(
+        "# TYPE log_archive_archived_rows_total counter",
+      );
+      expect(output).toContain(
+        "# TYPE log_archive_purged_rows_total counter",
+      );
+      expect(output).toContain(
+        'log_archive_archived_rows_total{domain="operation"} 12',
+      );
+      expect(output).toContain(
+        'log_archive_archived_rows_total{domain="login"} 3',
+      );
+      expect(output).toContain(
+        'log_archive_purged_rows_total{domain="operation"} 7',
+      );
+      expect(output).toContain(
+        'log_archive_purged_rows_total{domain="login"} 2',
+      );
+      expect(output).toContain("# TYPE log_archive_failures_total counter");
+      expect(output).toContain("log_archive_failures_total 5");
+      expect(output).toContain(
+        "# TYPE log_archive_catch_up_runs_total counter",
+      );
+      expect(output).toContain("log_archive_catch_up_runs_total 2");
+
+      LOG_ARCHIVE_STATS.running = false;
+      LOG_ARCHIVE_STATS.runningStartedAtMs = 0;
+      const idle = await new MetricsService().metrics();
+      expect(idle).toContain("log_archive_running 0");
+      expect(idle).toContain("log_archive_running_duration_seconds 0");
+    } finally {
+      Object.assign(LOG_ARCHIVE_STATS, previous);
+    }
   });
 
   it("连接池读取失败时保留上次采样，且不影响指标端点", async () => {
@@ -199,7 +375,9 @@ describe("MetricsService", () => {
 
     expect(redis.info).toHaveBeenCalledTimes(1);
     expect(redis.slowlogLength).toHaveBeenCalledTimes(1);
+    expect(redis.ping).toHaveBeenCalledTimes(1);
     expect(output).toContain("redis_up 1");
+    expect(output).toMatch(/redis_ping_duration_seconds [0-9.e+-]+/);
     expect(output).toContain("redis_memory_used_bytes 1000");
     expect(output).toContain("redis_memory_rss_bytes 1200");
     expect(output).toContain("redis_memory_peak_bytes 1500");
@@ -207,6 +385,7 @@ describe("MetricsService", () => {
     expect(output).toContain("redis_memory_used_ratio 0.5");
     expect(output).toContain("redis_memory_fragmentation_ratio 1.2");
     expect(output).toContain("redis_connected_clients 3");
+    expect(output).toContain("# TYPE redis_rejected_connections_total counter");
     expect(output).toContain("redis_rejected_connections_total 4");
     expect(output).toContain("redis_error_replies_total 5");
     expect(output).toContain("redis_oom_errors_total 2");
@@ -224,6 +403,7 @@ describe("MetricsService", () => {
     const output = await service.metrics();
 
     expect(redis.get).toHaveBeenCalledWith("metrics:log:archive:conflict");
+    expect(output).toContain("# TYPE log_archive_conflict_total counter");
     expect(output).toContain("log_archive_conflict_total 3");
   });
 
@@ -341,8 +521,8 @@ describe("parseRedisInfo", () => {
       "# Memory\r\nused_memory:42\r\nexecutable:/data/redis-server\r\n\r\n",
     );
 
-    expect(info.used_memory).toBe("42");
-    expect(info.executable).toBe("/data/redis-server");
+    expect(info["used_memory"]).toBe("42");
+    expect(info["executable"]).toBe("/data/redis-server");
     expect(info["# Memory"]).toBeUndefined();
   });
 

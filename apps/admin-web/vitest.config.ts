@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "path";
 import { defineConfig } from "vitest/config";
 import coverageThresholds from "../../coverage-thresholds.json" with { type: "json" };
+import { loadTsconfigAliases } from "../../scripts/lib/tsconfig-aliases.mjs";
 
 const uiDir = path.resolve(import.meta.dirname, "src/components/ui");
 /**
@@ -44,6 +45,8 @@ const uiCoverageExcludes = fs.existsSync(uiDir)
   : [];
 
 export default defineConfig({
+  // 固定以本包目录为根：从仓库根通过 --config 引用时也能正确解析 setupFiles 与 include
+  root: import.meta.dirname,
   test: {
     globals: true,
     environment: "jsdom",
@@ -66,9 +69,6 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-      "@test": path.resolve(import.meta.dirname, "./test"),
-    },
+    alias: loadTsconfigAliases(new URL("./tsconfig.json", import.meta.url)),
   },
 });

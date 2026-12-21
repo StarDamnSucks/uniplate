@@ -30,7 +30,7 @@ function serializeOperationLogPayload(
   data: OperationLogPayload,
 ): Prisma.InputJsonObject {
   return JSON.parse(
-    JSON.stringify(data, (_key, value) =>
+    JSON.stringify(data, (_key: string, value: unknown) =>
       typeof value === "bigint" ? value.toString() : value,
     ),
   ) as Prisma.InputJsonObject;
@@ -48,6 +48,7 @@ function toOperationLogCreateInput(
   data: OperationLogPayload,
 ): Prisma.SysOperationLogCreateInput {
   const input = {
+    deliveryKey: data.deliveryKey,
     businessType: data.businessType,
     requestMethod: data.requestMethod,
     requestModule: data.requestModule,
@@ -81,8 +82,11 @@ export class PrismaOperationLogWriter implements OperationLogWriter {
   ) {}
 
   async write(data: OperationLogPayload): Promise<void> {
-    await this.prisma.sysOperationLog.create({
-      data: toOperationLogCreateInput(data),
+    // delivery_key 上的唯一索引 + ON CONFLICT DO NOTHING：写库成功但客户端
+    // 超时/断连后的重试、以及 spool 重放，都不会产生重复审计行。
+    await this.prisma.sysOperationLog.createMany({
+      data: [toOperationLogCreateInput(data)],
+      skipDuplicates: true,
     });
   }
 
@@ -91,12 +95,16 @@ export class PrismaOperationLogWriter implements OperationLogWriter {
     error: string,
     attempts: number,
   ): Promise<void> {
-    await this.prisma.sysOperationLogDeadLetter.create({
-      data: {
-        payload: serializeOperationLogPayload(data),
-        error: error.slice(0, MAX_DEAD_LETTER_ERROR_LENGTH),
-        attempts,
-      },
+    await this.prisma.sysOperationLogDeadLetter.createMany({
+      data: [
+        {
+          deliveryKey: data.deliveryKey,
+          payload: serializeOperationLogPayload(data),
+          error: error.slice(0, MAX_DEAD_LETTER_ERROR_LENGTH),
+          attempts,
+        },
+      ],
+      skipDuplicates: true,
     });
   }
 

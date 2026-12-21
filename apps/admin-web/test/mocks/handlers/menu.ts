@@ -40,7 +40,7 @@ export const menuHandlers = [
     return HttpResponse.json({
       code: 0,
       message: "ok",
-      data: { menuId: String(params.id), ...body },
+      data: { menuId: String(params["id"]), ...body },
     });
   }),
 

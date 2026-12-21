@@ -16,17 +16,19 @@ import { E2E_API_URL } from "../shared/e2e-env";
 /**
  * 复用已启动的 API 时，确认它是测试环境而不是连着开发库的 pnpm dev:api。
  * API 仅在 NODE_ENV=test 时返回 X-Uniplate-E2E: 1。
+ * 使用 /health/live 而非 /health/ready：这里只校验目标环境与进程存活，
+ * 不应因 DB/Redis 暂时不可用而阻断复用校验。
  */
 async function assertReusableApiIsTest(): Promise<void> {
-  if (process.env.E2E_REUSE_API !== "1") return;
+  if (process.env["E2E_REUSE_API"] !== "1") return;
   let response: Response;
   try {
-    response = await fetch(`${E2E_API_URL}/health`, {
+    response = await fetch(`${E2E_API_URL}/health/live`, {
       signal: AbortSignal.timeout(5_000),
     });
   } catch (error) {
     throw new Error(
-      `E2E_REUSE_API=1 但无法连接 ${E2E_API_URL}/health: ${
+      `E2E_REUSE_API=1 但无法连接 ${E2E_API_URL}/health/live: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
@@ -43,7 +45,7 @@ async function assertReusableApiIsTest(): Promise<void> {
 async function globalSetup(config: FullConfig): Promise<void> {
   await assertReusableApiIsTest();
   // 清理上次运行的测试结果，确保每次运行从干净状态开始
-  const shard = process.env.E2E_SHARD_INDEX;
+  const shard = process.env["E2E_SHARD_INDEX"];
   // 与 playwright.config.ts 的 outputDir 对齐（相对 config 文件解析）
   const configDir = config.configFile
     ? dirname(config.configFile)

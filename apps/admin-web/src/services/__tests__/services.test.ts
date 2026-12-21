@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
+import { itemAt } from "@test/array";
 import { server } from "@test/mocks/server";
 import {
   getAllMenus,
@@ -52,7 +53,7 @@ describe("menu service", () => {
     );
     const result = await getMenuTree();
     expect(result).toHaveLength(1);
-    expect(result[0].menuName).toBe("系统管理");
+    expect(itemAt(result, 0).menuName).toBe("系统管理");
   });
 
   it("getAllMenus 应查询管理用全量菜单树", async () => {
@@ -75,8 +76,8 @@ describe("menu service", () => {
     );
     const result = await getAllMenus();
     expect(result).toHaveLength(1);
-    expect(result[0].menuType).toBe(2);
-    expect(result[0].status).toBe(0);
+    expect(itemAt(result, 0).menuType).toBe(2);
+    expect(itemAt(result, 0).status).toBe(0);
   });
 
   it("createMenu 应发送 POST 请求", async () => {
@@ -91,6 +92,22 @@ describe("menu service", () => {
     );
     const result = await createMenu({ menuName: "新菜单" });
     expect(result.menuId).toBe("99");
+  });
+
+  it("createMenu 传入幂等键时应发送 Idempotency-Key 请求头", async () => {
+    let receivedKey: string | null = null;
+    server.use(
+      http.post(`${BASE}/sys-menus`, ({ request }) => {
+        receivedKey = request.headers.get("Idempotency-Key");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { menuId: "99", menuName: "新菜单" },
+        });
+      }),
+    );
+    await createMenu({ menuName: "新菜单" }, "idem-menu-1");
+    expect(receivedKey).toBe("idem-menu-1");
   });
 
   it("updateMenu 应发送 PATCH 请求", async () => {
@@ -342,7 +359,7 @@ describe("role service", () => {
       }),
     );
     const result = await getRoleOptions();
-    expect(result[0].roleName).toBe("超级管理员");
+    expect(itemAt(result, 0).roleName).toBe("超级管理员");
   });
 
   beforeEach(() => vi.clearAllMocks());
@@ -364,7 +381,7 @@ describe("role service", () => {
     );
     const result = await getRoles({ pageNum: 1, pageSize: 10 });
     expect(result.rows).toHaveLength(1);
-    expect(result.rows[0].roleName).toBe("管理员");
+    expect(itemAt(result.rows, 0).roleName).toBe("管理员");
   });
 
   it("createRole 应发送 POST 请求并返回创建的角色", async () => {
@@ -379,6 +396,22 @@ describe("role service", () => {
     );
     const result = await createRole({ roleName: "新角色", roleKey: "new" });
     expect(result.id).toBe("99");
+  });
+
+  it("createRole 传入幂等键时应发送 Idempotency-Key 请求头", async () => {
+    let receivedKey: string | null = null;
+    server.use(
+      http.post(`${BASE}/sys-roles`, ({ request }) => {
+        receivedKey = request.headers.get("Idempotency-Key");
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { roleId: "99", roleName: "新角色" },
+        });
+      }),
+    );
+    await createRole({ roleName: "新角色", roleKey: "new" }, "idem-role-1");
+    expect(receivedKey).toBe("idem-role-1");
   });
 
   it("updateRole 应发送 PATCH 请求", async () => {

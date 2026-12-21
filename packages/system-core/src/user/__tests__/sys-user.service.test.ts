@@ -9,7 +9,7 @@
  */
 
 import type { CurrentUser } from "@uniplate/server-core";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { SysUserService } from "../sys-user.service";
 import { UserAuthzService } from "../user-authz.service";
 import { UserQueryService } from "../user-query.service";
@@ -91,6 +91,10 @@ const mockCacheHelper = {
   clearAllPermissionCache: vi.fn(),
 };
 
+const mockSensitiveAudit = {
+  record: vi.fn().mockResolvedValue(undefined),
+};
+
 const mockUserRoleService = {
   assignRoles: vi.fn().mockResolvedValue(undefined),
   removeByUserIds: vi.fn().mockResolvedValue(0),
@@ -133,7 +137,11 @@ describe("SysUserService", () => {
       mockCacheHelper as any,
     );
     service = new SysUserService(
-      new UserQueryService(mockPrisma as any, mockCacheHelper as any),
+      new UserQueryService(
+        mockPrisma as any,
+        mockCacheHelper as any,
+        mockSensitiveAudit as any,
+      ),
       new UserWriteService(
         mockPrisma as any,
         mockCacheHelper as any,
@@ -159,7 +167,7 @@ describe("SysUserService", () => {
 
       await service.list({}, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { createTime: "desc" },
         { userId: "desc" },
@@ -175,7 +183,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.orderBy).toEqual([
         { username: "desc" },
         { userId: "desc" },
@@ -233,7 +241,7 @@ describe("SysUserService", () => {
 
       await service.list({ username: "admin" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       // username 是 citext，必须查生成列 username_search 才能命中 trgm 索引
       expect(callArgs.where.usernameSearch).toEqual({
         contains: "admin",
@@ -247,7 +255,7 @@ describe("SysUserService", () => {
 
       await service.list({ keyword: "管理员" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.OR).toEqual([
         {
           usernameSearch: { contains: "管理员", mode: "insensitive" },
@@ -264,7 +272,7 @@ describe("SysUserService", () => {
 
       await service.list({ status: 1 }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.status).toBe(1);
     });
 
@@ -274,7 +282,7 @@ describe("SysUserService", () => {
 
       await service.list({ email: "test@example.com" }, adminUser);
 
-      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0][0];
+      const callArgs = mockPrisma.sysUser.findMany.mock.calls[0]?.[0];
       expect(callArgs.where.email).toEqual({
         contains: "test@example.com",
         mode: "insensitive",
@@ -322,7 +330,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("password123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("password123", 12);
       expect(defaultTx.sysUser.create).toHaveBeenCalled();
     });
 
@@ -340,7 +348,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.mustChangePassword).toBe(true);
     });
 
@@ -358,7 +366,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.status).toBe(0);
     });
 
@@ -460,7 +468,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
       expect(defaultTx.sysUser.updateMany).toHaveBeenCalledWith({
         where: { userId: BigInt(2) },
         data: {
@@ -559,7 +567,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.nickname).toBe("New Name");
       expect(callArgs.data.password).toBeUndefined();
     });
@@ -578,7 +586,7 @@ describe("SysUserService", () => {
       await service.update(BigInt(1), { nickname: "New Name" }, adminUser);
 
       expect(mockBcrypt.hash).not.toHaveBeenCalled();
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.password).toBeUndefined();
     });
 
@@ -620,7 +628,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(2), { deptId: "10" }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.authVersion).toEqual({ increment: 1 });
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
         entity: "user",
@@ -663,7 +671,7 @@ describe("SysUserService", () => {
 
       await service.update(BigInt(2), { status: 0 }, adminUser);
 
-      const callArgs = mockTx.sysUser.updateMany.mock.calls[0][0];
+      const callArgs = mockTx.sysUser.updateMany.mock.calls[0]?.[0];
       expect(callArgs.data.status).toBe(0);
       expect(callArgs.data.refreshTokenHash).toBeNull();
       expect(mockCacheHelper.invalidateFor).toHaveBeenCalledWith({
@@ -1181,7 +1189,7 @@ describe("SysUserService", () => {
         adminUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
     });
 
     it("scope=3 用户不能更新其他部门用户", async () => {
@@ -1240,7 +1248,7 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      const callArgs = defaultTx.sysUser.create.mock.calls[0][0];
+      const callArgs = defaultTx.sysUser.create.mock.calls[0]?.[0];
       expect(callArgs.data.deptId).toBe(BigInt(10));
     });
 
@@ -1343,7 +1351,7 @@ describe("SysUserService", () => {
       );
 
       expect(mockTx.sysUser.updateMany).toHaveBeenCalled();
-      expect(mockTx.sysUser.updateMany.mock.calls[0][0].data).toMatchObject({
+      expect(mockTx.sysUser.updateMany.mock.calls[0]?.[0].data).toMatchObject({
         email: "peer@example.com",
         phoneNumber: "13800000000",
         nickname: "Peer",
@@ -1518,7 +1526,7 @@ describe("SysUserService", () => {
         scopedUser,
       );
 
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 10);
+      expect(mockBcrypt.hash).toHaveBeenCalledWith("Newpass123", 12);
     });
 
     it("非超管重置密码时事务内写入应复用数据范围谓词", async () => {
@@ -1610,6 +1618,58 @@ describe("SysUserService", () => {
       await expect(
         service.list({ pageNum: -1, pageSize: -10 }, adminUser),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe("revealSensitiveFields", () => {
+    const requestInfo = {
+      method: "GET",
+      url: "/sys-users/1/sensitive",
+      ip: "127.0.0.1",
+    };
+
+    it("应在数据范围内返回字段并写审计", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        email: "a@b.com",
+        phoneNumber: "13800138000",
+        loginIp: "10.0.0.1",
+      });
+
+      const result = await service.revealSensitiveFields(
+        1n,
+        "email",
+        adminUser,
+        requestInfo,
+      );
+
+      expect(result).toEqual({ fields: { email: "a@b.com" } });
+      expect(mockSensitiveAudit.record).toHaveBeenCalledWith(
+        { scene: "user-list", targetId: "1", fields: ["email"] },
+        adminUser,
+        requestInfo,
+      );
+    });
+
+    it("范围外或不存在时返回 404 且不写审计", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.revealSensitiveFields(1n, undefined, adminUser, requestInfo),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
+    });
+
+    it("拒绝白名单外字段", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        email: null,
+        phoneNumber: null,
+        loginIp: null,
+      });
+
+      await expect(
+        service.revealSensitiveFields(1n, "password", adminUser, requestInfo),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockSensitiveAudit.record).not.toHaveBeenCalled();
     });
   });
 });

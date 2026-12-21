@@ -1,5 +1,5 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs, loginViaApi } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
+import { loginViaApi } from "./helpers/auth";
 import {
   apiCreateUser,
   apiDeleteRole,
@@ -25,10 +25,6 @@ test.describe("跨页面集成测试", () => {
       const failedUsername = uniqueId("login_fail");
       const adminToken = await apiLogin(request);
 
-      await test.step("先用 admin 登录系统（成功日志）", async () => {
-        await loginAs(page);
-      });
-
       await test.step("制造一次失败登录（失败日志）", async () => {
         const response = await request.post(`${E2E_API_URL}/auth/login`, {
           data: { username: failedUsername, password: "WrongPass123" },
@@ -42,7 +38,7 @@ test.describe("跨页面集成测试", () => {
           status: 1,
         });
         expect(success.total).toBeGreaterThanOrEqual(1);
-        expect(success.rows[0]?.status).toBe(1);
+        expect(success.rows[0]?.["status"]).toBe(1);
 
         const failed = await apiListLoginLogs(request, adminToken, {
           username: failedUsername,
@@ -50,7 +46,7 @@ test.describe("跨页面集成测试", () => {
         });
         expect(failed.total).toBe(1);
         // 失败原因统一为通用文案，避免登录日志成为账号枚举工具
-        expect(failed.rows[0]?.msg).toBe("用户名或密码错误");
+        expect(failed.rows[0]?.["msg"]).toBe("用户名或密码错误");
       });
 
       await test.step("页面筛选失败登录日志并查看结果", async () => {
@@ -83,7 +79,6 @@ test.describe("跨页面集成测试", () => {
 
       try {
         await test.step("登录系统", async () => {
-          await loginAs(page);
           accessToken = await loginViaApi(page);
         });
 
@@ -227,7 +222,11 @@ test.describe("跨页面集成测试", () => {
                     adminToken,
                     row.operationId,
                   );
-                  if (String(detail.operationParam ?? "").includes(username)) {
+                  const operationParam =
+                    typeof detail["operationParam"] === "string"
+                      ? detail["operationParam"]
+                      : "";
+                  if (operationParam.includes(username)) {
                     return true;
                   }
                 }
@@ -239,8 +238,6 @@ test.describe("跨页面集成测试", () => {
         });
 
         await test.step("页面按模块筛选后能看到新增日志", async () => {
-          // 放在 API 登录之后，避免 request 上下文的登录覆盖页面 refreshTokenHash
-          await loginAs(page);
           await page.goto("/system/logs/operation");
           await expect(
             page.getByRole("main").locator('[data-slot="card-title"]'),
@@ -278,7 +275,6 @@ test.describe("跨页面集成测试", () => {
       const password = "Str0ngPass123";
 
       await test.step("管理员登录并创建新用户", async () => {
-        await loginAs(page);
         await page.goto("/system/users");
         await expect(
           page.getByRole("main").locator('[data-slot="card-title"]'),
@@ -332,10 +328,6 @@ test.describe("跨页面集成测试", () => {
     async ({ page, request }) => {
       const deptName = `E2E集成部门_${Date.now()}`;
       const username = uniqueId("dept_user");
-
-      await test.step("管理员登录", async () => {
-        await loginAs(page);
-      });
 
       await test.step("创建一个新部门", async () => {
         await page.goto("/system/depts");

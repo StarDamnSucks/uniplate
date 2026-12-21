@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import { apiCreateUser, apiDeleteUser, apiLogin } from "./helpers/api";
 import {
   uniqueId,
@@ -14,7 +13,6 @@ const createdUserIds: string[] = [];
 
 test.describe("用户管理", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/users");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

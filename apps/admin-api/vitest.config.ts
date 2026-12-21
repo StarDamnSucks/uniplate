@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
-import path from "path";
 import coverageThresholds from "../../coverage-thresholds.json";
+import { loadTsconfigAliases } from "../../scripts/lib/tsconfig-aliases.mjs";
 
 export default defineConfig({
   oxc: { decorator: { legacy: true, emitDecoratorMetadata: true } },
@@ -29,8 +29,6 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "src"),
-    },
+    alias: loadTsconfigAliases(new URL("./tsconfig.json", import.meta.url)),
   },
 });

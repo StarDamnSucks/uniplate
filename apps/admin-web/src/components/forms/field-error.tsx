@@ -11,9 +11,9 @@ export function FieldError({
   message,
   className,
 }: {
-  id?: string;
-  message?: string;
-  className?: string;
+  id?: string | undefined;
+  message?: string | undefined;
+  className?: string | undefined;
 }) {
   if (!message) return null;
   return <UiFieldError id={id} className={className} errors={[{ message }]} />;

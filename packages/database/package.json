@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "build": "echo no-build",
+    "build": "node build.mjs",
     "generate": "prisma generate",
     "migrate": "node scripts/migrate.mjs",
     "migrate:deploy": "node scripts/migrate.mjs",
@@ -15,18 +15,19 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/client": "catalog:",
     "@uniplate/contracts": "workspace:*",
-    "bcryptjs": "^2.4.3",
-    "dotenv": "^16.6.1",
-    "ioredis": "^5.11.1",
+    "bcryptjs": "catalog:",
+    "dotenv": "catalog:",
+    "ioredis": "catalog:",
     "prisma": "^6.19.3",
-    "ts-node": "^10.9.2",
-    "typescript": "^6.0.3"
+    "ts-node": "catalog:",
+    "typescript": "catalog:"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^26.0.0",
-    "vitest": "^4.1.12"
+    "@types/bcryptjs": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "vitest": "catalog:"
   }
 }

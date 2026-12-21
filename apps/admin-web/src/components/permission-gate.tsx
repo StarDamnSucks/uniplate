@@ -21,9 +21,9 @@ const FALLBACK_AUTH_STORE = createAuthStore();
 
 interface PermissionGateProps {
   /** 需要的权限码；为空表示不校验 */
-  permission?: string;
+  permission?: string | undefined;
   /** 满足任意一个权限码即可 */
-  anyOf?: string[];
+  anyOf?: string[] | undefined;
   /** 无权限时的替代内容 */
   fallback?: ReactNode;
   children: ReactNode;

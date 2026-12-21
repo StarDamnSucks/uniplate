@@ -11,6 +11,7 @@ import {
   findCriticalKey,
   isCoverageStale,
   latestSourceMtime,
+  staleReasons,
 } from "../check-coverage.mjs";
 
 test("源码比覆盖率产物新时判定过期", () => {
@@ -100,4 +101,57 @@ test("源码目录缺失/为空返回 null，忽略 .d.ts 与 main.ts", () => {
     fs.rmSync(empty, { recursive: true, force: true });
     fs.rmSync(onlyGenerated, { recursive: true, force: true });
   }
+});
+
+test("合并产物新鲜时无过期原因", () => {
+  assert.deepEqual(
+    staleReasons({
+      summaryMtime: 300,
+      sourceMtime: 200,
+      now: 400,
+      maxAgeMs: 1000,
+      inputs: [{ label: "单测", path: "a.json", mtime: 250 }],
+    }),
+    [],
+  );
+});
+
+test("原始输入早于源码或晚于合并产物均判定过期", () => {
+  const staleInput = staleReasons({
+    summaryMtime: 300,
+    sourceMtime: 200,
+    now: 400,
+    maxAgeMs: 1000,
+    inputs: [{ label: "单测", path: "unit.json", mtime: 150 }],
+  });
+  assert.match(staleInput.join("\n"), /单测覆盖率产物早于源码修改/);
+
+  const staleMerge = staleReasons({
+    summaryMtime: 220,
+    sourceMtime: 200,
+    now: 400,
+    maxAgeMs: 1000,
+    inputs: [{ label: "集成", path: "it.json", mtime: 250 }],
+  });
+  assert.match(staleMerge.join("\n"), /早于集成覆盖率产物/);
+});
+
+test("合并产物超过 maxAge 或源码目录缺失也判定过期", () => {
+  const expired = staleReasons({
+    summaryMtime: 100,
+    sourceMtime: 50,
+    now: 10000,
+    maxAgeMs: 500,
+    inputs: [],
+  });
+  assert.match(expired.join("\n"), /合并覆盖率产物超过/);
+  assert.deepEqual(
+    staleReasons({
+      summaryMtime: 100,
+      sourceMtime: null,
+      now: 100,
+      maxAgeMs: 0,
+    }),
+    ["源码目录不存在或为空"],
+  );
 });

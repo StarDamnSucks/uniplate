@@ -110,7 +110,7 @@ export function SearchDialog() {
 
   const handleSelect = (item: SearchItem) => {
     handleOpenChange(false);
-    navigate(item.url);
+    void navigate(item.url);
   };
 
   const renderedGroups = groupBy(searchItems);

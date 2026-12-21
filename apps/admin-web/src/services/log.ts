@@ -7,10 +7,8 @@ import type {
   LogCleanupTaskResponse,
   OperationLogListResponse,
   OperationLogResponse,
-  SensitiveAccessDto,
-  SuccessResponse,
 } from "@/types/api";
-import api, { transformPaginated, unwrap } from "./api";
+import api, { signalConfig, transformPaginated, unwrap } from "./api";
 import { transformOperationLog, transformLoginLog } from "./transform/index";
 
 /** 操作日志项 */
@@ -34,7 +32,10 @@ export function getOperationLogs(
   signal?: AbortSignal,
 ) {
   return api
-    .get<OperationLogListResponse>("/sys-logs/operations", { params, signal })
+    .get<OperationLogListResponse>("/sys-logs/operations", {
+      params,
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformPaginated(transformOperationLog));
 }
@@ -49,7 +50,9 @@ export function deleteOperationLog(id: string) {
 /** 获取操作日志详情 */
 export function getOperationLogDetail(id: string, signal?: AbortSignal) {
   return api
-    .get<OperationLogResponse>(`/sys-logs/operations/${id}`, { signal })
+    .get<OperationLogResponse>(`/sys-logs/operations/${id}`, {
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformOperationLog);
 }
@@ -87,7 +90,10 @@ export function getLogCleanupTask(taskId: string) {
 /** 获取登录日志列表 */
 export function getLoginLogs(params: ListLoginLogParams, signal?: AbortSignal) {
   return api
-    .get<LoginLogListResponse>("/sys-logs/logins", { params, signal })
+    .get<LoginLogListResponse>("/sys-logs/logins", {
+      params,
+      ...signalConfig(signal),
+    })
     .then(unwrap)
     .then(transformPaginated(transformLoginLog));
 }
@@ -95,18 +101,6 @@ export function getLoginLogs(params: ListLoginLogParams, signal?: AbortSignal) {
 /** 删除登录日志 */
 export function deleteLoginLog(id: string) {
   return api.delete<LoginLogResponse>(`/sys-logs/logins/${id}`).then(unwrap);
-}
-
-/**
- * 记录敏感信息查看审计
- *
- * 展开手机号、邮箱、IP 等敏感字段前调用；只上报场景、字段名与目标主键，
- * 不上报明文值。
- */
-export function recordSensitiveAccess(dto: SensitiveAccessDto) {
-  return api
-    .post<SuccessResponse>("/sys-logs/sensitive-access", dto)
-    .then(unwrap);
 }
 
 /** 批量清理登录日志 */

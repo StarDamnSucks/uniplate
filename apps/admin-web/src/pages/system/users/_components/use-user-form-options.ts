@@ -18,7 +18,10 @@ export interface DeptOption {
 /** 用户表单选项加载 Hook */
 export function useUserFormOptions(
   open: boolean,
-  options?: { isAdmin?: boolean; currentRoles?: string[] },
+  options?: {
+    isAdmin?: boolean | undefined;
+    currentRoles?: string[] | undefined;
+  },
 ) {
   const isAdmin = options?.isAdmin ?? false;
   const currentRoles = options?.currentRoles;

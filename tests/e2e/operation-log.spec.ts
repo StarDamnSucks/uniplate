@@ -1,5 +1,4 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 import {
   clickAndWaitForApi,
   searchAndWait,
@@ -8,7 +7,6 @@ import {
 
 test.describe("操作日志", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page);
     await page.goto("/system/logs/operation");
     await expect(
       page.getByRole("main").locator('[data-slot="card-title"]'),

@@ -28,11 +28,11 @@ interface TablePaginationProps {
   /** 总页数 */
   totalPages: number;
   /** 跳转页回调（pageIndex: 0-based）；未传入时分页控件禁用，避免「可点却无反应」 */
-  onPageChange?: (pageIndex: number) => void;
+  onPageChange?: ((pageIndex: number) => void) | undefined;
   /** 切换每页条数回调；未传入时下拉框禁用 */
-  onPageSizeChange?: (pageSize: number) => void;
+  onPageSizeChange?: ((pageSize: number) => void) | undefined;
   /** 每页条数选项 */
-  pageSizeOptions?: number[];
+  pageSizeOptions?: number[] | undefined;
 }
 
 /**
@@ -68,6 +68,8 @@ export function TablePagination({
     return [currentPage - 1, currentPage, currentPage + 1];
   };
   const pageNumbers = getPageNumbers();
+  const firstPageNumber = pageNumbers[0];
+  const lastPageNumber = pageNumbers[pageNumbers.length - 1];
 
   return (
     <div
@@ -137,7 +139,7 @@ export function TablePagination({
               />
             </PaginationItem>
             {/* 页码 */}
-            {pageNumbers[0] > 1 && (
+            {firstPageNumber !== undefined && firstPageNumber > 1 && (
               <PaginationItem>
                 <PaginationEllipsis />
               </PaginationItem>
@@ -159,7 +161,7 @@ export function TablePagination({
                 </PaginationLink>
               </PaginationItem>
             ))}
-            {pageNumbers[pageNumbers.length - 1] < pageCount && (
+            {lastPageNumber !== undefined && lastPageNumber < pageCount && (
               <PaginationItem>
                 <PaginationEllipsis />
               </PaginationItem>

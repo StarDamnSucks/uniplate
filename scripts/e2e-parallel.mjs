@@ -231,6 +231,48 @@ export function partitionBuckets(files, total, weights = loadWeights()) {
 }
 
 /**
+ * 根据运行模式生成分片计划。
+ *
+ * 全量并行模式（shardIndex=0）要求权重表与 spec 集合完全一致；
+ * 单分片模式（shardIndex>0）只运行指定分片，允许权重表不完整，
+ * 缺失键由 partitionBuckets() 回退到 test() 数量。
+ *
+ * @param {string[]} files - `tests/e2e/*.spec.ts`
+ * @param {number} total - shard 数量
+ * @param {number} [shardIndex] - E2E_SHARD_INDEX，0 表示全量并行
+ * @param {Record<string, number>} [weights] - 可选的实测权重
+ * @returns {{buckets: Array<{files: string[], weight: number}>, selected: {index: number, files: string[]} | null}}
+ */
+export function resolveShardPlan(
+  files,
+  total,
+  shardIndex = 0,
+  weights = loadWeights(),
+) {
+  if (!(shardIndex > 0)) {
+    assertWeightsCoverage(files, weights);
+  }
+
+  const buckets = partitionBuckets(files, total, weights);
+  if (shardIndex > 0) {
+    if (shardIndex > buckets.length) {
+      throw new Error(
+        `E2E_SHARD_INDEX=${shardIndex} 超出范围（共 ${buckets.length} 个 shard）`,
+      );
+    }
+    return {
+      buckets,
+      selected: {
+        index: shardIndex,
+        files: buckets[shardIndex - 1].files,
+      },
+    };
+  }
+
+  return { buckets, selected: null };
+}
+
+/**
  * 校验分片覆盖：任何一个 shard 分不到文件都必须失败。
  *
  * 空 shard 是「零覆盖但绿灯」的门禁假象，必须让 CI 红掉，
@@ -279,6 +321,33 @@ export function resolveShardPorts(index) {
   return {
     apiPort: baseApiPort + (index - 1) * 10,
     webPort: baseWebPort + (index - 1) * 10,
+  };
+}
+
+/**
+ * 构造单个 shard 子进程的环境变量
+ *
+ * 多个 shard 同时为同一个 admin-web 项目启动 Vite dev server，Vite 8 的
+ * command lock 会拒绝第二个进程，因此分片模式必须显式绕过该锁。
+ *
+ * @param {NodeJS.ProcessEnv} baseEnv - 父进程环境变量
+ * @param {number} index - shard 序号（从 1 开始）
+ * @param {number} total - shard 总数
+ * @param {{ apiPort: number, webPort: number, databaseUrl: string, redisUrl: string }} targets - 该 shard 的端口与连接串
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function buildShardEnv(baseEnv, index, total, targets) {
+  return {
+    ...baseEnv,
+    E2E_SHARD_INDEX: String(index),
+    E2E_SHARD_TOTAL: String(total),
+    E2E_API_PORT: String(targets.apiPort),
+    E2E_WEB_PORT: String(targets.webPort),
+    E2E_DATABASE_URL: targets.databaseUrl,
+    E2E_REDIS_URL: targets.redisUrl,
+    REDIS_URL: targets.redisUrl,
+    // 各 shard 共用 admin-web 目录，不加此开关时只有第一个 Vite 能启动。
+    E2E_VITE_BYPASS_LOCK: "1",
   };
 }
 
@@ -373,18 +442,17 @@ async function main() {
 
   // 只读一次权重：此前在摘要循环里对每个文件重新读磁盘 JSON。
   const weights = loadWeights();
-  assertWeightsCoverage(allFiles, weights);
-  const buckets = partitionBuckets(allFiles, shardTotal, weights);
+  const { buckets, selected } = resolveShardPlan(
+    allFiles,
+    shardTotal,
+    shardIndex,
+    weights,
+  );
   const groups = buckets.map((bucket) => bucket.files);
 
   // 单 shard 模式：CI matrix 或调试单个 shard
-  if (shardIndex > 0) {
-    if (shardIndex > groups.length) {
-      throw new Error(
-        `E2E_SHARD_INDEX=${shardIndex} 超出范围（共 ${groups.length} 个 shard）`,
-      );
-    }
-    await runShard(groups[shardIndex - 1], shardIndex, groups.length);
+  if (selected) {
+    await runShard(selected.files, selected.index, groups.length);
     return;
   }
 
@@ -418,19 +486,12 @@ async function main() {
     const index = offset + 1;
     const { apiPort, webPort } = resolveShardPorts(index);
     const shardRedisUrl = resolveShardRedisUrl(baseRedisUrl, index);
-    const childEnv = {
-      ...process.env,
-      E2E_SHARD_INDEX: String(index),
-      E2E_SHARD_TOTAL: String(groups.length),
-      E2E_API_PORT: String(apiPort),
-      E2E_WEB_PORT: String(webPort),
-      E2E_DATABASE_URL: resolveShardDatabaseUrl(
-        resolveE2eDatabaseUrl(),
-        index,
-      ),
-      E2E_REDIS_URL: shardRedisUrl,
-      REDIS_URL: shardRedisUrl,
-    };
+    const childEnv = buildShardEnv(process.env, index, groups.length, {
+      apiPort,
+      webPort,
+      databaseUrl: resolveShardDatabaseUrl(resolveE2eDatabaseUrl(), index),
+      redisUrl: shardRedisUrl,
+    });
 
     return new Promise((resolvePromise, reject) => {
       const child = spawn(process.execPath, ["scripts/e2e-parallel.mjs"], {

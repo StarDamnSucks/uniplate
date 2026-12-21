@@ -50,6 +50,10 @@ const EXPECTED_PERMISSIONS = [
   "system:dept:add",
   "system:dept:edit",
   "system:dept:remove",
+  "system:flag:list",
+  "system:flag:add",
+  "system:flag:edit",
+  "system:flag:remove",
   "monitor:operlog:list",
   "monitor:operlog:remove",
   "monitor:logininfor:list",
@@ -62,6 +66,7 @@ const EXPECTED_PAGE_PERMISSIONS: Record<string, string> = {
   "/system/roles": "system:role:list",
   "/system/menus": "system:menu:list",
   "/system/depts": "system:dept:list",
+  "/system/feature-flags": "system:flag:list",
   "/system/logs/operation": "monitor:operlog:list",
   "/system/logs/login": "monitor:logininfor:list",
 };
@@ -326,8 +331,9 @@ describe("权限码单一来源", () => {
   it("routes.tsx 的实际路由与页面权限必须一致", () => {
     const routesSource = SOURCES["/src/routes.tsx"];
     expect(routesSource).toBeTruthy();
+    if (!routesSource) throw new Error("缺少 /src/routes.tsx 源码");
     const routes = extractRoutePermissions(routesSource);
-    expect(routes.length).toBe(6);
+    expect(routes.length).toBe(7);
     expect(
       findRoutePermissionMismatches(routes, EXPECTED_PAGE_PERMISSIONS),
     ).toEqual([]);
@@ -366,6 +372,7 @@ describe("权限码单一来源", () => {
       "/system/roles: routes.tsx 未使用该权限",
       "/system/menus: routes.tsx 未使用该权限",
       "/system/depts: routes.tsx 未使用该权限",
+      "/system/feature-flags: routes.tsx 未使用该权限",
       "/system/logs/operation: routes.tsx 未使用该权限",
       "/system/logs/login: routes.tsx 未使用该权限",
     ]);

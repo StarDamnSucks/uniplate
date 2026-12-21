@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
+import { itemAt } from "@test/array";
 import { server } from "@test/mocks/server";
 import { http, HttpResponse } from "msw";
 import { mockCurrentUser, renderWithProviders } from "@test/utils";
@@ -19,6 +20,15 @@ import { createAuthStore } from "@/stores/auth/auth-store";
 
 import { UsersTable } from "../_components/users-table";
 import type { ListUserParams, SysUser } from "@/services/user";
+
+// 编辑前会向服务端读取完整敏感字段；单测里直接给出明文
+vi.mock("@/services/sensitive", () => ({
+  revealSensitiveFields: vi.fn(async () => ({
+    email: "admin@test.com",
+    phoneNumber: "13800138000",
+    loginIp: null,
+  })),
+}));
 
 const BASE = "/api";
 
@@ -149,7 +159,7 @@ describe("Users Page Component", () => {
     );
 
     renderWithProviders(<UsersTable {...defaultProps} />);
-    const createBtn = screen.getAllByText("新建用户")[0];
+    const createBtn = itemAt(screen.getAllByText("新建用户"), 0);
     await userEvent.click(createBtn);
 
     await waitFor(() => {
@@ -168,7 +178,7 @@ describe("Users Page Component", () => {
           code: 0,
           message: "ok",
           data: {
-            userId: Number(params.id),
+            userId: Number(params["id"]),
             username: "user1",
             nickname: "用户1",
             status: 1,
@@ -352,7 +362,7 @@ describe("用户表单易用性", () => {
 
   it("创建表单应标记必填项、关联错误描述并设置密码自动填充策略", async () => {
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     const dialog = await screen.findByRole("dialog", { name: "新建用户" });
 
     const username = screen.getByRole("textbox", { name: /^用户名/ });
@@ -383,7 +393,7 @@ describe("用户表单易用性", () => {
       ),
     );
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     await screen.findByRole("dialog", { name: "新建用户" });
     await userEvent.type(
       screen.getByRole("textbox", { name: /^用户名/ }),
@@ -393,7 +403,7 @@ describe("用户表单易用性", () => {
       screen.getByRole("textbox", { name: /^昵称/ }),
       "重复名",
     );
-    await userEvent.type(screen.getByLabelText(/^密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/^密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     expect(await screen.findByText("用户名已存在")).toBeInTheDocument();
@@ -405,7 +415,7 @@ describe("用户表单易用性", () => {
 
   it("有未保存修改时取消应二次确认", async () => {
     renderWithProviders(<UsersTable {...usabilityProps} />);
-    await userEvent.click(screen.getAllByText("新建用户")[0]);
+    await userEvent.click(itemAt(screen.getAllByText("新建用户"), 0));
     await screen.findByRole("dialog", { name: "新建用户" });
     await userEvent.type(
       screen.getByRole("textbox", { name: /^用户名/ }),
@@ -476,7 +486,7 @@ describe("用户表单易用性", () => {
       screen.getByText(/该用户将被强制下线，下次登录必须修改密码/),
     ).toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText(/密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     const confirm = await screen.findByRole("alertdialog");
@@ -490,7 +500,9 @@ describe("用户表单易用性", () => {
     );
 
     // 更新接口不再携带密码，密码走独立的重置接口
-    await waitFor(() => expect(resetBody).toEqual({ password: "abc12345" }));
+    await waitFor(() =>
+      expect(resetBody).toEqual({ password: "ValidPass123" }),
+    );
     expect(updateBody).toBeDefined();
     expect(updateBody).toMatchObject({ nickname: "用户1" });
     expect(updateBody).not.toHaveProperty("password");
@@ -547,7 +559,7 @@ describe("用户表单易用性", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "编辑用户" }));
     await screen.findByRole("dialog", { name: "编辑用户" });
 
-    await userEvent.type(screen.getByLabelText(/密码/), "abc12345");
+    await userEvent.type(screen.getByLabelText(/密码/), "ValidPass123");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(
       screen.getByRole("button", { name: "确认重置并保存" }),

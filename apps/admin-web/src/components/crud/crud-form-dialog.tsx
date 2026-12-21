@@ -18,7 +18,7 @@ interface CrudFormDialogProps {
   title: ReactNode;
   description?: ReactNode;
   /** form 的 submit 事件处理函数 */
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void | Promise<void>;
   submitting: boolean;
   submitDisabled?: boolean;
   /** 表单是否有未保存修改；为真时关闭弹窗需二次确认 */
@@ -74,7 +74,12 @@ export function CrudFormDialog({
             )}
           </DialogHeader>
 
-          <form onSubmit={onSubmit} noValidate>
+          <form
+            onSubmit={(event) => {
+              void onSubmit(event);
+            }}
+            noValidate
+          >
             {children}
             <DialogFooter className={cn(footerClassName)}>
               <Button

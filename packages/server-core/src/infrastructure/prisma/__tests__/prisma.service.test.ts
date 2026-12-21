@@ -4,24 +4,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildDatabaseUrl,
+  classifyPrismaQuery,
   createSlowQueryHandler,
   DEFAULT_SLOW_QUERY_MS,
   extractPoolMetrics,
+  notifyPrismaQuery,
   PrismaService,
+  registerPrismaQueryObserver,
   resolveSlowQueryThreshold,
   SLOW_QUERY_MAX_LENGTH,
 } from "../prisma.service";
+import { requestContextStore } from "../../../common/request-context";
 
 describe("PrismaService DATABASE_URL", () => {
-  const original = process.env.DATABASE_URL;
+  const original = process.env["DATABASE_URL"];
 
   afterEach(() => {
-    if (original === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = original;
+    if (original === undefined) delete process.env["DATABASE_URL"];
+    else process.env["DATABASE_URL"] = original;
   });
 
   it("缺少 DATABASE_URL 时应直接抛错而不是回退到硬编码连接串", () => {
-    delete process.env.DATABASE_URL;
+    delete process.env["DATABASE_URL"];
 
     expect(() => new PrismaService()).toThrow("DATABASE_URL");
   });
@@ -149,9 +153,13 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query: "SELECT * FROM t WHERE id = $1", duration: 200, target: "db" });
     expect(onSlowQuery).toHaveBeenCalledTimes(1);
-    const [message] = onSlowQuery.mock.calls[0];
-    expect(message).toContain("200ms");
-    expect(message).toContain("SELECT * FROM t WHERE id = $1");
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.message).toContain("200ms");
+    expect(record.message).toContain("SELECT * FROM t WHERE id = $1");
+    expect(record.durationMs).toBe(200);
+    expect(record.thresholdMs).toBe(200);
+    expect(record.target).toBe("db");
+    expect(record.query).toBe("SELECT * FROM t WHERE id = $1");
   });
 
   it("超长 SQL 截断，避免日志被巨大的 IN 列表撑爆", () => {
@@ -161,9 +169,9 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query, duration: 10, target: "db" });
 
-    const [message] = onSlowQuery.mock.calls[0];
-    expect(message.endsWith("…")).toBe(true);
-    expect(message.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.query.endsWith("…")).toBe(true);
+    expect(record.query.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
   });
 
   it("只记录 SQL 模板，不把参数值写进日志", () => {
@@ -177,8 +185,22 @@ describe("createSlowQueryHandler", () => {
       params: '["admin-secret"]',
     } as never);
 
-    const [message] = onSlowQuery.mock.calls[0];
-    expect(message).not.toContain("admin-secret");
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.message).not.toContain("admin-secret");
+    expect(JSON.stringify(record)).not.toContain("admin-secret");
+  });
+
+  it("在请求上下文中记录 requestId，便于日志平台按请求检索", () => {
+    const onSlowQuery = vi.fn();
+    const handler = createSlowQueryHandler(1, onSlowQuery);
+
+    requestContextStore.run({ requestId: "req-123" }, () => {
+      handler({ query: "SELECT 1", duration: 5, target: "db" });
+    });
+
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.requestId).toBe("req-123");
+    expect(record.message).toContain("requestId=req-123");
   });
 });
 
@@ -204,5 +226,64 @@ describe("extractPoolMetrics", () => {
         gauges: [{ key: "prisma_pool_connections_open", value: 1 }],
       }),
     ).toBeNull();
+  });
+});
+
+describe("classifyPrismaQuery", () => {
+  it("只返回白名单内的 SQL 操作类型", () => {
+    expect(classifyPrismaQuery("SELECT * FROM sys_user")).toBe("SELECT");
+    expect(classifyPrismaQuery("  insert into t values ($1)")).toBe("INSERT");
+    expect(classifyPrismaQuery("UPDATE t SET a = $1")).toBe("UPDATE");
+    expect(classifyPrismaQuery("DELETE FROM t")).toBe("DELETE");
+    expect(classifyPrismaQuery("BEGIN")).toBe("BEGIN");
+    expect(classifyPrismaQuery("COMMIT")).toBe("COMMIT");
+    expect(classifyPrismaQuery("ROLLBACK")).toBe("ROLLBACK");
+  });
+
+  it("跳过前导注释，未知或 CTE 语句归一为 OTHER", () => {
+    expect(classifyPrismaQuery("-- 注释\nSELECT 1")).toBe("SELECT");
+    expect(classifyPrismaQuery("/* 注释 */ UPDATE t SET a = 1")).toBe("UPDATE");
+    expect(classifyPrismaQuery("WITH x AS (SELECT 1) SELECT * FROM x")).toBe(
+      "OTHER",
+    );
+    expect(classifyPrismaQuery("SHOW search_path")).toBe("OTHER");
+    expect(classifyPrismaQuery("-- 只有注释")).toBe("OTHER");
+    expect(classifyPrismaQuery("")).toBe("OTHER");
+  });
+});
+
+describe("registerPrismaQueryObserver", () => {
+  it("应通知已注册观测器，异常观测器不影响其它观测器与查询", () => {
+    const received: Array<[string, number]> = [];
+    const offBad = registerPrismaQueryObserver(() => {
+      throw new Error("observer failed");
+    });
+    const offGood = registerPrismaQueryObserver((operation, duration) => {
+      received.push([operation, duration]);
+    });
+    try {
+      notifyPrismaQuery("SELECT", 0.125);
+      notifyPrismaQuery("UPDATE", Number.NaN);
+      notifyPrismaQuery("DELETE", -1);
+    } finally {
+      offBad();
+      offGood();
+    }
+
+    expect(received).toEqual([
+      ["SELECT", 0.125],
+      ["UPDATE", 0],
+      ["DELETE", 0],
+    ]);
+  });
+
+  it("注销后不再收到通知", () => {
+    const observer = vi.fn();
+    const off = registerPrismaQueryObserver(observer);
+    off();
+
+    notifyPrismaQuery("SELECT", 0.01);
+
+    expect(observer).not.toHaveBeenCalled();
   });
 });

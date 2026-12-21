@@ -18,6 +18,7 @@ export { SysRoleModule } from "./role/sys-role.module";
 export { SysMenuModule } from "./menu/sys-menu.module";
 export { SysDeptModule } from "./dept/sys-dept.module";
 export { SysLogModule } from "./log/sys-log.module";
+export { SysFeatureFlagModule } from "./feature-flag/sys-feature-flag.module";
 
 // ── 全局守卫与权限装饰器 ──
 export { buildCoreGuardProviders } from "./guards";
@@ -36,15 +37,40 @@ export { SysRoleService } from "./role/sys-role.service";
 export { SysMenuService } from "./menu/sys-menu.service";
 export { SysDeptService } from "./dept/sys-dept.service";
 export { SysLogService } from "./log/sys-log.service";
+export { SysFeatureFlagService } from "./feature-flag/sys-feature-flag.service";
+export type { FeatureFlagUser } from "./feature-flag/sys-feature-flag.service";
+export {
+  evaluateFeatureFlag,
+  featureFlagBucket,
+} from "./feature-flag/feature-flag-evaluator";
+export type {
+  FeatureFlagContext,
+  FeatureFlagSnapshot,
+} from "./feature-flag/feature-flag-evaluator";
 export { LogRetentionService } from "./log/log-retention.service";
 export { LogCleanupTaskService } from "./log/log-cleanup-task.service";
 export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
-export { LOGIN_LOG_STATS } from "./log/login-log-writer.service";
+export {
+  LOGIN_LOG_STATS,
+  LoginLogWriter,
+} from "./log/login-log-writer.service";
+export {
+  GEO_LOOKUP_STATS,
+  notifyGeoLookup,
+  registerGeoLookupObserver,
+} from "./log/ip-location";
+export type {
+  GeoLookupObserver,
+  GeoLookupOutcome,
+  GeoLookupStats,
+} from "./log/ip-location";
 export { RBAC_CACHE_STATS } from "./rbac/rbac-cache.service";
 export {
   LOG_ARCHIVE_CONFLICT_METRIC,
   LOG_ARCHIVE_CONFLICT_METRIC_TTL_SECONDS,
+  LOG_ARCHIVE_STATS,
 } from "./log/log-retention.metrics";
+export type { LogArchiveStats } from "./log/log-retention.metrics";
 
 // ── 响应辅助 ──
 export { setAuthCookies, clearAuthCookies } from "./auth/set-auth-cookies";
@@ -113,8 +139,18 @@ export {
   OperationLogSummaryDto,
 } from "./log/dto/log-response.dto";
 export { CleanLogQueryDto } from "./log/dto/clean-log-query.dto";
-export { SensitiveAccessDto } from "./log/dto/sensitive-access.dto";
+export {
+  SensitiveFieldQueryDto,
+  SensitiveFieldsResponseDto,
+} from "./log/dto/sensitive-access.dto";
 export {
   LogCleanupTaskAcceptedDto,
   LogCleanupTaskResponseDto,
 } from "./log/dto/log-cleanup-task.dto";
+export { CreateFeatureFlagDto } from "./feature-flag/dto/create-feature-flag.dto";
+export { UpdateFeatureFlagDto } from "./feature-flag/dto/update-feature-flag.dto";
+export { ListFeatureFlagDto } from "./feature-flag/dto/list-feature-flag.dto";
+export {
+  FeatureFlagListResponseDto,
+  FeatureFlagResponseDto,
+} from "./feature-flag/dto/feature-flag-response.dto";

@@ -3,12 +3,11 @@
  *
  * 验证 PrismaService 中 $extends 扩展的变换逻辑：
  * - 软删除过滤器：查询/更新操作自动追加 deletedAt: null
- * - 审计字段自动填充：创建/更新自动注入 creatorId/updaterId
  * - ResponseTransformInterceptor：BigInt 安全序列化
  *
  * 测试策略：软删除部分直接对真实扩展的 `query.$allModels` hook 进行验证；
- * 审计字段与 ResponseTransformInterceptor 仍以纯函数模拟变换逻辑，
- * 确保其行为与生产代码意图一致。
+ * 审计字段见 `extensions/__tests__/audit-fields.extension.test.ts`（同样直测真实扩展）；
+ * ResponseTransformInterceptor 仍以纯函数模拟变换逻辑。
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -29,7 +28,9 @@ function getSoftDeleteHook(name: string) {
     string,
     (ctx: SoftDeleteHookContext) => Promise<any>
   >;
-  return hooks[name];
+  const hook = hooks[name];
+  if (!hook) throw new Error(`软删除 hook 不存在：${name}`);
+  return hook;
 }
 
 async function runSoftDeleteHook(
@@ -140,7 +141,7 @@ describe("Prisma 软删除扩展（真实扩展）", () => {
 
   it("create 不应注册为软删除 hook", () => {
     const hooks = softDeleteExtension.query.$allModels as Record<string, unknown>;
-    expect(hooks.create).toBeUndefined();
+    expect(hooks["create"]).toBeUndefined();
   });
 
   it.each(["delete", "deleteMany"])(
@@ -156,174 +157,6 @@ describe("Prisma 软删除扩展（真实扩展）", () => {
   );
 });
 
-/**
- * 模拟 PrismaService 中审计字段扩展的变换逻辑
- */
-function auditFieldTransform(
-  operation: string,
-  args: Record<string, any>,
-  ctx: { userId: bigint },
-): Record<string, any> {
-  const now = new Date();
-
-  switch (operation) {
-    case "create": {
-      const data = (args.data || {}) as Record<string, any>;
-      return {
-        ...args,
-        data: {
-          ...data,
-          creatorId: data.creatorId ?? ctx.userId,
-          createTime: data.createTime ?? now,
-        },
-      };
-    }
-    case "createMany": {
-      if (!Array.isArray(args.data)) return args;
-      return {
-        ...args,
-        data: args.data.map((item: Record<string, any>) => ({
-          ...item,
-          creatorId: item.creatorId ?? ctx.userId,
-          createTime: item.createTime ?? now,
-        })),
-      };
-    }
-    case "update": {
-      const data = (args.data || {}) as Record<string, any>;
-      return {
-        ...args,
-        data: {
-          ...data,
-          updaterId: data.updaterId ?? ctx.userId,
-          updateTime: data.updateTime ?? now,
-        },
-      };
-    }
-    case "updateMany": {
-      const data = (args.data || {}) as Record<string, any>;
-      return {
-        ...args,
-        data: {
-          ...data,
-          updaterId: data.updaterId ?? ctx.userId,
-          updateTime: data.updateTime ?? now,
-        },
-      };
-    }
-    case "upsert": {
-      const createData = (args.create || {}) as Record<string, any>;
-      const updateData = (args.update || {}) as Record<string, any>;
-      return {
-        ...args,
-        create: {
-          ...createData,
-          creatorId: createData.creatorId ?? ctx.userId,
-          createTime: createData.createTime ?? now,
-        },
-        update: {
-          ...updateData,
-          updaterId: updateData.updaterId ?? ctx.userId,
-          updateTime: updateData.updateTime ?? now,
-        },
-      };
-    }
-    default:
-      return args;
-  }
-}
-
-describe("Prisma 审计字段扩展", () => {
-  const ctx = { userId: BigInt(42) };
-
-  describe("create", () => {
-    it("应填充 creatorId 和 createTime", () => {
-      const result = auditFieldTransform(
-        "create",
-        { data: { name: "test" } },
-        ctx,
-      );
-      expect(result.data.creatorId).toBe(BigInt(42));
-      expect(result.data.createTime).toBeInstanceOf(Date);
-      expect(result.data.name).toBe("test");
-    });
-
-    it("应保留已有的 creatorId", () => {
-      const existingId = BigInt(99);
-      const result = auditFieldTransform(
-        "create",
-        { data: { name: "test", creatorId: existingId } },
-        ctx,
-      );
-      expect(result.data.creatorId).toBe(existingId);
-    });
-  });
-
-  describe("createMany", () => {
-    it("应为每条数据填充 creatorId 和 createTime", () => {
-      const result = auditFieldTransform(
-        "createMany",
-        { data: [{ name: "a" }, { name: "b" }] },
-        ctx,
-      );
-      expect(result.data).toHaveLength(2);
-      expect(result.data[0].creatorId).toBe(BigInt(42));
-      expect(result.data[1].creatorId).toBe(BigInt(42));
-      expect(result.data[0].createTime).toBeInstanceOf(Date);
-    });
-
-    it("非数组 data 应原样返回", () => {
-      const result = auditFieldTransform(
-        "createMany",
-        { data: "invalid" },
-        ctx,
-      );
-      expect(result.data).toBe("invalid");
-    });
-  });
-
-  describe("update", () => {
-    it("应填充 updaterId 和 updateTime", () => {
-      const result = auditFieldTransform(
-        "update",
-        { data: { name: "new" } },
-        ctx,
-      );
-      expect(result.data.updaterId).toBe(BigInt(42));
-      expect(result.data.updateTime).toBeInstanceOf(Date);
-    });
-  });
-
-  describe("updateMany", () => {
-    it("应填充 updaterId 和 updateTime", () => {
-      const result = auditFieldTransform(
-        "updateMany",
-        { data: { name: "new" } },
-        ctx,
-      );
-      expect(result.data.updaterId).toBe(BigInt(42));
-      expect(result.data.updateTime).toBeInstanceOf(Date);
-    });
-  });
-
-  describe("upsert", () => {
-    it("create 部分填充 creatorId, update 部分填充 updaterId", () => {
-      const result = auditFieldTransform(
-        "upsert",
-        {
-          create: { name: "new" },
-          update: { name: "updated" },
-          where: { id: 1 },
-        },
-        ctx,
-      );
-      expect(result.create.creatorId).toBe(BigInt(42));
-      expect(result.create.createTime).toBeInstanceOf(Date);
-      expect(result.update.updaterId).toBe(BigInt(42));
-      expect(result.update.updateTime).toBeInstanceOf(Date);
-    });
-  });
-});
 
 // ──────────────────────────────────────────────
 // 第二部分：ResponseTransformInterceptor BigInt 处理
@@ -354,14 +187,14 @@ describe("ResponseTransformInterceptor - BigInt 转换", () => {
       string,
       unknown
     >;
-    expect(result.id).toBe("1");
+    expect(result["id"]).toBe("1");
   });
 
   it("应转换嵌套 BigInt 为字符串", () => {
     const result = convertBigIntToString({
       user: { id: BigInt(42) },
     }) as Record<string, any>;
-    expect(result.user.id).toBe("42");
+    expect(result["user"].id).toBe("42");
   });
 
   it("应转换数组中的 BigInt", () => {
@@ -379,7 +212,7 @@ describe("ResponseTransformInterceptor - BigInt 转换", () => {
       string,
       unknown
     >;
-    expect(result.createdAt).toBe(date);
+    expect(result["createdAt"]).toBe(date);
   });
 
   it("应处理 null 和 undefined", () => {
@@ -391,7 +224,7 @@ describe("ResponseTransformInterceptor - BigInt 转换", () => {
     const obj: any = { id: BigInt(1) };
     obj.self = obj;
     const result = convertBigIntToString(obj) as any;
-    expect(result.id).toBe("1");
+    expect(result["id"]).toBe("1");
     expect(result.self).toBe("[Circular]");
   });
 

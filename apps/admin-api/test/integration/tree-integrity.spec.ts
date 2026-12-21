@@ -509,7 +509,11 @@ describe("树结构完整性", () => {
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     expect(rejected).toHaveLength(1);
-    expect(String(rejected[0].reason)).toMatch(/循环/);
+    const rejectedReason = rejected[0]?.reason;
+    if (rejectedReason === undefined) {
+      throw new Error("期望恰好有一个事务因环检测被拒绝");
+    }
+    expect(String(rejectedReason)).toMatch(/循环/);
   });
 
   it("并发父删除与子插入应只成功一个", async () => {
@@ -543,6 +547,10 @@ describe("树结构完整性", () => {
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     expect(rejected).toHaveLength(1);
-    expect(String(rejected[0].reason)).toMatch(/存在子部门|父部门不存在/);
+    const rejectedReason = rejected[0]?.reason;
+    if (rejectedReason === undefined) {
+      throw new Error("期望恰好有一个事务因父部门约束被拒绝");
+    }
+    expect(String(rejectedReason)).toMatch(/存在子部门|父部门不存在/);
   });
 });

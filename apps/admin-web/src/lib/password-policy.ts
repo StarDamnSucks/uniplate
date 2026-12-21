@@ -1,42 +1,12 @@
 /**
  * @file 前端密码策略
  *
- * 与后端 `packages/server-core/src/common/validators/password-policy.ts`
- * 保持同一份常见弱口令列表与长度/字节限制，避免「前端通过、后端 400」。
+ * 弱口令表直接复用 `@uniplate/contracts/client` 的共享契约，与后端
+ * `packages/server-core/src/common/validators/password-policy.ts` 使用同一份数据；
+ * 长度/字节限制也保持一致，避免「前端通过、后端 400」。
  */
 
-/** 常见弱口令（小写比较） */
-const COMMON_PASSWORDS = new Set([
-  "12345678",
-  "123456789",
-  "1234567890",
-  "password",
-  "password1",
-  "password123",
-  "passw0rd",
-  "p@ssw0rd",
-  "qwerty123",
-  "qwertyuiop",
-  "1q2w3e4r",
-  "1qaz2wsx",
-  "zaq12wsx",
-  "asdfghjk",
-  "admin123",
-  "admin1234",
-  "welcome1",
-  "letmein",
-  "iloveyou",
-  "monkey123",
-  "dragon123",
-  "sunshine",
-  "princess",
-  "football",
-  "baseball",
-  "master123",
-  "shadow123",
-  "superman",
-  "trustno1",
-]);
+import { isCommonPassword } from "@uniplate/contracts/client";
 
 /** bcrypt 最大有效字节数（超出会被静默截断） */
 const MAX_PASSWORD_BYTES = 72;
@@ -58,7 +28,7 @@ export function validatePassword(value: string): string | null {
   if (new TextEncoder().encode(value).length > MAX_PASSWORD_BYTES) {
     return "密码不能超过72字节";
   }
-  if (COMMON_PASSWORDS.has(value.trim().toLowerCase())) {
+  if (isCommonPassword(value)) {
     return "密码过于简单，请更换";
   }
   return null;

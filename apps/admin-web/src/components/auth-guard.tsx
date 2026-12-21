@@ -129,7 +129,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
             variant="outline"
             onClick={() => {
               clearAuth();
-              navigate("/auth/login", {
+              void navigate("/auth/login", {
                 state: { from: location },
                 replace: true,
               });
@@ -153,12 +153,12 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
           登录状态未能恢复，请尝试重新登录
         </p>
         <Button
-          onClick={() =>
-            navigate("/auth/login", {
+          onClick={() => {
+            void navigate("/auth/login", {
               state: { from: location },
               replace: true,
-            })
-          }
+            });
+          }}
         >
           返回登录
         </Button>

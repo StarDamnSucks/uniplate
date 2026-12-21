@@ -35,7 +35,7 @@ describe("LoginLogWriter", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
-    delete process.env.IP_GEO_API_URL;
+    delete process.env["IP_GEO_API_URL"];
   });
 
   it("把事件映射为统一的登录日志字段", async () => {
@@ -46,7 +46,7 @@ describe("LoginLogWriter", () => {
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     });
-    await writer.onApplicationShutdown();
+    await writer.drain();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -64,7 +64,7 @@ describe("LoginLogWriter", () => {
 
   it("缺省 status/msg/ip 时使用与表默认值一致的字段", async () => {
     writer.record({ username: "nobody" });
-    await writer.onApplicationShutdown();
+    await writer.drain();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -80,9 +80,9 @@ describe("LoginLogWriter", () => {
   it("超长用户名完整保留，不在此处截断", async () => {
     const username = "u".repeat(64);
     writer.record({ username });
-    await writer.onApplicationShutdown();
+    await writer.drain();
 
-    expect(create.mock.calls[0][0].data.username).toHaveLength(64);
+    expect(create.mock.calls[0]?.[0].data.username).toHaveLength(64);
   });
 
   it("record 同步返回，不等待数据库写入完成", async () => {
@@ -100,7 +100,7 @@ describe("LoginLogWriter", () => {
     expect(create).toHaveBeenCalledTimes(1);
 
     release({ infoId: BigInt(10) });
-    await writer.onApplicationShutdown();
+    await writer.drain();
     expect(LOGIN_LOG_STATS).toMatchObject({ written: 1, pending: 0 });
   });
 
@@ -114,7 +114,7 @@ describe("LoginLogWriter", () => {
     writer.record({ username: "admin" });
 
     let drained = false;
-    const shutdown = writer.onApplicationShutdown().then(() => {
+    const shutdown = writer.drain().then(() => {
       drained = true;
     });
     await Promise.resolve();
@@ -138,7 +138,7 @@ describe("LoginLogWriter", () => {
     try {
       writer.record({ username: "admin" });
       await vi.advanceTimersByTimeAsync(300);
-      await writer.onApplicationShutdown();
+      await writer.drain();
 
       expect(create).toHaveBeenCalledTimes(2);
       expect(LOGIN_LOG_STATS).toMatchObject({
@@ -165,7 +165,7 @@ describe("LoginLogWriter", () => {
     try {
       expect(writer.record({ username: "admin" })).toBeUndefined();
       await vi.advanceTimersByTimeAsync(700);
-      await writer.onApplicationShutdown();
+      await writer.drain();
 
       expect(create).toHaveBeenCalledTimes(3);
       expect(LOGIN_LOG_STATS).toMatchObject({
@@ -191,7 +191,7 @@ describe("LoginLogWriter", () => {
   });
 
   it("公网 IP 且配置 Geo API 时异步补全归属地", async () => {
-    process.env.IP_GEO_API_URL = "https://geo.example/{ip}";
+    process.env["IP_GEO_API_URL"] = "https://geo.example/{ip}";
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -209,7 +209,7 @@ describe("LoginLogWriter", () => {
     );
 
     writer.record({ username: "admin", ip: "8.8.8.8" });
-    await writer.onApplicationShutdown();
+    await writer.drain();
 
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({ loginLocation: "" }),
@@ -223,12 +223,12 @@ describe("LoginLogWriter", () => {
   });
 
   it("内网 IP 不外发查询也不回写", async () => {
-    process.env.IP_GEO_API_URL = "https://geo.example/{ip}";
+    process.env["IP_GEO_API_URL"] = "https://geo.example/{ip}";
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
 
     writer.record({ username: "admin", ip: "192.168.1.2" });
-    await writer.onApplicationShutdown();
+    await writer.drain();
 
     expect(fetch).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();

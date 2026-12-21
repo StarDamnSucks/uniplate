@@ -8,7 +8,8 @@
  * 本类只做编排：定时调度见 log-retention.scheduler，原生 SQL 见
  * log-archive.repository，指标见 log-retention.metrics。多副本并发由
  * 仓储每批 SQL 的 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁控制，
- * 不持有全局长锁。
+ * 不持有全局长锁；调度状态与按窗口抢占见 log-retention-state，窗口计算见
+ * log-retention-window。
  */
 
 import {
@@ -19,17 +20,33 @@ import {
   Optional,
 } from "@nestjs/common";
 import { SchedulerRegistry } from "@nestjs/schedule";
-import { getLogEnv, PrismaService, RedisService } from "@uniplate/server-core";
+import {
+  getLogEnv,
+  PrismaService,
+  recordActiveSpanError,
+  RedisService,
+  runInJobSpan,
+} from "@uniplate/server-core";
 
 import { LogArchiveRepository } from "./log-archive.repository";
 import {
   DEFAULT_BATCH_SIZE,
   DEFAULT_LOG_ARCHIVE_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_DAYS,
+  DEFAULT_LOG_RETENTION_SHUTDOWN_WAIT_MS,
+  DEFAULT_LOG_RETENTION_TIMEZONE,
   DEFAULT_MAX_BATCHES,
 } from "./log-retention.constants";
-import { LogRetentionMetrics } from "./log-retention.metrics";
+import {
+  LOG_ARCHIVE_STATS,
+  LogRetentionMetrics,
+} from "./log-retention.metrics";
 import { LogRetentionScheduler } from "./log-retention.scheduler";
+import {
+  LogRetentionStateStore,
+  type LogRetentionState,
+} from "./log-retention-state";
+import { latestDueRetentionWindow } from "./log-retention-window";
 import type {
   DomainArchiveResult,
   DomainPurgeResult,
@@ -54,6 +71,20 @@ export type {
   LogDomain,
 } from "./log-retention.types";
 
+/** 把捕获到的未知异常归一为 Error，保留原始错误消息 */
+function toError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  if (typeof error === "string") return new Error(error);
+  if (
+    typeof error === "number" ||
+    typeof error === "bigint" ||
+    typeof error === "boolean"
+  ) {
+    return new Error(String(error));
+  }
+  return new Error("日志归档失败：未知异常");
+}
+
 @Injectable()
 export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LogRetentionService.name);
@@ -66,6 +97,18 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
 
   /** 定时任务注册与关闭状态 */
   private readonly scheduler: LogRetentionScheduler;
+
+  /** 持久化调度状态与窗口抢占（Redis） */
+  private readonly stateStore: LogRetentionStateStore;
+
+  /** 当前进程内在途的保留任务（用于同进程去重与关闭等待） */
+  private inFlight: Promise<void> | null = null;
+
+  /** 最近一次读取/写入的持久化状态 */
+  private state: LogRetentionState | null = null;
+
+  /** 关闭时等待在途批次的上限（毫秒，测试可调整） */
+  private shutdownWaitMs = DEFAULT_LOG_RETENTION_SHUTDOWN_WAIT_MS;
 
   /** 单次调度的最大尝试次数（含首次） */
   private static readonly RETRY_MAX_ATTEMPTS = 3;
@@ -87,6 +130,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
   ) {
     this.repository = new LogArchiveRepository(prisma);
     this.metrics = new LogRetentionMetrics(redis);
+    this.stateStore = new LogRetentionStateStore(redis);
     this.scheduler = new LogRetentionScheduler(
       () => this.handleCron(),
       schedulerRegistry,
@@ -103,23 +147,227 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     this.scheduler.onModuleDestroy();
   }
 
+  /**
+   * 启动时检测错过的调度窗口并补跑
+   *
+   * 由应用入口在开始监听后调用（不阻塞启动）。最近到期窗口已成功则跳过；
+   * 多个实例同时启动时由窗口抢占保证只有一个执行。
+   */
+  async catchUpMissedWindow(): Promise<void> {
+    if (this.scheduler.isStopped) return;
+    const env = getLogEnv();
+    const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
+    if (days <= 0) return;
+    const timeZone =
+      env.LOG_RETENTION_TIMEZONE ?? DEFAULT_LOG_RETENTION_TIMEZONE;
+    const windowKey = latestDueRetentionWindow(new Date(), timeZone);
+    await this.runForWindow(windowKey, "catch-up");
+  }
+
+  /**
+   * 等待在途保留任务结束（上限 shutdownWaitMs）
+   *
+   * 入口层在释放 Prisma/Redis 之前调用：先停止后续调度，再等待当前批次
+   * 完成（仓储会在批次间看到停止标记后提前结束）。超时只告警不抛错，
+   * 让优雅关闭继续；后续重试由下一次启动或次日窗口补齐。
+   */
+  async drain(): Promise<void> {
+    this.scheduler.onModuleDestroy();
+    const inFlight = this.inFlight;
+    if (!inFlight) return;
+
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const outcome = await Promise.race([
+        inFlight.then(
+          () => "done" as const,
+          () => "failed" as const,
+        ),
+        new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), this.shutdownWaitMs);
+          timer.unref?.();
+        }),
+      ]);
+      if (outcome === "timeout") {
+        this.logger.warn(
+          `等待日志归档批次结束超时（${this.shutdownWaitMs}ms），继续关闭流程`,
+        );
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** 定时任务入口：在线归档与归档表清理各自独立重试 */
   async handleCron(): Promise<void> {
+    if (this.scheduler.isStopped) return;
+    const env = getLogEnv();
+    const timeZone =
+      env.LOG_RETENTION_TIMEZONE ?? DEFAULT_LOG_RETENTION_TIMEZONE;
+    const windowKey = latestDueRetentionWindow(new Date(), timeZone);
+    await this.runForWindow(windowKey, "scheduled");
+  }
+
+  /**
+   * 在 job span 内按窗口执行保留任务（同进程内并发调用去重）
+   *
+   * @param windowKey - 调度窗口 YYYY-MM-DD
+   * @param trigger - 触发来源：定时器或启动补跑
+   */
+  private runForWindow(
+    windowKey: string,
+    trigger: "scheduled" | "catch-up",
+  ): Promise<void> {
+    if (this.scheduler.isStopped) return Promise.resolve();
+    if (this.inFlight) return this.inFlight;
+
+    // 一次触发包成一个 job span，日志按 trace_id/span_id/job_run_id 串联
+    const run = runInJobSpan(
+      {
+        name: "log-retention",
+        type: "scheduled",
+        attributes: {
+          "log.retention.trigger": trigger,
+          "log.retention.window": windowKey,
+        },
+      },
+      async () => {
+        await this.executeWindow(windowKey, trigger);
+      },
+    );
+    const tracked = run.finally(() => {
+      this.inFlight = null;
+    });
+    this.inFlight = tracked;
+    return tracked;
+  }
+
+  /**
+   * 按窗口执行一次保留任务
+   *
+   * 顺序：读取持久化状态 → 已完成则跳过 → 抢占窗口 → 归档/清理（可协作停止）
+   * → 成功持久化窗口并保留抢占直至 TTL；失败/关闭中止时释放抢占以便重试。
+   *
+   * @param windowKey - 调度窗口 YYYY-MM-DD
+   * @param trigger - 触发来源
+   */
+  private async executeWindow(
+    windowKey: string,
+    trigger: "scheduled" | "catch-up",
+  ): Promise<void> {
     const env = getLogEnv();
     const days = env.LOG_RETENTION_DAYS ?? DEFAULT_LOG_RETENTION_DAYS;
     // 0 表示关闭整套自动保留任务（在线归档与归档表清理）
     if (days <= 0) return;
 
-    await this.runWithRetry("定时归档过期日志失败", () => this.cleanup(days));
+    const state = await this.stateStore.load();
+    if (state) this.applyState(state);
+    if (state?.lastSuccessWindow && state.lastSuccessWindow >= windowKey) {
+      this.logger.log(`日志保留窗口 ${windowKey} 已完成，跳过重复执行`);
+      return;
+    }
 
-    // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
-    const archiveDays =
-      env.LOG_ARCHIVE_RETENTION_DAYS ?? DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
-    if (archiveDays <= 0) return;
+    const claim = await this.stateStore.claimWindow(windowKey);
+    if (!claim.claimed) {
+      this.logger.log(`日志保留窗口 ${windowKey} 正由其他实例处理，跳过`);
+      return;
+    }
+    if (trigger === "catch-up") {
+      this.metrics.recordCatchUp();
+    }
 
-    await this.runWithRetry("定时清理归档日志失败", () =>
-      this.purgeArchives(archiveDays),
-    );
+    const startedAtMs = Date.now();
+    this.metrics.beginRun(startedAtMs);
+    let succeeded = false;
+    let aborted = false;
+    let failureMessage: string | undefined;
+    try {
+      const archive = await this.runWithRetry(
+        "定时归档过期日志失败",
+        () =>
+          this.cleanup(days, () => this.scheduler.isStopped),
+      );
+      if (archive.value) {
+        this.metrics.recordArchived(
+          archive.value.operationLogs,
+          archive.value.loginLogs,
+        );
+      }
+      if (archive.error !== undefined) {
+        failureMessage = toError(archive.error).message;
+      }
+      aborted = this.scheduler.isStopped;
+
+      // 归档表清理独立执行：在线归档失败不应阻止已过期的归档数据被清除
+      let purgeOk = true;
+      const archiveDays =
+        env.LOG_ARCHIVE_RETENTION_DAYS ??
+        DEFAULT_LOG_ARCHIVE_RETENTION_DAYS;
+      if (!aborted && archiveDays > 0) {
+        const purge = await this.runWithRetry(
+          "定时清理归档日志失败",
+          () =>
+            this.purgeArchives(archiveDays, () => this.scheduler.isStopped),
+        );
+        if (purge.value) {
+          this.metrics.recordPurged(
+            purge.value.operationLogs,
+            purge.value.loginLogs,
+          );
+        }
+        if (purge.error !== undefined) {
+          failureMessage ??= toError(purge.error).message;
+        }
+        purgeOk = purge.ok;
+        aborted = aborted || this.scheduler.isStopped;
+      }
+      succeeded = archive.ok && purgeOk && !aborted;
+    } catch (error) {
+      // 状态/指标等非重试路径的意外异常同样兜底，避免定时任务崩溃
+      this.logger.error(
+        "定时归档任务异常",
+        error instanceof Error ? error.stack : String(error),
+      );
+      failureMessage ??= toError(error).message;
+    } finally {
+      const finishedAtMs = Date.now();
+      this.metrics.finishRun(startedAtMs, succeeded, finishedAtMs);
+      if (succeeded) {
+        this.state = {
+          ...(this.state ?? {}),
+          version: 1,
+          lastSuccessWindow: windowKey,
+          lastSuccessAtMs: finishedAtMs,
+        };
+        await this.stateStore.save(this.state);
+      } else {
+        const failed = failureMessage !== undefined || !aborted;
+        if (failed) {
+          this.metrics.recordFailure();
+          this.state = {
+            ...(this.state ?? {}),
+            version: 1,
+            lastFailureWindow: windowKey,
+            lastFailureAtMs: finishedAtMs,
+            lastFailureMessage: (failureMessage ?? "未知错误").slice(0, 500),
+          };
+          await this.stateStore.save(this.state);
+        }
+        // 失败或关闭中止都释放本窗口抢占，允许其他实例/下次启动重试
+        await this.stateStore.releaseClaim(windowKey, claim.token);
+      }
+    }
+  }
+
+  /** 把持久化状态同步到进程内统计（最近成功时间跨重启保留） */
+  private applyState(state: LogRetentionState): void {
+    this.state = state;
+    if (state.lastSuccessAtMs !== undefined) {
+      const persistedSeconds = Math.floor(state.lastSuccessAtMs / 1000);
+      if (persistedSeconds > LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds) {
+        LOG_ARCHIVE_STATS.lastSuccessTimestampSeconds = persistedSeconds;
+      }
+    }
   }
 
   /**
@@ -131,28 +379,35 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    * @param failureMessage - 失败日志文案
    * @param task - 要执行的任务
    */
-  private async runWithRetry(
+  private async runWithRetry<T>(
     failureMessage: string,
-    task: () => Promise<unknown>,
-  ): Promise<void> {
+    task: () => Promise<T>,
+  ): Promise<{ ok: boolean; value?: T; error?: unknown }> {
+    let lastError: unknown;
     for (
       let attempt = 1;
       attempt <= LogRetentionService.RETRY_MAX_ATTEMPTS;
       attempt++
     ) {
-      if (this.scheduler.isStopped) return;
+      if (this.scheduler.isStopped) return { ok: false, error: lastError };
       try {
-        await task();
-        return;
+        const value = await task();
+        return { ok: true, value };
       } catch (error) {
+        lastError = error;
         this.logger.error(
           failureMessage,
           error instanceof Error ? error.stack : String(error),
         );
-        if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) return;
+        if (attempt === LogRetentionService.RETRY_MAX_ATTEMPTS) {
+          // 异常已由重试循环兜底，但 span 仍应体现任务最终失败
+          recordActiveSpanError(error);
+          return { ok: false, error };
+        }
         await this.sleep(LogRetentionService.RETRY_BASE_DELAY_MS * attempt);
       }
     }
+    return { ok: false, error: lastError };
   }
 
   /**
@@ -160,13 +415,16 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    *
    * @param retentionDays - 在线表保留天数（必须大于 0）
    */
-  async cleanup(retentionDays: number): Promise<LogCleanupResult> {
+  async cleanup(
+    retentionDays: number,
+    shouldStop?: () => boolean,
+  ): Promise<LogCleanupResult> {
     if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
       throw new Error("retentionDays 必须为大于 0 的数字");
     }
 
     const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
-    return this.archiveBefore(cutoff);
+    return this.archiveBefore(cutoff, { shouldStop });
   }
 
   /**
@@ -184,8 +442,10 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     cutoff: Date,
     options?: {
       domains?: LogDomain[];
-      scope?: LogArchiveScope;
+      scope?: LogArchiveScope | undefined;
       onProgress?: (progress: LogCleanupProgress) => void;
+      /** 协作停止检查：完成当前批次后不再开启下一批（关闭时使用） */
+      shouldStop?: (() => boolean) | undefined;
     },
   ): Promise<LogCleanupResult> {
     const domains = new Set<LogDomain>(
@@ -222,6 +482,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
           maxBatches,
           options?.scope?.operation,
           this.wrapProgress("operation", options?.onProgress),
+          options?.shouldStop,
         );
       } catch (error) {
         firstError = error;
@@ -232,7 +493,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (domains.has("login")) {
+    if (domains.has("login") && !options?.shouldStop?.()) {
       try {
         logins = await this.repository.archiveLoginLogs(
           cutoff,
@@ -240,6 +501,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
           maxBatches,
           options?.scope?.loginUsernames,
           this.wrapProgress("login", options?.onProgress),
+          options?.shouldStop,
         );
       } catch (error) {
         firstError ??= error;
@@ -251,7 +513,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (firstError) {
-      throw firstError;
+      throw toError(firstError);
     }
 
     await this.reportConflict("操作日志", operations.conflicted);
@@ -294,13 +556,16 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    *
    * @param retentionDays - 归档表保留天数（必须大于 0）
    */
-  async purgeArchives(retentionDays: number): Promise<LogArchivePurgeResult> {
+  async purgeArchives(
+    retentionDays: number,
+    shouldStop?: () => boolean,
+  ): Promise<LogArchivePurgeResult> {
     if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
       throw new Error("retentionDays 必须为大于 0 的数字");
     }
 
     const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
-    return this.purgeArchiveBefore(cutoff);
+    return this.purgeArchiveBefore(cutoff, shouldStop);
   }
 
   /**
@@ -311,7 +576,10 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
    *
    * @param cutoff - 归档截止时间（archived_at 早于该时间的行被删除）
    */
-  async purgeArchiveBefore(cutoff: Date): Promise<LogArchivePurgeResult> {
+  async purgeArchiveBefore(
+    cutoff: Date,
+    shouldStop?: () => boolean,
+  ): Promise<LogArchivePurgeResult> {
     const env = getLogEnv();
     const batchSize = env.LOG_ARCHIVE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE;
     const maxBatches = env.LOG_ARCHIVE_MAX_BATCHES ?? DEFAULT_MAX_BATCHES;
@@ -326,6 +594,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
         cutoff,
         batchSize,
         maxBatches,
+        shouldStop,
       );
     } catch (error) {
       firstError = error;
@@ -336,12 +605,15 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      login = await this.repository.purgeArchiveDomain(
-        "login",
-        cutoff,
-        batchSize,
-        maxBatches,
-      );
+      if (!shouldStop?.()) {
+        login = await this.repository.purgeArchiveDomain(
+          "login",
+          cutoff,
+          batchSize,
+          maxBatches,
+          shouldStop,
+        );
+      }
     } catch (error) {
       firstError ??= error;
       this.logger.error(
@@ -351,7 +623,7 @@ export class LogRetentionService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (firstError) {
-      throw firstError;
+      throw toError(firstError);
     }
 
     this.logger.log(

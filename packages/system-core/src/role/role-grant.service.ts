@@ -32,8 +32,9 @@ export class RoleGrantService {
   /**
    * 创建角色前的授权边界校验
    *
-   * dataScope=1（全部数据）与 dataScope=2（自定义，即使暂未选部门）
-   * 都属于数据授权，不能仅凭 role:add 创建，否则可绕过 role:grant 的授权边界。
+   * 除 dataScope=5（仅本人）外都属于数据授权：1（全部）、2（自定义，
+   * 即使暂未选部门）、3（本部门）、4（本部门及以下）都会放宽数据可见范围，
+   * 不能仅凭 role:add 创建，否则可绕过 role:grant 的授权边界。
    * 与 assignDepts 保持一致：create 携带部门同样属于数据授权，
    * 非超管不能借 role:add 创建覆盖自己不可见部门的角色。
    *
@@ -46,13 +47,13 @@ export class RoleGrantService {
     deptIds: string[] | undefined,
     currentUser: CurrentUser,
   ): Promise<void> {
-    const needsGrant =
-      dataScope === 1 || dataScope === 2 || (deptIds?.length ?? 0) > 0;
+    // 只有「仅本人」不扩大数据边界，其余范围（含 3/4）都必须具备授权权限
+    const needsGrant = dataScope !== 5 || (deptIds?.length ?? 0) > 0;
     if (
       needsGrant &&
       !(await this.authz.hasPermission(currentUser, "system:role:grant"))
     ) {
-      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "创建全部/自定义数据权限角色需要 system:role:grant 权限" });
+      throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "创建非仅本人数据权限角色需要 system:role:grant 权限" });
     }
     if (deptIds?.length && dataScope !== 2) {
       throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "仅自定义数据权限可分配部门" });
@@ -215,7 +216,8 @@ export class RoleGrantService {
    */
   async getRoleMenus(roleId: bigint, currentUser: CurrentUser) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -269,7 +271,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ): Promise<string[]> {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -332,7 +335,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -381,7 +385,8 @@ export class RoleGrantService {
     currentUser: CurrentUser,
   ) {
     const role = await findOrThrow(
-      (args) => this.prisma.sysRole.findUnique(args),
+      (args: Prisma.SysRoleFindUniqueArgs) =>
+        this.prisma.sysRole.findUnique(args),
       { roleId },
       "角色",
     );
@@ -400,10 +405,14 @@ export class RoleGrantService {
       // 在同一事务内锁定菜单行，防止校验通过后被并发软删产生脏授权
       if (uniqueMenuIds.length > 0) {
         const rows = await tx.$queryRaw<
-          Array<{ menu_id: bigint; permission: string | null }>
+          Array<{
+            menu_id: bigint;
+            permission: string | null;
+            creator_id: bigint | null;
+          }>
         >(
           Prisma.sql`
-            SELECT menu_id, permission
+            SELECT menu_id, permission, creator_id
             FROM sys_menu
             WHERE menu_id IN (${Prisma.join(
               uniqueMenuIds.map((id) => BigInt(id)),
@@ -422,6 +431,26 @@ export class RoleGrantService {
           );
           if (missing.length > 0) {
             throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能授予自身不具备的权限" });
+          }
+
+          // 不能把他人的、自己也看不到的菜单（如未分配入口、隐藏页面）
+          // 分配给可管理的角色：只允许自己创建的菜单或已授权给自身角色的菜单。
+          const notOwned = rows.filter(
+            (row) =>
+              row.creator_id == null ||
+              String(row.creator_id) !== currentUser.id,
+          );
+          if (notOwned.length > 0) {
+            const visibleMenuIds = await this.authz.getVisibleMenuIds(
+              currentUser,
+              notOwned.map((row) => row.menu_id),
+            );
+            const invisible = notOwned.filter(
+              (row) => !visibleMenuIds.has(String(row.menu_id)),
+            );
+            if (invisible.length > 0) {
+              throw new ForbiddenException({ code: ERROR_CODES.ROLE_FORBIDDEN, message: "不能分配自己未创建或不可见的菜单" });
+            }
           }
         }
       }

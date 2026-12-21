@@ -80,7 +80,7 @@ describe("用户管理集成测试", () => {
     it("创建用户应返回 userId", async () => {
       const r = await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: ts(), nickname: "测", password: "Abc12345" });
+        .send({ username: ts(), nickname: "测", password: "ValidPass123" });
       expect(r.status).toBe(201);
       expect(r.body.data.userId).toBeDefined();
     });
@@ -89,7 +89,7 @@ describe("用户管理集成测试", () => {
       const r = await request(app.getHttpServer()).post("/sys-users").send({
         username: ts(),
         nickname: "全",
-        password: "Abc12345",
+        password: "ValidPass123",
         email: "a@b.com",
       });
       expect(r.status).toBe(201);
@@ -109,7 +109,7 @@ describe("用户管理集成测试", () => {
         .send({
           username: ts(),
           nickname: "R",
-          password: "Abc12345",
+          password: "ValidPass123",
           roleIds: [String(role.roleId)],
         });
       expect(r.status).toBe(201);
@@ -124,10 +124,10 @@ describe("用户管理集成测试", () => {
       const u = ts();
       await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: u, nickname: "A", password: "Abc12345" });
+        .send({ username: u, nickname: "A", password: "ValidPass123" });
       const r = await request(app.getHttpServer())
         .post("/sys-users")
-        .send({ username: u, nickname: "B", password: "Abc12345" });
+        .send({ username: u, nickname: "B", password: "ValidPass123" });
       expect(r.status).toBe(409);
     });
 
@@ -185,7 +185,7 @@ describe("用户管理集成测试", () => {
         .send({
           username: "x".repeat(100),
           nickname: "超长",
-          password: "Abc12345",
+          password: "ValidPass123",
         });
       expect(r.status).toBe(400);
     });
@@ -274,6 +274,77 @@ describe("用户管理集成测试", () => {
   });
 
   // ===================================================================
+  // Sensitive fields
+  // ===================================================================
+
+  describe("GET /sys-users/:id/sensitive", () => {
+    it("列表掩码 PII，敏感字段接口返回完整值并写审计", async () => {
+      const username = ts();
+      const created = await request(app.getHttpServer())
+        .post("/sys-users")
+        .send({
+          username,
+          nickname: "敏感字段",
+          password: "ValidPass123",
+          email: "alice@example.com",
+          phoneNumber: "13800138000",
+        });
+      expect(created.status).toBe(201);
+      const userId = created.body.data.userId as string;
+      // 写入响应同样只返回掩码值
+      expect(created.body.data.email).toBe("a***@example.com");
+
+      const list = await request(app.getHttpServer())
+        .get("/sys-users")
+        .query({ keyword: username, pageNum: 1, pageSize: 10 });
+      const row = list.body.data.rows.find(
+        (item: { userId: string }) => item.userId === userId,
+      );
+      expect(row.email).toBe("a***@example.com");
+      expect(row.phoneNumber).toBe("138****8000");
+
+      const reveal = await request(app.getHttpServer()).get(
+        `/sys-users/${userId}/sensitive`,
+      );
+      expect(reveal.status).toBe(200);
+      expect(reveal.body.data.fields).toEqual({
+        email: "alice@example.com",
+        phoneNumber: "13800138000",
+        loginIp: null,
+      });
+
+      // 审计由服务端读取路径写入：操作日志里能找到本次查看
+      const audit = await prisma.sysOperationLog.findFirst({
+        where: {
+          requestModule: "敏感信息查看",
+          operationParam: { contains: `"targetId":"${userId}"` },
+        },
+        orderBy: { operationId: "desc" },
+      });
+      expect(audit).toBeTruthy();
+      expect(audit?.username).toBe(TEST_USER.username);
+      // 审计里不落明文
+      expect(audit?.operationParam).not.toContain("alice@example.com");
+      expect(audit?.operationResult).not.toContain("alice@example.com");
+
+      const single = await request(app.getHttpServer())
+        .get(`/sys-users/${userId}/sensitive`)
+        .query({ field: "email" });
+      expect(single.body.data.fields).toEqual({ email: "alice@example.com" });
+
+      const invalid = await request(app.getHttpServer())
+        .get(`/sys-users/${userId}/sensitive`)
+        .query({ field: "password" });
+      expect(invalid.status).toBe(400);
+
+      const missing = await request(app.getHttpServer()).get(
+        "/sys-users/999999999/sensitive",
+      );
+      expect(missing.status).toBe(404);
+    });
+  });
+
+  // ===================================================================
   // Update
   // ===================================================================
 
@@ -342,7 +413,7 @@ describe("用户管理集成测试", () => {
       for (let i = 0; i < count; i++) {
         const r = await request(app.getHttpServer())
           .post("/sys-users")
-          .send({ username: ts(), nickname: `批量${i}`, password: "Abc12345" });
+          .send({ username: ts(), nickname: `批量${i}`, password: "ValidPass123" });
         expect(r.status, `创建用户失败: ${JSON.stringify(r.body)}`).toBe(201);
         ids.push(String(r.body.data.userId));
       }
@@ -371,6 +442,9 @@ describe("用户管理集成测试", () => {
 
     it("并发删除其中一名用户时应整体回滚并返回 404", async () => {
       const [keptId, deletedId] = await createUsers(2);
+      if (keptId === undefined || deletedId === undefined) {
+        throw new Error("创建用户失败：未返回用户 ID");
+      }
       // 显式置为启用，便于断言失败回滚后状态未被修改
       await prisma.sysUser.updateMany({
         where: { userId: { in: [BigInt(keptId), BigInt(deletedId)] } },

@@ -109,8 +109,9 @@ export class LogDispatcher<T> {
   /**
    * 默认关闭等待上限
    *
-   * 与 API 的优雅关闭窗口（`API_STOP_GRACE_PERIOD`，默认 45s）对齐并留出
-   * 余量：数据库长时间不可用时不能把关闭流程拖到被 SIGKILL。
+   * 与 API 的优雅关闭窗口（`API_STOP_GRACE_PERIOD`，默认 60s = 请求超时 30s +
+   * 并发 drain 20s + 10s 余量）对齐并留出余量：数据库长时间不可用时不能把
+   * 关闭流程拖到被 SIGKILL。
    */
   static readonly DEFAULT_SHUTDOWN_TIMEOUT_MS = 20_000;
 
@@ -123,7 +124,7 @@ export class LogDispatcher<T> {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
   private readonly stats: LogDispatcherStats;
-  private readonly spool?: LogSpool<T>;
+  private readonly spool: LogSpool<T> | undefined;
   private replayPromise?: Promise<void>;
   /** 是否正在扫描 / 重放 spool */
   private replayPending = false;

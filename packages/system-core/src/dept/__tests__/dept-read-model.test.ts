@@ -102,8 +102,8 @@ describe("toDeptTree", () => {
     ]);
 
     expect(tree.map((node) => node.deptName)).toEqual(["总部", "分部"]);
-    expect(tree[0].deptId).toBe("1");
-    expect(tree[0].children.map((node) => node.deptName)).toEqual([
+    expect(tree[0]?.deptId).toBe("1");
+    expect(tree[0]?.children.map((node) => node.deptName)).toEqual([
       "研发",
       "市场",
     ]);
@@ -127,8 +127,8 @@ describe("toDeptOptionTree", () => {
     ]);
 
     expect(tree).toHaveLength(1);
-    expect(tree[0].deptId).toBe("1");
-    expect(tree[0].parentId).toBe("0");
-    expect(tree[0].children.map((node) => node.deptName)).toEqual(["研发"]);
+    expect(tree[0]?.deptId).toBe("1");
+    expect(tree[0]?.parentId).toBe("0");
+    expect(tree[0]?.children.map((node) => node.deptName)).toEqual(["研发"]);
   });
 });

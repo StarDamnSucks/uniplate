@@ -19,9 +19,9 @@ function buildMenuMetaInfo(icon: string, baseMetaInfo?: string | null): string {
   const metaInfo = parseMenuMeta(baseMetaInfo);
   const trimmedIcon = icon.trim();
   if (trimmedIcon) {
-    metaInfo.icon = trimmedIcon;
+    metaInfo["icon"] = trimmedIcon;
   } else {
-    delete metaInfo.icon;
+    delete metaInfo["icon"];
   }
   return JSON.stringify(metaInfo);
 }
@@ -93,7 +93,7 @@ export type MenuFormValues = z.infer<typeof menuFormSchema>;
 /** 构建菜单提交数据；可空字段用 null/空串显式清空 */
 export function buildMenuPayload(
   values: MenuFormValues,
-  options?: { baseMetaInfo?: string | null },
+  options?: { baseMetaInfo?: string | null | undefined },
 ) {
   return {
     menuName: values.menuName.trim(),

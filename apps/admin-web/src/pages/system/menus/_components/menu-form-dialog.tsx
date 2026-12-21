@@ -54,7 +54,7 @@ interface MenuFormDialogProps {
   /** 全部菜单（用于父级菜单下拉选项） */
   allMenus: SysMenu[];
   /** 创建子菜单时的父级 ID（仅在创建子菜单时使用） */
-  createSubParentId?: string;
+  createSubParentId?: string | undefined;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -93,7 +93,7 @@ export function MenuFormDialog({
 
     if (isEdit && selectedMenu) {
       const meta = parseMenuMeta(selectedMenu.metaInfo);
-      const menuIcon = typeof meta.icon === "string" ? meta.icon : "";
+      const menuIcon = typeof meta["icon"] === "string" ? meta["icon"] : "";
 
       form.reset({
         menuName: selectedMenu.menuName ?? "",
@@ -136,7 +136,7 @@ export function MenuFormDialog({
     form,
     onSuccess,
     errorMessage: "保存菜单失败",
-    submit: async (values) => {
+    submit: async (values, { idempotencyKey }) => {
       const payload = buildMenuPayload(values, {
         baseMetaInfo: isEdit ? selectedMenu?.metaInfo : null,
       });
@@ -145,7 +145,7 @@ export function MenuFormDialog({
         await updateMenu(selectedMenu.menuId, payload);
         toast.success("菜单更新成功");
       } else {
-        await createMenu(payload);
+        await createMenu(payload, idempotencyKey);
         toast.success("菜单创建成功");
       }
     },

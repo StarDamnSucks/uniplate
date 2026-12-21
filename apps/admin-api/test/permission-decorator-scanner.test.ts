@@ -84,4 +84,23 @@ describe("extractRouteDeclarations", () => {
     expect(routes.some((route) => route.path === "commented")).toBe(false);
     expect(routes.some((route) => route.path === "blocked")).toBe(false);
   });
+
+  it("应展开数组形式的多个路由路径", () => {
+    const source = `
+import { Controller, Get } from "@nestjs/common";
+
+@Controller("sys-demo")
+export class MultiRouteController {
+  @Get(["health", "health/ready"])
+  async health() {}
+}
+`;
+    const declarations = extractRouteDeclarations(
+      source,
+      "multi-route.controller.ts",
+    );
+    expect(
+      declarations.map((route) => `${route.method} ${route.fullPath}`),
+    ).toEqual(["get /sys-demo/health", "get /sys-demo/health/ready"]);
+  });
 });

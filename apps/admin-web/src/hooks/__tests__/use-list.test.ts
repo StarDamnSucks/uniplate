@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from "@testing-library/react";
+import { itemAt } from "@test/array";
 import { useList } from "../use-list";
 
 describe("useList", () => {
@@ -55,7 +56,7 @@ describe("useList", () => {
     renderHook(() => useList({ fetcher: mockFetcher }));
 
     await waitFor(() => expect(mockFetcher).toHaveBeenCalled());
-    expect(mockFetcher.mock.calls[0][0]).toBeInstanceOf(AbortSignal);
+    expect(itemAt(mockFetcher.mock.calls, 0)[0]).toBeInstanceOf(AbortSignal);
   });
 
   it("refresh 应重新请求", async () => {

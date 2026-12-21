@@ -25,12 +25,18 @@ import { PERMISSIONS_KEY } from "./require-permissions.decorator";
 import { ANY_PERMISSIONS_KEY } from "./require-any-permissions.decorator";
 import { PrismaService } from "@uniplate/server-core";
 import { RedisService } from "@uniplate/server-core";
+import type { CurrentUser } from "@uniplate/server-core";
 import {
   REDIS_KEYS,
   CACHE_TTL,
   withTtlJitter,
 } from "@uniplate/server-core";
 import { findUserPermissions } from "./queries/permission-query";
+
+/** 权限守卫只需当前用户的主键与管理员标记 */
+interface PermissionRequest {
+  user?: Pick<CurrentUser, "id" | "isAdmin">;
+}
 
 /**
  * 权限守卫
@@ -74,7 +80,7 @@ export class PermissionsGuard implements CanActivate {
     }
 
     // 获取当前请求中的用户信息（由 JWT 策略注入）
-    const { user } = context.switchToHttp().getRequest();
+    const { user } = context.switchToHttp().getRequest<PermissionRequest>();
     if (!user) {
       // 有权限要求但无用户信息，说明认证未通过，返回 401 而非 403
       throw new UnauthorizedException({ code: ERROR_CODES.UNAUTHORIZED, message: "未认证的请求" });

@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import path from "path";
+import { loadTsconfigAliases } from "../../scripts/lib/tsconfig-aliases.mjs";
 
 /** 开发服务器端口，可由 E2E 等场景覆盖，避免与并行任务冲突 */
 const webPort = Number(process.env.VITE_PORT) || 8081;
@@ -12,9 +12,7 @@ const apiProxyTarget =
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-    },
+    alias: loadTsconfigAliases(new URL("./tsconfig.json", import.meta.url)),
   },
   build: {
     target: "es2022",

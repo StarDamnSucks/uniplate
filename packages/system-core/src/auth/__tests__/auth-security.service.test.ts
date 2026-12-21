@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ACCOUNT_LOCKOUT_TTL,
+  BCRYPT_SALT_ROUNDS,
   LOGIN_LOCKOUT_TTL,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
@@ -82,6 +83,16 @@ describe("AuthSecurityService CSRF Token 生成", () => {
     expect(redis.set).not.toHaveBeenCalled();
     expect(redis.del).not.toHaveBeenCalled();
     expect(redis.getClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("AuthSecurityService Timing Attack dummy hash", () => {
+  it("dummy hash 的 bcrypt 成本应与新密码哈希一致", () => {
+    const service = new AuthSecurityService(createRedisMock().redis as any);
+    const cost = Number(service.getDummyHash().split("$")[2]);
+
+    expect(cost).toBe(BCRYPT_SALT_ROUNDS);
+    expect(cost).toBeGreaterThanOrEqual(12);
   });
 });
 

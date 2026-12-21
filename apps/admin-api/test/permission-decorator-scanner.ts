@@ -8,6 +8,9 @@
  * 数据库/应用实例的情况下跑通（单测/CI quality job）。
  */
 
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import * as path from "node:path";
+
 /** 单个路由装饰器声明 */
 export interface RouteDeclaration {
   /** 控制器类名所在文件 */
@@ -51,7 +54,28 @@ function parenDelta(text: string): number {
 
 /** 提取装饰器参数中的字符串字面量 */
 function quotedArgs(text: string): string[] {
-  return [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  return [...text.matchAll(/"([^"]+)"/g)]
+    .map((match) => match[1])
+    .filter((arg): arg is string => arg !== undefined);
+}
+
+/**
+ * 把装饰器里的路径参数展开为具体路径列表。
+ *
+ * Nest 允许 `@Get(["health", "health/ready"])` 这样的数组写法一次声明
+ * 多条路由；只取第一个字面量会让门禁漏掉其余路径。
+ */
+function decoratorPaths(argsText: string): string[] {
+  const paths = quotedArgs(argsText);
+  return paths.length > 0 ? paths : [""];
+}
+
+/** 拼接控制器前缀与路由路径，去掉多余斜杠 */
+function joinRoutePath(controllerPath: string, routePath: string): string {
+  const segments = [controllerPath, routePath]
+    .flatMap((segment) => segment.split("/"))
+    .filter((segment) => segment.length > 0);
+  return `/${segments.join("/")}`;
 }
 
 /**
@@ -72,9 +96,9 @@ export function extractRouteDeclarations(
   const declarations: RouteDeclaration[] = [];
 
   const controllerMatch = /@Controller\(([^)]*)\)/.exec(lines.join("\n"));
-  const controllerPath = controllerMatch
-    ? (quotedArgs(controllerMatch[1])[0] ?? "")
-    : "";
+  const controllerPaths = controllerMatch
+    ? decoratorPaths(controllerMatch[1] ?? "")
+    : [""];
 
   /** 当前装饰器块中的完整装饰器文本 */
   let block: string[] = [];
@@ -89,36 +113,43 @@ export function extractRouteDeclarations(
     if (block.length === 0) return;
     const routeIndex = block.findIndex((text) => ROUTE_DECORATOR.test(text));
     if (routeIndex >= 0) {
-      const matched = ROUTE_DECORATOR.exec(block[routeIndex])!;
-      const routeArgs = matched[2];
-      const permissionDecorator = block.find((text) =>
-        text.startsWith("@RequirePermissions("),
-      );
-      const anyDecorator = block.find((text) =>
-        text.startsWith("@RequireAnyPermissions("),
-      );
-      const routePath = quotedArgs(routeArgs)[0] ?? "";
-      declarations.push({
-        file,
-        controllerPath,
-        method: matched[1].toLowerCase(),
-        path: routePath,
-        fullPath: `/${[controllerPath, routePath]
-          .filter((segment) => segment.length > 0)
-          .join("/")}`,
-        isPublic: block.some((text) => text.startsWith("@Public()")),
-        permissions: permissionDecorator
-          ? quotedArgs(permissionDecorator)
-          : [],
-        anyPermissions: anyDecorator ? quotedArgs(anyDecorator) : [],
-        line: blockStart + routeIndex,
-      });
+      const decorator = block[routeIndex];
+      const matched =
+        decorator === undefined ? null : ROUTE_DECORATOR.exec(decorator);
+      const method = matched?.[1];
+      if (matched !== null && method !== undefined) {
+        const routeArgs = matched[2] ?? "";
+        const permissionDecorator = block.find((text) =>
+          text.startsWith("@RequirePermissions("),
+        );
+        const anyDecorator = block.find((text) =>
+          text.startsWith("@RequireAnyPermissions("),
+        );
+        const routePaths = decoratorPaths(routeArgs);
+        for (const controllerPath of controllerPaths) {
+          for (const routePath of routePaths) {
+            declarations.push({
+              file,
+              controllerPath,
+              method: method.toLowerCase(),
+              path: routePath,
+              fullPath: joinRoutePath(controllerPath, routePath),
+              isPublic: block.some((text) => text.startsWith("@Public()")),
+              permissions: permissionDecorator
+                ? quotedArgs(permissionDecorator)
+                : [],
+              anyPermissions: anyDecorator ? quotedArgs(anyDecorator) : [],
+              line: blockStart + routeIndex,
+            });
+          }
+        }
+      }
     }
     block = [];
   };
 
   for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index];
+    const raw = lines[index] ?? "";
     const text = raw.trim();
 
     if (pending !== null) {
@@ -152,4 +183,63 @@ export function extractRouteDeclarations(
   flush();
 
   return declarations;
+}
+
+/** 递归收集目录下的 .ts 文件 */
+export function collectTsFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const fullPath = path.join(dir, entry);
+    if (statSync(fullPath).isDirectory()) return collectTsFiles(fullPath);
+    return fullPath.endsWith(".ts") ? [fullPath] : [];
+  });
+}
+
+/**
+ * 收集所有 `*.module.ts` 中 controllers 数组声明的控制器类名。
+ *
+ * 控制器按领域拆分到各自的控制器模块后，不能只读 controllers.module.ts；
+ * 聚合模块只负责 imports，真正的控制器注册在各领域模块的 controllers 数组。
+ */
+export function readRegisteredControllerNames(apiRoot: string): Set<string> {
+  const names = new Set<string>();
+  for (const file of collectTsFiles(path.join(apiRoot, "src"))) {
+    if (!file.endsWith(".module.ts")) continue;
+    const source = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    for (const block of source.matchAll(/controllers\s*:\s*\[([\s\S]*?)\]/g)) {
+      const controllers = block[1];
+      if (controllers === undefined) continue;
+      for (const identifier of controllers.matchAll(
+        /\b([A-Za-z_$][\w$]*)\b/g,
+      )) {
+        const name = identifier[1];
+        if (name !== undefined) names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * 扫描真正注册进某个控制器模块的控制器路由。
+ *
+ * 只扫描已挂载的控制器，避免把未挂载的死代码也算进覆盖门禁。
+ */
+export function readRegisteredControllerRoutes(
+  apiRoot: string,
+): RouteDeclaration[] {
+  const registeredNames = readRegisteredControllerNames(apiRoot);
+
+  return collectTsFiles(path.join(apiRoot, "src"))
+    .filter((file) => /@Controller\(/.test(readFileSync(file, "utf8")))
+    .filter((file) => {
+      const source = readFileSync(file, "utf8");
+      const className = /export\s+class\s+([A-Za-z]+Controller)/.exec(source);
+      const name = className?.[1];
+      return name !== undefined && registeredNames.has(name);
+    })
+    .flatMap((file) =>
+      extractRouteDeclarations(readFileSync(file, "utf8"), file),
+    );
 }

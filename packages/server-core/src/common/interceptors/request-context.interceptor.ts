@@ -18,11 +18,12 @@ import {
 } from "@nestjs/common";
 import { Observable } from "rxjs";
 import { requestContextStore } from "../request-context";
+import type { AuthenticatedRequest } from "../types/authenticated-request";
 
 @Injectable()
 export class RequestContextInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
 
     if (user?.id) {
@@ -31,7 +32,12 @@ export class RequestContextInterceptor implements NestInterceptor {
       // 客户端断开/应用关闭时可正确取消上游订阅。
       return new Observable((subscriber) =>
         requestContextStore.run(
-          { userId: user.id, username: user.username || "" },
+          {
+            // 保留 RequestIdMiddleware 写入的 requestId，慢查询等日志依赖它
+            ...requestContextStore.getStore(),
+            userId: user.id,
+            username: user.username || "",
+          },
           () => next.handle().subscribe(subscriber),
         ),
       );

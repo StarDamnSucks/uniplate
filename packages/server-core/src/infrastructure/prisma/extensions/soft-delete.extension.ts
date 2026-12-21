@@ -18,7 +18,16 @@
  * 必须在调用处显式过滤 deletedAt / deleted_at。
  */
 
+import type { PrismaClient } from "@prisma/client";
 import { SoftDeleteError } from "../../../common/exceptions/soft-delete.error";
+
+/** Prisma 查询扩展对象类型（用于给通用 $allModels hook 提供上下文类型） */
+type PrismaQueryExtension = NonNullable<
+  Extract<
+    Parameters<PrismaClient["$extends"]>[0],
+    { query?: unknown }
+  >["query"]
+>;
 
 /** 启用软删除的模型列表（关联表如 SysUserRole、日志表如 SysOperationLog 不使用软删除） */
 const SOFT_DELETE_MODELS = ["SysUser", "SysRole", "SysMenu", "SysDept"];
@@ -44,12 +53,14 @@ function isSoftDeleteModel(model: string): boolean {
  * 旧实现会把显式 `deletedAt: { not: null }` AND 上 `deletedAt: null`，
  * 条件恒假，导致软删记录永远无法恢复。嵌套写入的 where 仍由调用方负责。
  */
-function injectSoftDelete(args: any): void {
-  if (!args || typeof args !== "object") return;
+function injectSoftDelete(rawArgs: unknown): void {
+  if (!rawArgs || typeof rawArgs !== "object") return;
+  const args = rawArgs as { where?: unknown };
   const where = args.where && typeof args.where === "object" ? args.where : {};
+  const whereRecord = where as Record<string, unknown>;
 
-  if (where.deletedAt === undefined) {
-    args.where = { ...where, deletedAt: null };
+  if (whereRecord["deletedAt"] === undefined) {
+    args.where = { ...whereRecord, deletedAt: null };
   }
   // 显式 deletedAt（null / { not: null } / 具体时间）保持原样
 }
@@ -61,53 +72,53 @@ function injectSoftDelete(args: any): void {
  * 并对硬删除操作抛出异常引导使用软删除
  */
 export const softDeleteExtension = {
-  name: "soft-delete" as const,
+  name: "soft-delete",
   query: {
     $allModels: {
       /** 查询操作：自动追加 deletedAt: null（仅查未删除记录） */
-      async findMany({ args, query, model }: any) {
+      findMany({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async findFirst({ args, query, model }: any) {
+      findFirst({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async findUnique({ args, query, model }: any) {
+      findUnique({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async findUniqueOrThrow({ args, query, model }: any) {
+      findUniqueOrThrow({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async findFirstOrThrow({ args, query, model }: any) {
+      findFirstOrThrow({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async count({ args, query, model }: any) {
+      count({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async aggregate({ args, query, model }: any) {
+      aggregate({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async groupBy({ args, query, model }: any) {
+      groupBy({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
 
       /** 更新操作：自动追加 deletedAt: null，防止更新已删除记录 */
-      async update({ args, query, model }: any) {
+      update({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async updateMany({ args, query, model }: any) {
+      updateMany({ args, query, model }) {
         if (isSoftDeleteModel(model)) injectSoftDelete(args);
         return query(args);
       },
-      async upsert({ args, query, model }: any) {
+      upsert({ args, query, model }) {
         if (isSoftDeleteModel(model)) {
           // upsert 在软删除模型上语义不明确：where 带 deletedAt:null 时
           // 已删记录匹配不到，会走 create；带显式主键会 P2002，不带主键
@@ -121,7 +132,7 @@ export const softDeleteExtension = {
       },
 
       /** 删除操作：拦截硬删除，抛出异常引导开发者使用软删除 */
-      async delete({ args, query, model }: any) {
+      delete({ args, query, model }) {
         if (isSoftDeleteModel(model)) {
           throw new SoftDeleteError(
             `[soft-delete] ${model}.delete() 已被禁用，请使用 update({ where: ..., data: { deletedAt: new Date() } }) 实现软删除`,
@@ -129,7 +140,7 @@ export const softDeleteExtension = {
         }
         return query(args);
       },
-      async deleteMany({ args, query, model }: any) {
+      deleteMany({ args, query, model }) {
         if (isSoftDeleteModel(model)) {
           throw new SoftDeleteError(
             `[soft-delete] ${model}.deleteMany() 已被禁用，请使用 updateMany({ where: ..., data: { deletedAt: new Date() } }) 实现软删除`,
@@ -139,4 +150,4 @@ export const softDeleteExtension = {
       },
     },
   },
-};
+} satisfies { name: string; query: PrismaQueryExtension };

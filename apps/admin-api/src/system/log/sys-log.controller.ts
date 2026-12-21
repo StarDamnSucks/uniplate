@@ -10,21 +10,19 @@
  * - DELETE /sys-logs/logins/:id      删除登录日志
  * - DELETE /sys-logs/logins/batch    提交登录日志批量清理后台任务（202）
  * - GET    /sys-logs/cleanup-tasks/:taskId 查询日志批量清理任务进度
- * - POST   /sys-logs/sensitive-access 记录敏感信息查看审计
+ * - GET    /sys-logs/logins/:id/sensitive 查看登录日志敏感字段（服务端审计）
  */
 
 import {
   Controller,
   Get,
   Delete,
-  Post,
-  Body,
   Param,
   Query,
   Req,
   HttpCode,
 } from "@nestjs/common";
-import { ParseBigIntPipe } from "@uniplate/server-core";
+import { ParseBigIntPipe, getClientIp } from "@uniplate/server-core";
 import type { AuthenticatedRequest } from "@uniplate/server-core";
 import {
   ApiTags,
@@ -43,7 +41,8 @@ import {
   LogCleanupTaskResponseDto,
   OperationLogListResponseDto,
   OperationLogResponseDto,
-  SensitiveAccessDto,
+  SensitiveFieldQueryDto,
+  SensitiveFieldsResponseDto,
 } from "@uniplate/system-core";
 import { ListOperationLogDto } from "@uniplate/system-core";
 import { ListLoginLogDto } from "@uniplate/system-core";
@@ -237,23 +236,35 @@ export class SysLogController {
   }
 
   /**
-   * 记录敏感信息查看审计
+   * 查看登录日志的敏感字段
    *
-   * 前端展开手机号、邮箱、IP 等敏感字段前调用；请求体只包含场景、
-   * 字段名与目标记录主键，明文值不会上传。审计日志由 @BizLog 统一写入。
+   * 登录日志列表只下发掩码 IP；本接口在数据权限范围内读取目标日志，
+   * 由服务端写入审计后才返回完整 IP。
+   *
+   * @param id - 登录日志 ID
+   * @param query - 可选的字段名
+   * @param req - 请求对象，包含当前登录用户信息
    */
-  @Post("sensitive-access")
-  @Throttle({ default: { limit: 60, ttl: 60000 } }) // 查看操作限流：每分钟60次
-  @HttpCode(200)
-  @BizLog({ businessType: 9, module: "敏感信息查看" })
-  @RequireAnyPermissions(
-    "system:user:list",
-    "system:dept:list",
-    "monitor:logininfor:list",
-  )
-  @ApiOperation({ summary: "记录敏感信息查看审计" })
-  @ApiOkResponse({ type: SuccessResponseDto })
-  async recordSensitiveAccess(@Body() _dto: SensitiveAccessDto) {
-    return { success: true };
+  @Get("logins/:id/sensitive")
+  @Throttle({ default: { limit: 60, ttl: 60000 } }) // 查看敏感字段限流：每分钟60次
+  @RequirePermissions("monitor:logininfor:list")
+  @ApiOperation({ summary: "查看登录日志敏感字段" })
+  @ApiOkResponse({ type: SensitiveFieldsResponseDto })
+  @ApiParam({ name: "id", type: String, description: "主键 ID" })
+  async revealLoginLogSensitive(
+    @Param("id", ParseBigIntPipe) id: bigint,
+    @Query() query: SensitiveFieldQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.sysLogService.revealLoginLogSensitiveFields(
+      id,
+      query.field,
+      req.user!,
+      {
+        method: req.method,
+        url: req.originalUrl,
+        ip: getClientIp(req),
+      },
+    );
   }
 }

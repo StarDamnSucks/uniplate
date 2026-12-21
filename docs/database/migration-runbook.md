@@ -16,14 +16,14 @@
 | Prisma CLI / seed / 迁移 | `DATABASE_URL`（`packages/database/.env`） | `pnpm -F @uniplate/database ...` |
 | API 运行时 | `DATABASE_URL`（`apps/admin-api/.env`） | admin-api |
 | 生产迁移账号 | `MIGRATOR_DATABASE_URL` | prod compose 的 `migrate` 服务 |
-| 生产运行账号 | `APP_DATABASE_URL` | prod compose 的 `api` 服务 |
+| 生产运行账号 | `APP_DATABASE_URL` | prod compose 的 `api-blue` / `api-green` 两个槽位 |
 
 生产环境迁移账号与运行账号必须分离；角色模板见 [`scripts/setup-db-roles.sql`](../../scripts/setup-db-roles.sql)（migrator / app / audit 只读）。密码只从环境变量读取。
 
 ## 3. 本地流程
 
 ```bash
-docker compose up -d                      # PostgreSQL 16 (5432) / Redis / pgAdmin
+docker compose up -d                      # PostgreSQL 16 (5432) / Redis（pgAdmin 需 --profile pgadmin 并先配置根目录 .env）
 pnpm -F @uniplate/database migrate         # 唯一迁移入口
 NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
 ```
@@ -96,6 +96,7 @@ pnpm db:backup     # docker compose exec postgres pg_dump，默认保留 30 天
 ```
 
 - 备份目录权限 700；库名做标识符白名单校验。
+- 备份脚本以 `umask 077` 运行，产物默认为 600；手工导出的 dump、压缩包同样含敏感数据，落盘后请 `chmod 600`。
 - 恢复前必须停 API，并二次确认目标库：
 
 ```bash

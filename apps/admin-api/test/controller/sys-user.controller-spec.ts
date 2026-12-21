@@ -17,7 +17,7 @@ import {
   type UserListItemResponseDto,
 } from "@uniplate/system-core";
 import { createTestApp } from "./helpers/create-test-app";
-import { expectSwaggerShape } from "./helpers/swagger-contract";
+import { expectSwaggerShape } from "../helpers/swagger-contract";
 
 /** 模拟用户服务 */
 const mockSysUserService = {
@@ -28,6 +28,7 @@ const mockSysUserService = {
   remove: vi.fn(),
   batchRemove: vi.fn(),
   batchUpdateStatus: vi.fn(),
+  revealSensitiveFields: vi.fn(),
 };
 
 /** 测试用户数据（HTTP 响应形态：bigint/Date 已序列化为字符串） */
@@ -157,7 +158,7 @@ describe("用户管理模块 (controller)", () => {
           const [query] = mockSysUserService.list.mock.calls[0] as [
             Record<string, unknown>,
           ];
-          expect(query.status).toBeUndefined();
+          expect(query["status"]).toBeUndefined();
         });
     });
 
@@ -195,8 +196,8 @@ describe("用户管理模块 (controller)", () => {
           const [query] = mockSysUserService.list.mock.calls[0] as [
             Record<string, unknown>,
           ];
-          expect(query.pageNum).toBeUndefined();
-          expect(query.pageSize).toBeUndefined();
+          expect(query["pageNum"]).toBeUndefined();
+          expect(query["pageSize"]).toBeUndefined();
         });
     });
 
@@ -229,7 +230,7 @@ describe("用户管理模块 (controller)", () => {
         .send({
           username: "testuser",
           nickname: "测试用户",
-          password: "test1234",
+          password: "ValidPass123",
           email: "test@example.com",
         })
         .expect(201)
@@ -403,6 +404,37 @@ describe("用户管理模块 (controller)", () => {
       return request(app.getHttpServer())
         .delete("/sys-users/batch")
         .send({ ids: [] })
+        .expect(400);
+    });
+  });
+
+  describe("GET /sys-users/:id/sensitive", () => {
+    it("应返回服务端读取的敏感字段并带上请求上下文", () => {
+      mockSysUserService.revealSensitiveFields.mockResolvedValue({
+        fields: { email: "test@example.com" },
+      });
+
+      return request(app.getHttpServer())
+        .get("/sys-users/1/sensitive?field=email")
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.code).toBe(0);
+          expect(res.body.data.fields.email).toBe("test@example.com");
+          expect(
+            mockSysUserService.revealSensitiveFields,
+          ).toHaveBeenCalledWith(
+            BigInt(1),
+            "email",
+            expect.objectContaining({ id: "1", isAdmin: true }),
+            expect.objectContaining({ method: "GET" }),
+          );
+          expectSwaggerShape("SensitiveFieldsResponseDto", res.body.data);
+        });
+    });
+
+    it("非数字 ID 应返回 400", () => {
+      return request(app.getHttpServer())
+        .get("/sys-users/not-a-number/sensitive")
         .expect(400);
     });
   });

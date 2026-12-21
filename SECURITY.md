@@ -55,6 +55,22 @@ PR 讨论，不删库重建；因此 PR 引用会继续存在，属于已接受�
 2026-12-03 设计文档所列的本地历史备份 bundle 与镜像。上述清理不影响远端 PR ref；
 公开暴露仍需以上述轮换与披露来缓解。
 
+## 自动化安全扫描与依赖告警
+
+以下能力来自 GitHub 仓库设置（不是代码），截至 2026-12-21 的状态：
+
+| 能力 | 状态 | 作用 |
+| --- | --- | --- |
+| Dependabot alerts | 已启用 | 依赖命中 GitHub Advisory 时在 **Security** 页告警 |
+| Dependabot security updates | 已启用 | 为存在漏洞的依赖自动创建修复 PR；常规版本更新仍由 `.github/dependabot.yml` 每周检查 npm / github-actions / docker |
+| CodeQL（默认设置） | 已启用 | 对 JavaScript/TypeScript 与 Actions 工作流做静态分析，结果见 **Security → Code scanning**；它不是分支保护的必需检查，不阻塞合并 |
+| Secret scanning + push protection | 已启用 | 推送时拦截已知凭据；CI 另有 gitleaks 扫描 |
+
+`actions/dependency-review-action` **暂未接入**：仓库的 Dependency Graph 已可用，但它的
+PR 增量审查与 `pnpm audit --audit-level high` 门禁重叠（后者覆盖全部 workspace 的生产与
+开发依赖），当前也没有许可证合规要求；每多一个 Action 就多一份 SHA 固定与升级维护。
+若将来需要许可证白名单，或只对 PR 新增依赖做拦截与评论，再接入。
+
 ## 安全相关配置
 
 部署时请特别注意：
@@ -94,8 +110,8 @@ PR 讨论，不删库重建；因此 PR 引用会继续存在，属于已接受�
 Token 是否吊销当前会话（当前 family 的旧 Token → 吊销并告警；已被新登录取代的旧
 family → 只拒绝，避免旧 Token 变成踢人工具）。
 
-**CSRF 防护不保存服务端副本。** 使用 Cookie / Header double-submit、登录 / 刷新的
-`Origin` 白名单、`SameSite=Lax` 与生产 `__Host-` Cookie。同源 XSS 本来就能读取非
+**CSRF 防护不保存服务端副本。** 使用 Cookie / Header double-submit、登录 / 刷新 /
+登出的 `Origin` 白名单、`SameSite=Lax` 与生产 `__Host-` Cookie。同源 XSS 本来就能读取非
 HttpOnly 的 CSRF Cookie 并把同样的值放进请求头，服务端副本拦不住它；跨站请求则已被
 `SameSite=Lax`、`Origin` 与 CORS 拦截。曾写入的遗留 `csrf:*` key 自带 7 天 TTL，
 升级后不再读写，自然过期即可，无需迁移。

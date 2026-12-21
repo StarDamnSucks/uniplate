@@ -50,7 +50,7 @@ export function IsBigIntId(
     registerDecorator({
       target: object.constructor,
       propertyName,
-      options,
+      ...(options !== undefined ? { options } : {}),
       constraints: [options?.allowZero ?? false],
       validator: IsBigIntIdConstraint,
     });

@@ -214,6 +214,80 @@ describe("api 401 自动刷新", () => {
     expect(currentToken).toBe("new-token");
   });
 
+  it("带 Idempotency-Key 的 POST 收到 401 后应刷新并复用同一 key 重放", async () => {
+    const receivedKeys: Array<string | null> = [];
+    let postCalls = 0;
+    server.use(
+      http.post(PROTECTED_ENDPOINT, ({ request }) => {
+        postCalls += 1;
+        receivedKeys.push(request.headers.get("Idempotency-Key"));
+        if (request.headers.get("Authorization") === "Bearer new-token") {
+          return HttpResponse.json({
+            code: 0,
+            message: "ok",
+            data: { created: true },
+          });
+        }
+        return HttpResponse.json(
+          { code: 401, message: "unauthorized", data: null },
+          { status: 401 },
+        );
+      }),
+      http.post(REFRESH, () => {
+        refreshCalls += 1;
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { accessToken: "new-token", csrfToken: "new-csrf" },
+        });
+      }),
+    );
+
+    const response = await api.post(
+      PROTECTED_REQUEST,
+      { name: "demo" },
+      { headers: { "Idempotency-Key": "idem-replay-1" } },
+    );
+
+    expect(response.data).toEqual({ created: true });
+    expect(postCalls).toBe(2);
+    expect(receivedKeys).toEqual(["idem-replay-1", "idem-replay-1"]);
+    expect(refreshCalls).toBe(1);
+    expect(cleared).toBe(false);
+  });
+
+  it("Idempotency-Key 为空的 POST 仍不得在 401 刷新后重放", async () => {
+    let postCalls = 0;
+    server.use(
+      http.post(PROTECTED_ENDPOINT, () => {
+        postCalls += 1;
+        return HttpResponse.json(
+          { code: 401, message: "unauthorized", data: null },
+          { status: 401 },
+        );
+      }),
+      http.post(REFRESH, () => {
+        refreshCalls += 1;
+        return HttpResponse.json({
+          code: 0,
+          message: "ok",
+          data: { accessToken: "new-token", csrfToken: "new-csrf" },
+        });
+      }),
+    );
+
+    await expect(
+      api.post(
+        PROTECTED_REQUEST,
+        { name: "demo" },
+        { headers: { "Idempotency-Key": "" } },
+      ),
+    ).rejects.toMatchObject({ response: { status: 401 } });
+
+    expect(postCalls).toBe(1);
+    expect(refreshCalls).toBe(1);
+  });
+
   it("token 为空时应移除旧 Authorization 头（重放不携带过期 AT）", async () => {
     currentToken = null;
     let received: string | null = "unset";

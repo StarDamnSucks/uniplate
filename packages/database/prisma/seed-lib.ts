@@ -4,9 +4,9 @@
  * 从 941 行的 seed.ts 拆出，便于 node:test/vitest 直接覆盖。
  */
 import { Prisma } from "@prisma/client";
+import { isCommonPassword } from "@uniplate/contracts/server";
 
 import {
-  COMMON_WEAK_PASSWORDS,
   OBSOLETE_MENU_PATHS,
   OBSOLETE_PERMISSION_PREFIXES,
 } from "./seed-data";
@@ -16,7 +16,7 @@ export function assertAdminPasswordStrength(password: string): void {
     password.length < 8 ||
     !/[A-Za-z]/.test(password) ||
     !/\d/.test(password) ||
-    COMMON_WEAK_PASSWORDS.has(password.toLowerCase());
+    isCommonPassword(password);
   if (weak) {
     throw new Error(
       "SEED_ADMIN_PASSWORD 强度不足：至少 8 位、包含字母和数字，且不能是常见弱口令",
@@ -31,15 +31,15 @@ export function assertAdminPasswordStrength(password: string): void {
  * @returns 用于初始化管理员密码的明文
  */
 export function assertSeedAllowed(): string {
-  if (process.env.SEED_ALLOW_DESTRUCTIVE !== "true") {
+  if (process.env["SEED_ALLOW_DESTRUCTIVE"] !== "true") {
     throw new Error(
       "seed 会写入基准数据；如确认要执行，请显式设置 SEED_ALLOW_DESTRUCTIVE=true",
     );
   }
 
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  const adminPassword = process.env["SEED_ADMIN_PASSWORD"]?.trim();
   const isDevOrTest =
-    process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+    process.env["NODE_ENV"] === "development" || process.env["NODE_ENV"] === "test";
 
   if (!adminPassword && !isDevOrTest) {
     throw new Error(
@@ -59,7 +59,7 @@ export function assertSeedAllowed(): string {
  * 仅在 SEED_CLEAN_OBSOLETE_MENUS=true 时执行；先删关联再按子→父顺序删除。
  */
 export async function cleanObsoleteMenus(tx: Prisma.TransactionClient): Promise<void> {
-  if (process.env.SEED_CLEAN_OBSOLETE_MENUS !== "true") return;
+  if (process.env["SEED_CLEAN_OBSOLETE_MENUS"] !== "true") return;
 
   const matches = await tx.sysMenu.findMany({
     where: {
@@ -137,7 +137,7 @@ export async function cleanObsoleteMenus(tx: Prisma.TransactionClient): Promise<
       .join(", ")}`,
   );
 
-  if (process.env.SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN === "true") {
+  if (process.env["SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN"] === "true") {
     console.log("[seed] dry-run：仅打印待删菜单，不执行删除");
     return;
   }

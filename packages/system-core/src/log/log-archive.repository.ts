@@ -123,6 +123,7 @@ export class LogArchiveRepository {
     maxBatches: number,
     scope?: LogArchiveScope["operation"],
     onBatch?: (progress: LogArchiveBatchProgress) => void,
+    shouldStop?: () => boolean,
   ): Promise<DomainArchiveResult> {
     const scopeSql = buildOperationScopeSql(scope);
     return this.runArchiveBatches(
@@ -132,6 +133,7 @@ export class LogArchiveRepository {
       (batch) => this.archiveOperationBatch(batch, cutoff, batchSize, scopeSql),
       () => this.hasPendingOperationLogs(cutoff, scopeSql),
       onBatch,
+      shouldStop,
     );
   }
 
@@ -150,6 +152,7 @@ export class LogArchiveRepository {
     maxBatches: number,
     usernames?: string[],
     onBatch?: (progress: LogArchiveBatchProgress) => void,
+    shouldStop?: () => boolean,
   ): Promise<DomainArchiveResult> {
     const scopeSql = buildLoginScopeSql(usernames);
     return this.runArchiveBatches(
@@ -159,6 +162,7 @@ export class LogArchiveRepository {
       (batch) => this.archiveLoginBatch(batch, cutoff, batchSize, scopeSql),
       () => this.hasPendingLoginLogs(cutoff, scopeSql),
       onBatch,
+      shouldStop,
     );
   }
 
@@ -175,10 +179,20 @@ export class LogArchiveRepository {
     cutoff: Date,
     batchSize: number,
     maxBatches: number,
+    shouldStop?: () => boolean,
   ): Promise<DomainPurgeResult> {
     let deletedTotal = 0;
+    let stoppedEarly = false;
 
     for (let batch = 0; batch < maxBatches; batch += 1) {
+      if (shouldStop?.()) {
+        stoppedEarly = true;
+        this.logger.warn(
+          `${domainLabel(domain)}归档表清理收到停止信号，` +
+            `在完成当前批次后提前结束（已清理 ${deletedTotal} 条）`,
+        );
+        break;
+      }
       const rows =
         domain === "operation"
           ? await this.prisma.$queryRaw<Array<{ deleted: number }>>`
@@ -223,10 +237,12 @@ export class LogArchiveRepository {
       }
     }
 
-    this.logger.warn(
-      `${domainLabel(domain)}归档表清理达到最大批次 ` +
-        `${maxBatches}，可能仍有积压`,
-    );
+    if (!stoppedEarly) {
+      this.logger.warn(
+        `${domainLabel(domain)}归档表清理达到最大批次 ` +
+          `${maxBatches}，可能仍有积压`,
+      );
+    }
     return { deleted: deletedTotal, truncated: true };
   }
 
@@ -268,14 +284,14 @@ export class LogArchiveRepository {
                 request_url, called_method, operator_type, user_id, username,
                 operator_ip, operator_location, dept_id, dept_name,
                 operation_param, operation_result, status, error_stack,
-                cost_time, operation_time
+                cost_time, operation_time, delivery_key
               )
               SELECT
                 operation_id, business_type, request_method, request_module,
                 request_url, called_method, operator_type, user_id, username,
                 operator_ip, operator_location, dept_id, dept_name,
                 operation_param, operation_result, status, error_stack,
-                cost_time, operation_time
+                cost_time, operation_time, delivery_key
               FROM candidate
               ON CONFLICT (operation_id)
               DO UPDATE SET operation_id = EXCLUDED.operation_id
@@ -360,14 +376,24 @@ export class LogArchiveRepository {
     runBatch: (batch: number) => Promise<ArchiveBatchRow>,
     hasPending: () => Promise<boolean>,
     onBatch?: (progress: LogArchiveBatchProgress) => void,
+    shouldStop?: () => boolean,
   ): Promise<DomainArchiveResult> {
     const label = domainLabel(domain);
     let deletedTotal = 0;
     let insertedTotal = 0;
     let exhausted = false;
     let conflicted = false;
+    let stoppedEarly = false;
 
     for (let batch = 0; batch < maxBatches; batch += 1) {
+      if (shouldStop?.()) {
+        stoppedEarly = true;
+        this.logger.warn(
+          `${label}归档收到停止信号，在完成当前批次后提前结束` +
+            `（已处理 ${deletedTotal} 条）`,
+        );
+        break;
+      }
       const row = await runBatch(batch);
       const deleted = Number(row.deleted ?? 0);
       const inserted = Number(row.inserted ?? 0);
@@ -396,14 +422,14 @@ export class LogArchiveRepository {
       }
     }
 
-    if (!exhausted) {
+    if (!exhausted && !stoppedEarly) {
       this.logger.warn(`${label}归档达到最大批次 ${maxBatches}，可能仍有积压`);
     }
 
     return {
       deleted: deletedTotal,
       inserted: insertedTotal,
-      truncated: !exhausted,
+      truncated: !exhausted || stoppedEarly,
       conflicted,
     };
   }
@@ -447,7 +473,7 @@ export class LogArchiveRepository {
           o.request_url, o.called_method, o.operator_type, o.user_id, o.username,
           o.operator_ip, o.operator_location, o.dept_id, o.dept_name,
           o.operation_param, o.operation_result, o.status, o.error_stack,
-          o.cost_time, o.operation_time
+          o.cost_time, o.operation_time, o.delivery_key
         FROM sys_operation_log o
         WHERE o.operation_time < ${cutoff}
           ${scopeSql}
@@ -470,14 +496,14 @@ export class LogArchiveRepository {
           request_url, called_method, operator_type, user_id, username,
           operator_ip, operator_location, dept_id, dept_name,
           operation_param, operation_result, status, error_stack,
-          cost_time, operation_time
+          cost_time, operation_time, delivery_key
         )
         SELECT
           operation_id, business_type, request_method, request_module,
           request_url, called_method, operator_type, user_id, username,
           operator_ip, operator_location, dept_id, dept_name,
           operation_param, operation_result, status, error_stack,
-          cost_time, operation_time
+          cost_time, operation_time, delivery_key
         FROM candidates
         ON CONFLICT (operation_id)
         DO UPDATE SET operation_id = EXCLUDED.operation_id

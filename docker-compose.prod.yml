@@ -1,3 +1,113 @@
+# 本地构建镜像的 tag 约定（issue #357，完整流程见 docs/database/release-runbook.md）：
+# - api / web / migrate / seed 共用 IMAGE_TAG；发布时显式设置（推荐 git 短 SHA），
+#   回滚时把 IMAGE_TAG 切回上一版并加 --no-build 启动，不再重新构建。
+# - 未设置或留空时回退到 latest，只建议用于本地 / 临时验证。
+# - 旧发布 tag 按保留约定清理：pnpm docker:prune（默认保留最近 3 个）。
+# 双实例滚动发布（#358）：blue/green 两个槽位共享同一镜像并常驻双活。
+# docker/nginx.conf 的 upstream 对两个槽位做被动健康检查与失败重试；
+# 发布时用 scripts/rolling-deploy.sh 逐个重建槽位，任一时刻至少一个实例可用。
+# 所有 API 公共配置放在锚点里，避免两个槽位的环境变量/资源限制漂移。
+# 镜像 tag 沿用 IMAGE_TAG 约定（见 docs/database/release-runbook.md）。
+x-api-common: &api-common
+  image: uniplate-admin-api:${IMAGE_TAG:-latest}
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.api
+  restart: unless-stopped
+  # 容器 HEALTHCHECK 继承 Dockerfile.api 的 /health/live（只看进程，失败才重启）；
+  # 编排器/负载均衡的就绪检查指向 /health/ready（依赖故障或优雅关闭时 503 摘流）。
+  # 作为 PID 1 转发信号：优雅关闭编排依赖 SIGTERM/SIGINT 才能执行
+  init: true
+  # 优雅关闭窗口 = 在途请求上限 REQUEST_TIMEOUT_MS(30s) + 日志并发 drain(20s)
+  # + 10s 余量。入口先停止接收新请求并等待在途请求，再并发 drain 操作/登录日志，
+  # 最后释放 Prisma/Redis；调大 REQUEST_TIMEOUT_MS 时须同步调大该窗口
+  #（至少请求超时秒数 + 20s），否则仍可能在审计日志落库前被 SIGKILL。
+  stop_grace_period: ${API_STOP_GRACE_PERIOD:-60s}
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
+    # 受限 ACL 用户（不是 default）：见 docker/redis-entrypoint.sh
+    REDIS_URL: redis://app:${REDIS_APP_PASSWORD:?请在 .env.prod 中设置 REDIS_APP_PASSWORD}@redis:6379
+    JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 中设置 JWT_SECRET}
+    # 必须显式配置：回环地址在 production 会被 env.ts 直接拒绝（fail fast）
+    CORS_ORIGIN: ${CORS_ORIGIN:?请在 .env.prod 中设置 CORS_ORIGIN（允许的前端来源，逗号分隔）}
+    # Cookie Secure 标志：留空时由 API 按请求协议/NODE_ENV 判断。
+    # 必须转发，否则 .env.prod 里的设置不会进入容器（静默失效）。
+    COOKIE_SECURE: ${COOKIE_SECURE:-}
+    SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+    THROTTLE_ENABLED: ${THROTTLE_ENABLED:-true}
+    # 客户端 → 网关(ALB/Cloudflare) → nginx → API：
+    # nginx 只信任私有网络/显式配置的网关 XFF（见 docker/nginx.conf），
+    # API 只需信任 nginx 一跳。若链路中还有会追加 XFF 的代理，按实际跳数调整。
+    TRUST_PROXY: ${TRUST_PROXY:-1}
+    # 数据库连接池大小与等待超时（秒）
+    DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
+    DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+    # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS；
+    # stop_grace_period 需覆盖 REQUEST_TIMEOUT_MS + 日志 drain(20s)
+    DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+    # Prisma 慢查询日志阈值（毫秒，0 关闭）；SQL 模板落 pino，不含参数值
+    DB_SLOW_QUERY_MS: ${DB_SLOW_QUERY_MS:-200}
+    # HTTP 请求处理超时（毫秒，0 表示关闭）
+    REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
+    # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
+    METRICS_ENABLED: ${METRICS_ENABLED:-false}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    # 错误聚合：Sentry/GlitchTip 兼容 DSN，留空关闭；仅 production 生效
+    SENTRY_DSN: ${SENTRY_DSN:-}
+    SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+    # OpenTelemetry 链路追踪（默认关闭；配置 OTLP 端点后启用）
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+    OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-admin-api}
+    OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+    OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
+    OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+    OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-}
+    # 管理员 IP 白名单（逗号分隔，支持 CIDR；为空不限制）
+    ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
+    # 登录地点查询 API（为空不查询；配置后客户端 IP 会发送给该第三方）
+    IP_GEO_API_URL: ${IP_GEO_API_URL:-}
+    # 在线日志表保留天数，0 表示不归档
+    LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
+    # 归档表保留天数（按 archived_at），0 表示不清理；总保留期约为两者之和
+    LOG_ARCHIVE_RETENTION_DAYS: ${LOG_ARCHIVE_RETENTION_DAYS:-365}
+    # 过期日志搬入归档表的单批条数与每类日志最大批次数
+    LOG_ARCHIVE_BATCH_SIZE: ${LOG_ARCHIVE_BATCH_SIZE:-5000}
+    LOG_ARCHIVE_MAX_BATCHES: ${LOG_ARCHIVE_MAX_BATCHES:-100}
+    # 操作日志投递前先落盘的本地 spool；写库/死信确认后删除，重启时重放
+    # 未确认记录。必须位于持久卷上，不能放 tmpfs（主机重启也会丢）。
+    OPERATION_LOG_SPOOL_DIR: /var/lib/uniplate/operation-log-spool
+  # 仅绑定宿主机回环，外部统一经 nginx 访问，避免绕过反向代理
+  networks:
+    - frontend
+    - backend
+  # 运行时不需要写根文件系统；Node/Prisma 临时文件写入 tmpfs
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  # 限制容器内进程/线程数，防止 fork 炸弹与线程泄漏拖垮宿主机
+  pids_limit: 256
+  mem_limit: 1g
+  cpus: 2
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
 services:
   postgres:
     image: postgres:16-alpine3.22@sha256:786dab398303b8ce7cb76b407bb21ef2e4dfbbbd4c6abcf3d29b3130467ffdbc
@@ -161,9 +271,12 @@ services:
       retries: 5
 
   migrate:
+    image: uniplate-admin-api-migrate:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.api
+      # 一次性迁移镜像：只带 Prisma CLI/迁移脚本，不打进 API 运行镜像
+      target: migrate
     environment:
       # 生产强制迁移账号与运行账号分离；缺少变量时 compose 直接拒绝启动
       DATABASE_URL: ${MIGRATOR_DATABASE_URL:?请在 .env.prod 中设置 MIGRATOR_DATABASE_URL（uniplate_migrator 连接串）}
@@ -194,8 +307,8 @@ services:
         max-file: "3"
 
   seed:
-    # seed 专用镜像：只包含执行 seed.ts 所需的依赖，不与 api 运行镜像混用
-    image: uniplate-admin-api-seed
+    # seed 专用镜像：node + 最小 Prisma 运行目录 + esbuild 打包的 seed.js
+    image: uniplate-admin-api-seed:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.api
@@ -215,14 +328,8 @@ services:
       SEED_ROTATE_ADMIN_PASSWORD: ${SEED_ROTATE_ADMIN_PASSWORD:-false}
       SEED_CLEAN_OBSOLETE_MENUS: ${SEED_CLEAN_OBSOLETE_MENUS:-false}
       SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN: ${SEED_CLEAN_OBSOLETE_MENUS_DRY_RUN:-false}
-      # 镜像内保留 ts-node/typescript 以执行 seed.ts，并显式指定 database 包 tsconfig
-      TS_NODE_PROJECT: packages/database/tsconfig.json
-      TS_NODE_TRANSPILE_ONLY: "1"
-    command:
-      [
-        "packages/database/node_modules/.bin/ts-node",
-        "packages/database/prisma/seed.ts",
-      ]
+    # seed 已由 esbuild 打成单文件，运行时只需要 Node 与 Prisma 客户端
+    command: ["node", "packages/database/dist/seed.js"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -246,100 +353,32 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  api:
-    image: uniplate-admin-api
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.api
-    restart: unless-stopped
-    # 作为 PID 1 转发信号：Nest 的 shutdown hooks 依赖 SIGTERM 才能执行
-    init: true
-    # 优雅关闭窗口 = statement_timeout(30s) + pool timeout(10s) + 5s 余量：
-    # 正在执行的 SQL 与排队等连接的请求都能在 SIGKILL 前结束，
-    # 否则仍会丢掉正在写的事务与操作日志。
-    stop_grace_period: ${API_STOP_GRACE_PERIOD:-45s}
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: ${APP_DATABASE_URL:?请在 .env.prod 中设置 APP_DATABASE_URL（uniplate_app 最小权限连接串）}
-      # 受限 ACL 用户（不是 default）：见 docker/redis-entrypoint.sh
-      REDIS_URL: redis://app:${REDIS_APP_PASSWORD:?请在 .env.prod 中设置 REDIS_APP_PASSWORD}@redis:6379
-      JWT_SECRET: ${JWT_SECRET:?请在 .env.prod 中设置 JWT_SECRET}
-      # 必须显式配置：回环地址在 production 会被 env.ts 直接拒绝（fail fast）
-      CORS_ORIGIN: ${CORS_ORIGIN:?请在 .env.prod 中设置 CORS_ORIGIN（允许的前端来源，逗号分隔）}
-      # Cookie Secure 标志：留空时由 API 按请求协议/NODE_ENV 判断。
-      # 必须转发，否则 .env.prod 里的设置不会进入容器（静默失效）。
-      COOKIE_SECURE: ${COOKIE_SECURE:-}
-      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
-      THROTTLE_ENABLED: ${THROTTLE_ENABLED:-true}
-      # 客户端 → 网关(ALB/Cloudflare) → nginx → API：
-      # nginx 只信任私有网络/显式配置的网关 XFF（见 docker/nginx.conf），
-      # API 只需信任 nginx 一跳。若链路中还有会追加 XFF 的代理，按实际跳数调整。
-      TRUST_PROXY: ${TRUST_PROXY:-1}
-      # 数据库连接池大小与等待超时（秒）
-      DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
-      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
-      # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS，
-      # 并与上面的 stop_grace_period 对齐，避免关闭时被强杀
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
-      # Prisma 慢查询日志阈值（毫秒，0 关闭）；SQL 模板落 pino，不含参数值
-      DB_SLOW_QUERY_MS: ${DB_SLOW_QUERY_MS:-200}
-      # HTTP 请求处理超时（毫秒，0 表示关闭）
-      REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
-      # Prometheus 指标端点（默认关闭；启用时生产环境必须设置 Token）
-      METRICS_ENABLED: ${METRICS_ENABLED:-false}
-      METRICS_TOKEN: ${METRICS_TOKEN:-}
-      # 管理员 IP 白名单（逗号分隔，支持 CIDR；为空不限制）
-      ADMIN_IP_ALLOWLIST: ${ADMIN_IP_ALLOWLIST:-}
-      # 登录地点查询 API（为空不查询；配置后客户端 IP 会发送给该第三方）
-      IP_GEO_API_URL: ${IP_GEO_API_URL:-}
-      # 在线日志表保留天数，0 表示不归档
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-180}
-      # 归档表保留天数（按 archived_at），0 表示不清理；总保留期约为两者之和
-      LOG_ARCHIVE_RETENTION_DAYS: ${LOG_ARCHIVE_RETENTION_DAYS:-365}
-      # 过期日志搬入归档表的单批条数与每类日志最大批次数
-      LOG_ARCHIVE_BATCH_SIZE: ${LOG_ARCHIVE_BATCH_SIZE:-5000}
-      LOG_ARCHIVE_MAX_BATCHES: ${LOG_ARCHIVE_MAX_BATCHES:-100}
-      # 操作日志投递前先落盘的本地 spool；写库/死信确认后删除，重启时重放
-      # 未确认记录。必须位于持久卷上，不能放 tmpfs（主机重启也会丢）。
-      OPERATION_LOG_SPOOL_DIR: /var/lib/uniplate/operation-log-spool
-    # 仅绑定宿主机回环，外部统一经 nginx 访问，避免绕过反向代理
+  api-blue:
+    <<: *api-common
+    # 仅绑定宿主机回环，供滚动脚本直连探活与排障；外部流量统一经 nginx upstream。
+    # 两个槽位必须使用不同的宿主端口，否则第二个容器会因端口冲突无法启动。
     ports:
-      - "127.0.0.1:8080:8080"
-    networks:
-      - frontend
-      - backend
-    # 运行时不需要写根文件系统；Node/Prisma 临时文件写入 tmpfs
-    read_only: true
-    tmpfs:
-      - /tmp
+      - "127.0.0.1:${API_BLUE_PORT:-8080}:8080"
     volumes:
       # 操作日志持久化 spool：跨容器重启/重建保留未确认记录（每实例独立卷）
-      - operation_log_spool:/var/lib/uniplate/operation-log-spool
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    # 限制容器内进程/线程数，防止 fork 炸弹与线程泄漏拖垮宿主机
-    pids_limit: 256
-    mem_limit: 1g
-    cpus: 2
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
+      - operation_log_spool_blue:/var/lib/uniplate/operation-log-spool
+
+  api-green:
+    <<: *api-common
+    ports:
+      - "127.0.0.1:${API_GREEN_PORT:-8081}:8080"
+    volumes:
+      # 独立于 blue 的 spool 卷：禁止跨实例共享，否则未确认日志会被重复重放
+      - operation_log_spool_green:/var/lib/uniplate/operation-log-spool
 
   web:
+    image: uniplate-admin-web:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.web
+      args:
+        # 构建期内联进前端产物；在 .env.prod 中设置，留空表示默认走同源 "/api"
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     restart: unless-stopped
     # 生产必须由前置网关终结 HTTPS 并转发 X-Forwarded-Proto: https；
     # 明文 80 仅用于内网临时验证。容器内 nginx 以非 root 监听 8080。
@@ -378,7 +417,9 @@ services:
     # 静态前端不依赖 API 就绪：DB/Redis 抖动时仍应能启动并展示登录页，
     # API 恢复后由网关重试，而不是把 web 容器一起拖住。
     depends_on:
-      api:
+      api-blue:
+        condition: service_started
+      api-green:
         condition: service_started
 
 networks:
@@ -390,4 +431,6 @@ networks:
 
 volumes:
   postgres_data:
-  operation_log_spool:
+  # 每个 API 槽位独立的操作日志 spool 卷：禁止跨实例共享（重复重放）
+  operation_log_spool_blue:
+  operation_log_spool_green:

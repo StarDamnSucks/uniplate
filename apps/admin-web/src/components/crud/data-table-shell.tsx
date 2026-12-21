@@ -18,7 +18,7 @@ interface DataTableShellProps<T> {
   emptyText: string;
   loadingText: string;
   error: string | null;
-  onRetry?: () => void;
+  onRetry?: (() => void) | undefined;
   className: string;
   tableLabel: string;
 }

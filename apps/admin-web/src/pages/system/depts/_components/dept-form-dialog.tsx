@@ -47,7 +47,7 @@ interface DeptFormDialogProps {
   action: "create" | "edit" | null;
   selectedDept: SysDept | null;
   /** 新建子部门时默认选中的上级部门 ID */
-  defaultParentId?: string;
+  defaultParentId?: string | undefined;
   /** 全部部门（用于上级部门下拉选项） */
   allDepts: SysDept[];
   onClose: () => void;
@@ -107,14 +107,14 @@ export function DeptFormDialog({
     form,
     onSuccess,
     errorMessage: "保存部门失败",
-    submit: async (values) => {
+    submit: async (values, { idempotencyKey }) => {
       const payload = buildDeptPayload(values);
 
       if (isEdit && selectedDept) {
         await updateDept(selectedDept.id, payload);
         toast.success("部门更新成功");
       } else {
-        await createDept(payload);
+        await createDept(payload, idempotencyKey);
         toast.success("部门创建成功");
       }
     },

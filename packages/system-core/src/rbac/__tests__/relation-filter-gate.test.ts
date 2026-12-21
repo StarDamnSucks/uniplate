@@ -55,6 +55,7 @@ function sliceBraceBlock(lines: string[], startLine: number): string {
   let block = "";
   for (let index = startLine; index < lines.length; index += 1) {
     const line = lines[index];
+    if (line === undefined) break;
     block += `${line}\n`;
     for (const char of line) {
       if (char === "{") depth += 1;

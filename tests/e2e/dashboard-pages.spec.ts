@@ -1,11 +1,6 @@
-import { test, expect } from "./fixtures/base";
-import { loginAs } from "./helpers/auth";
+import { test, expect } from "./fixtures/auth";
 
 test.describe("工作台页面", () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAs(page, { timeout: 45_000, retries: 5 });
-  });
-
   test("工作台页面加载成功", { tag: ["@smoke"] }, async ({ page }) => {
     await page.goto("/dashboard/default", { waitUntil: "domcontentloaded" });
     // 等待侧边栏渲染完成（替代 networkidle：更可靠，不依赖网络空闲判断）
