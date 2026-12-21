@@ -171,6 +171,11 @@ jobs:
       - name: 构建
         run: pnpm build
 
+      # 首屏预算（#410）：读取 dist/index.html 的 preload 集合与 Vite manifest，
+      # 超过 apps/admin-web/bundle-budget.json 即失败。口径见 BUNDLE_BUDGET.md。
+      - name: 首屏体积预算
+        run: pnpm check:web-bundle
+
       - name: API 覆盖率
         run: pnpm test:api:cov
 
