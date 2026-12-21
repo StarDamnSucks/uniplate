@@ -10,8 +10,10 @@ import {
   OPERATION_LOG_STATS,
 } from "@uniplate/server-core";
 import {
+  GEO_LOOKUP_STATS,
   LOG_ARCHIVE_STATS,
   LOGIN_LOG_STATS,
+  notifyGeoLookup,
   RBAC_CACHE_STATS,
 } from "@uniplate/system-core";
 import { MetricsService } from "@/metrics/metrics.service";
@@ -242,6 +244,44 @@ describe("MetricsService", () => {
       );
     } finally {
       service.onModuleDestroy();
+    }
+  });
+
+  it("Geo 归属地查询记录结果与耗时，并暴露熔断状态", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    const previous = { ...GEO_LOOKUP_STATS };
+    Object.assign(GEO_LOOKUP_STATS, { circuitState: "open" });
+    const service = new MetricsService();
+
+    try {
+      notifyGeoLookup("success", 0.02);
+      notifyGeoLookup("failure", 0.5);
+      notifyGeoLookup("skipped", 0);
+
+      const output = await service.metrics();
+
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="success"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="failure"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_requests_total{dependency="ip_geo",outcome="skipped"} 1',
+      );
+      expect(output).toContain(
+        'external_dependency_duration_seconds_count{dependency="ip_geo",outcome="failure"} 1',
+      );
+      // 熔断短路没有真实请求，不进入耗时直方图
+      expect(output).not.toContain(
+        'external_dependency_duration_seconds_count{dependency="ip_geo",outcome="skipped"}',
+      );
+      expect(output).toContain(
+        'external_dependency_circuit_open{dependency="ip_geo"} 1',
+      );
+    } finally {
+      service.onModuleDestroy();
+      Object.assign(GEO_LOOKUP_STATS, previous);
     }
   });
 

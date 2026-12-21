@@ -27,6 +27,7 @@ import {
   OnModuleDestroy,
 } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
+import { requestContextStore } from "../../common/request-context";
 import { softDeleteExtension } from "./extensions/soft-delete.extension";
 import { auditFieldsExtension } from "./extensions/audit-fields.extension";
 
@@ -91,6 +92,22 @@ export interface SlowQueryEvent {
   target: string;
 }
 
+/** 一条慢查询日志记录（结构化字段，便于日志平台按字段检索） */
+export interface SlowQueryRecord {
+  /** 已格式化的一行摘要（保留旧日志可读性） */
+  message: string;
+  /** SQL 模板（已截断，不含参数值） */
+  query: string;
+  /** 引擎侧耗时（毫秒） */
+  durationMs: number;
+  /** 触发阈值（毫秒） */
+  thresholdMs: number;
+  /** 数据源名称，通常为 db */
+  target: string;
+  /** 发起该查询的请求 ID（后台任务或直连查询时为空） */
+  requestId?: string;
+}
+
 /**
  * 解析慢查询阈值。
  *
@@ -118,12 +135,12 @@ export function resolveSlowQueryThreshold(
  * 因此业务侧不要在原生 SQL 中拼接秘密）。
  *
  * @param thresholdMs - 触发阈值（毫秒）
- * @param onSlowQuery - 命中阈值的回调（收到格式化后的消息与事件）
+ * @param onSlowQuery - 命中阈值的回调（收到结构化记录）
  * @returns Prisma query 事件监听函数
  */
 export function createSlowQueryHandler(
   thresholdMs: number,
-  onSlowQuery: (message: string, event: SlowQueryEvent) => void,
+  onSlowQuery: (record: SlowQueryRecord) => void,
 ): (event: SlowQueryEvent) => void {
   return (event) => {
     if (event.duration < thresholdMs) return;
@@ -131,10 +148,17 @@ export function createSlowQueryHandler(
       event.query.length > SLOW_QUERY_MAX_LENGTH
         ? `${event.query.slice(0, SLOW_QUERY_MAX_LENGTH)}…`
         : event.query;
-    onSlowQuery(
-      `慢查询 ${event.duration}ms（阈值 ${thresholdMs}ms，${event.target}）: ${query}`,
-      event,
-    );
+    const requestId = requestContextStore.getStore()?.requestId;
+    onSlowQuery({
+      message: `慢查询 ${event.duration}ms（阈值 ${thresholdMs}ms，${event.target}${
+        requestId ? `，requestId=${requestId}` : ""
+      }）: ${query}`,
+      query,
+      durationMs: event.duration,
+      thresholdMs,
+      target: event.target,
+      ...(requestId ? { requestId } : {}),
+    });
   };
 }
 
@@ -346,8 +370,19 @@ export class PrismaService
 
     // 慢查询日志：$on 走基类客户端，日志经 pino 输出
     if (slowQueryMs > 0) {
-      const handler = createSlowQueryHandler(slowQueryMs, (message) =>
-        this.logger.warn(message),
+      const handler = createSlowQueryHandler(slowQueryMs, (record) =>
+        this.logger.warn(
+          {
+            // pino 用对象里的 msg 作为日志消息，其余字段保留为顶层 JSON 字段
+            msg: "慢查询",
+            requestId: record.requestId ?? null,
+            durationMs: record.durationMs,
+            thresholdMs: record.thresholdMs,
+            target: record.target,
+            query: record.query,
+          },
+          PrismaService.name,
+        ),
       );
       (
         this.$on as (

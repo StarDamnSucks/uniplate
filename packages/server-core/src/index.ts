@@ -58,4 +58,5 @@ export * from "./common/middlewares/request-timeout.middleware";
 export * from "./common/constants/request-id";
 export * from "./common/utils/request-id";
 export * from "./common/request-context";
+export * from "./common/resilience/circuit-breaker";
 export * from "./common/exceptions/soft-delete.error";

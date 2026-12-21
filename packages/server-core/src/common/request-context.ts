@@ -15,10 +15,12 @@ import { AsyncLocalStorage } from 'async_hooks';
 
 /** 请求上下文数据 */
 export interface RequestContextData {
-  /** 当前登录用户ID */
-  userId: string;
-  /** 当前登录用户名 */
-  username: string;
+  /** 当前登录用户ID（未认证请求为空） */
+  userId?: string;
+  /** 当前登录用户名（未认证请求为空） */
+  username?: string;
+  /** 当前请求的 X-Request-Id，由 RequestIdMiddleware 在请求入口写入 */
+  requestId?: string;
 }
 
 /**

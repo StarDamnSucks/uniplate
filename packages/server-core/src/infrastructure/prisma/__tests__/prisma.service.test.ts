@@ -14,6 +14,7 @@ import {
   resolveSlowQueryThreshold,
   SLOW_QUERY_MAX_LENGTH,
 } from "../prisma.service";
+import { requestContextStore } from "../../../common/request-context";
 
 describe("PrismaService DATABASE_URL", () => {
   const original = process.env["DATABASE_URL"];
@@ -152,9 +153,13 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query: "SELECT * FROM t WHERE id = $1", duration: 200, target: "db" });
     expect(onSlowQuery).toHaveBeenCalledTimes(1);
-    const [message] = onSlowQuery.mock.calls[0]!;
-    expect(message).toContain("200ms");
-    expect(message).toContain("SELECT * FROM t WHERE id = $1");
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.message).toContain("200ms");
+    expect(record.message).toContain("SELECT * FROM t WHERE id = $1");
+    expect(record.durationMs).toBe(200);
+    expect(record.thresholdMs).toBe(200);
+    expect(record.target).toBe("db");
+    expect(record.query).toBe("SELECT * FROM t WHERE id = $1");
   });
 
   it("超长 SQL 截断，避免日志被巨大的 IN 列表撑爆", () => {
@@ -164,9 +169,9 @@ describe("createSlowQueryHandler", () => {
 
     handler({ query, duration: 10, target: "db" });
 
-    const [message] = onSlowQuery.mock.calls[0]!;
-    expect(message.endsWith("…")).toBe(true);
-    expect(message.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.query.endsWith("…")).toBe(true);
+    expect(record.query.length).toBeLessThan(SLOW_QUERY_MAX_LENGTH + 100);
   });
 
   it("只记录 SQL 模板，不把参数值写进日志", () => {
@@ -180,8 +185,22 @@ describe("createSlowQueryHandler", () => {
       params: '["admin-secret"]',
     } as never);
 
-    const [message] = onSlowQuery.mock.calls[0]!;
-    expect(message).not.toContain("admin-secret");
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.message).not.toContain("admin-secret");
+    expect(JSON.stringify(record)).not.toContain("admin-secret");
+  });
+
+  it("在请求上下文中记录 requestId，便于日志平台按请求检索", () => {
+    const onSlowQuery = vi.fn();
+    const handler = createSlowQueryHandler(1, onSlowQuery);
+
+    requestContextStore.run({ requestId: "req-123" }, () => {
+      handler({ query: "SELECT 1", duration: 5, target: "db" });
+    });
+
+    const [record] = onSlowQuery.mock.calls[0]!;
+    expect(record.requestId).toBe("req-123");
+    expect(record.message).toContain("requestId=req-123");
   });
 });
 

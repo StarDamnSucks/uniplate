@@ -1,0 +1,51 @@
+// Grafana Alloy 配置：从 Docker daemon 读取容器 stdout/stderr 并推送到 Loki。
+// 需要挂载 /var/run/docker.sock（只读）；该 socket 等价于宿主机 root 权限，
+// 只应在受控主机上运行，且不要把 Alloy 的管理端口暴露到公网。
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  // 只采集本项目容器时取消注释，按容器名正则过滤（示例含 compose 默认命名）
+  // rule {
+  //   source_labels = ["__meta_docker_container_name"]
+  //   regex         = "/(uniplate|admin-api|api|web|postgres|redis).*"
+  //   action        = "keep"
+  // }
+
+  // Docker 返回的容器名带前导斜杠（/uniplate-api），去掉它便于查询
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // stdout / stderr，便于区分异常输出
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+
+  // 多主机部署时用 host 区分实例；单机也保留，方便后续扩展
+  rule {
+    target_label = "host"
+    replacement  = constants.hostname
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  labels        = { source = "docker" }
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

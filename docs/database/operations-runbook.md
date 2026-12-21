@@ -46,6 +46,7 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | `SENTRY_RELEASE` | 否 | 上报 release，建议使用 commit SHA / 镜像 tag；未设置时上报 `unknown` |
 | `ADMIN_IP_ALLOWLIST` | 否 | 逗号分隔 IP/CIDR；需配合正确的 `TRUST_PROXY` |
 | `IP_GEO_API_URL` | 否 | 登录日志归属地查询，`{ip}` 占位；默认不外发 |
+| `IP_GEO_CIRCUIT_FAILURES` / `IP_GEO_CIRCUIT_COOLDOWN_MS` | 否 | Geo API 熔断：连续失败阈值（默认 5）与冷却时间（默认 30000ms，0 立即探测） |
 | `SWAGGER_ENABLED` | 否 | 生产与 staging 默认关闭；staging 显式设为 `true` 开启 `/swagger` |
 | `LOG_RETENTION_DAYS` | 否 | 在线日志保留天数，默认 180，`0` 关闭整套保留任务 |
 | `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
@@ -154,6 +155,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | --- | --- |
 | `db_pool_connections_open/used/available/waiting` | Prisma 连接池已打开、使用中、空闲与等待获取连接的查询数 |
 | `db_query_duration_seconds{operation}` | Prisma 查询耗时直方图，`operation` 为 SELECT/INSERT/UPDATE/DELETE/BEGIN/COMMIT/ROLLBACK/OTHER |
+| `external_dependency_requests_total{dependency,outcome}` / `external_dependency_duration_seconds{dependency,outcome}` | 外部依赖调用次数与耗时（`dependency=ip_geo`，`outcome=success/failure/skipped`；skipped 为熔断短路） |
+| `external_dependency_circuit_open{dependency}` | 外部依赖熔断状态（1=打开或半开探测中） |
 | `redis_ping_duration_seconds` | 最近一次抓取时 PING Redis 的往返耗时（秒） |
 | `redis_command_duration_seconds{command}` | RedisService 命令往返耗时直方图，命令名固定白名单（不含用户输入） |
 | `log_archive_last_success_timestamp_seconds` | 最近一次日志保留 Cron 完整成功的 Unix 时间戳（秒，0=尚未成功） |
