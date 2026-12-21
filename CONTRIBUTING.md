@@ -97,8 +97,9 @@ git config core.hooksPath .githooks
 ## 依赖漏洞与供应链
 
 - `unit` 作业在安装依赖后执行 `pnpm audit --audit-level high`：任一 workspace 依赖（生产与开发）出现 high / critical 已知漏洞时失败。
-- `actions/dependency-review-action` 做 PR 增量审查需要仓库启用 GitHub Dependency Graph；未启用时它会对比较接口返回 403，因此当前由上述 `pnpm audit` 门禁统一拦截。
-- Dependabot 每周检查 `github-actions`、`docker` 与根目录 `npm`（pnpm workspace / `pnpm-lock.yaml`）；Actions 与镜像的固定校验见 `pnpm check:pinning`。
+- `actions/dependency-review-action` 暂未接入：Dependency Graph 已可用，但它的 PR 增量审查与上述 `pnpm audit` 门禁重叠，且仓库暂无许可证合规要求；需要许可证白名单或只拦截 PR 新增依赖时再启用。
+- Dependabot 每周检查 `github-actions`、`docker` 与根目录 `npm`（pnpm workspace / `pnpm-lock.yaml`），并已启用 security updates（漏洞依赖自动开修复 PR）；Actions 与镜像的固定校验见 `pnpm check:pinning`。
+- CodeQL 默认设置已启用（公共仓库免费），PR 与 `main` 推送会自动分析 JS/TS 与 Actions 工作流；它不是必需的合并检查，结果见 Security → Code scanning。
 
 ## 合并前检查
 
