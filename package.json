@@ -44,6 +44,7 @@
     "check:db-catalog": "node packages/database/scripts/check-db-catalog.mjs",
     "audit:indexes": "node packages/database/scripts/audit-index-usage.mjs",
     "check:docker": "bash scripts/docker-smoke.sh",
+    "docker:prune": "node scripts/docker-image-retention.mjs",
     "check:schema-drift": "node scripts/check-schema-drift.mjs",
     "check:migrations": "node scripts/check-migration-safety.mjs",
     "check:pinning": "node scripts/check-supply-chain-pinning.mjs",

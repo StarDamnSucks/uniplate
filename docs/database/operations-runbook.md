@@ -629,6 +629,8 @@ API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等�
 
 ## 9. 发布检查清单
 
+> 发布与回滚的完整流程（`IMAGE_TAG`、发布步骤、回滚决策树、迁移不可逆时的前向修复、镜像保留清理）见 [release-runbook.md](./release-runbook.md)。以下是最小检查清单。
+
 1. `pnpm install --frozen-lockfile`
 2. `pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build`
 3. `pnpm test:api:cov && pnpm test:web:cov && pnpm check:coverage`

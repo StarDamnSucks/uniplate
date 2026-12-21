@@ -150,6 +150,8 @@ CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` 
 
 ## 部署
 
+完整的发布前检查、发布步骤、发布后验证、回滚决策树与镜像保留约定见 [docs/database/release-runbook.md](docs/database/release-runbook.md)。
+
 ```bash
 install -m 600 .env.prod.example .env.prod   # 修改数据库密码与 JWT_SECRET
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
@@ -158,6 +160,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 ```
 
+- 正式发布使用显式 `IMAGE_TAG`（推荐干净提交的短 SHA）：在 `.env.prod` 设置 `IMAGE_TAG=<tag>` 后执行 `docker compose -f docker-compose.prod.yml --env-file .env.prod --profile seed build`（seed 属于 seed profile，构建时显式带上），再 `up -d --no-build`；回滚时把 `IMAGE_TAG` 切回上一版并 `up -d --no-build`。`api` / `web` / `migrate` / `seed` 四个本地镜像共用该 tag，未设置时回退 `latest`。
+- 旧发布 tag 用 `pnpm docker:prune` 清理（默认每个仓库保留最近 3 个发布 tag，先 dry-run；`-- --apply` 才删除，`latest`/临时 tag/在用容器镜像不清理）。
 - `SEED_ADMIN_PASSWORD` 在生产环境必填；`SEED_ALLOW_DESTRUCTIVE` 默认 `false`，确认要初始化生产数据时才显式设为 `true`。
 - API 容器启动前由 `migrate` 服务执行 `packages/database/scripts/migrate.mjs`：先对未应用迁移中的大表索引做事务外 `CREATE INDEX CONCURRENTLY`，再执行 `prisma migrate deploy`。直接调用 Prisma CLI 会绕过该步骤，在大表上阻塞写入。
 - Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 API，仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。

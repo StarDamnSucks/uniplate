@@ -36,9 +36,12 @@ staging 是生产级校验下的独立环境，禁止复用生产实例或凭据
   `REDIS_APP_PASSWORD`。
 - 独立的访问域名、TLS 证书、`CORS_ORIGIN`（例如 `https://staging-admin.example.com`），
   不能使用回环地址，也不能使用生产域名。
-- 独立的 Docker 宿主机或 Docker daemon。`docker-compose.prod.yml` 的 `api` / `seed`
-  使用固定镜像名（`uniplate-admin-api` / `uniplate-admin-api-seed`），在同一 daemon
-  上为 staging 重建会覆盖生产下次部署要用的同名镜像；卷、网络、WAL 归档目录也不要与生产共用。
+- 独立的 Docker 宿主机或 Docker daemon。`docker-compose.prod.yml` 的四个本地构建镜像
+  （`uniplate-admin-api` / `uniplate-admin-web` / `uniplate-admin-api-migrate` /
+  `uniplate-admin-api-seed`）共用 `IMAGE_TAG`（未设置时回退 `latest`），在同一 daemon 上
+  用同一 tag 为 staging 重建会覆盖生产镜像。优先独立 daemon；若共用 daemon，staging 必须用
+  `<YYYYMMDD>-<短 SHA>` 形式的独立 `IMAGE_TAG` 与生产区分（见
+  [release-runbook.md](./release-runbook.md)）；卷、网络、WAL 归档目录仍不得与生产共用。
 
 ## 3. 首次启动
 
