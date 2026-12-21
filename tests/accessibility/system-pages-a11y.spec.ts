@@ -30,6 +30,11 @@ test.describe("系统页面无障碍", () => {
         "正在加载",
       );
       await expect(page.getByText(/第 \d+ \/ \d+ 页/)).toBeVisible();
+      // 加载中的按钮带 disabled:opacity-50，axe 会把半透明文字判成对比度不足；
+      // WCAG 对 inactive 控件豁免，等加载态结束再扫描，避免把瞬时状态当回归。
+      await expect(
+        page.getByRole("button", { name: "刷新" }).first(),
+      ).toBeEnabled();
 
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa"])
@@ -65,6 +70,9 @@ test.describe("系统页面无障碍", () => {
     await page.goto("/system/users");
     await page.getByRole("button", { name: "新建用户" }).click();
     await expect(page.getByRole("dialog", { name: "新建用户" })).toBeVisible();
+    // 角色选项异步加载完成前，触发器是 disabled + opacity-50，同样会触发
+    // 对比度告警；等它可交互后再做 axe 扫描。
+    await expect(page.locator("#user-roles")).toBeEnabled();
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa"])
