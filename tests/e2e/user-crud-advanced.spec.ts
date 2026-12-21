@@ -734,9 +734,15 @@ test.describe("用户管理 - 高级操作", () => {
         await page.getByPlaceholder("搜索用户名/昵称...").fill(username);
         await searchResponse;
 
-        const row = page
-          .locator('[data-slot="table-body"] [data-slot="table-row"]')
-          .filter({ hasText: username });
+        const tableRows = page.locator(
+          '[data-slot="table-body"] [data-slot="table-row"]',
+        );
+        // API 响应到达不代表表格已重渲染：若在列表刷新途中打开行操作菜单，
+        // 菜单会被这次更新卸载，随后对菜单项的点击落空（#400 夜间 flake）。
+        // 唯一用户名过滤后只应剩一行，等它落定再继续。
+        await expect(tableRows).toHaveCount(1);
+
+        const row = tableRows.filter({ hasText: username });
         await expect(row).toBeVisible({ timeout: 20_000 });
 
         await openRowActions(page, username, "编辑用户");
