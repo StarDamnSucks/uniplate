@@ -1,0 +1,39 @@
+# 可选的集中日志栈（Loki + Grafana Alloy），不是应用运行依赖。
+# 用法：docker compose -f docker-compose.logging.yml up -d
+# 接入说明、查询示例与生产注意事项见 docker/logging/README.md。
+name: uniplate-logging
+
+services:
+  loki:
+    image: grafana/loki:3.6.23@sha256:2ec89e3d043b0d2a869f3db6747a417869cb9ee28b32904615bedc0f4bca87d8
+    container_name: uniplate-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./docker/logging/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  alloy:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    container_name: uniplate-alloy
+    restart: unless-stopped
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./docker/logging/alloy.alloy:/etc/alloy/config.alloy:ro
+      # 只读挂载 Docker socket：Alloy 通过它读取容器日志
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    ports:
+      - "127.0.0.1:12345:12345"
+    depends_on:
+      - loki
+
+volumes:
+  loki_data:
+  alloy_data:

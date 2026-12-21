@@ -10,6 +10,7 @@
  */
 
 import { BlockList, isIP } from "node:net";
+import { CircuitBreaker, type CircuitState } from "@uniplate/server-core";
 
 /**
  * 非公网网段（IANA 特殊用途地址）
@@ -100,17 +101,203 @@ export function getStaticIpLocation(ip: string): string | null {
   return null;
 }
 
+/** Geo API 熔断默认连续失败阈值 */
+export const GEO_CIRCUIT_FAILURE_THRESHOLD = 5;
+
+/** Geo API 熔断默认冷却时间（毫秒） */
+export const GEO_CIRCUIT_COOLDOWN_MS = 30_000;
+
+/** 单次 Geo 查询结果（skipped 表示被熔断短路，未发起请求） */
+export type GeoLookupOutcome = "success" | "failure" | "skipped";
+
+/** Geo 查询的进程内统计，供 /metrics 读取 */
+export interface GeoLookupStats {
+  /** 当前熔断状态 */
+  circuitState: CircuitState;
+  /** 实际发起的查询数（成功 + 失败） */
+  attempts: number;
+  /** 失败次数（网络错误、非 2xx 或响应非法） */
+  failures: number;
+  /** 因熔断打开而未发起的查询数 */
+  skipped: number;
+}
+
+/**
+ * 全局共享的 Geo 查询统计
+ *
+ * 查询逻辑在 system-core、指标导出在 admin-api，用模块级对象共享
+ * （与 LOGIN_LOG_STATS 同一模式）。
+ */
+export const GEO_LOOKUP_STATS: GeoLookupStats = {
+  circuitState: "closed",
+  attempts: 0,
+  failures: 0,
+  skipped: 0,
+};
+
+/** Geo 查询观测回调（指标服务注册，system-core 不依赖 prom-client） */
+export type GeoLookupObserver = (
+  outcome: GeoLookupOutcome,
+  durationSeconds: number,
+) => void;
+
+const geoLookupObservers = new Set<GeoLookupObserver>();
+
+/**
+ * 注册 Geo 查询观测器
+ *
+ * @param observer - 每次查询结束后回调
+ * @returns 注销函数
+ */
+export function registerGeoLookupObserver(
+  observer: GeoLookupObserver,
+): () => void {
+  geoLookupObservers.add(observer);
+  return () => {
+    geoLookupObservers.delete(observer);
+  };
+}
+
+/**
+ * 通知全部 Geo 查询观测器
+ *
+ * 单个观测器异常不影响查询本身。
+ *
+ * @param outcome - 查询结果
+ * @param durationSeconds - 请求耗时（秒，短路时为 0）
+ */
+export function notifyGeoLookup(
+  outcome: GeoLookupOutcome,
+  durationSeconds: number,
+): void {
+  const safeDuration =
+    Number.isFinite(durationSeconds) && durationSeconds >= 0
+      ? durationSeconds
+      : 0;
+  for (const observer of geoLookupObservers) {
+    try {
+      observer(outcome, safeDuration);
+    } catch {
+      // 指标观测失败不影响登录日志写入
+    }
+  }
+}
+
+/**
+ * 解析非负整数环境变量
+ *
+ * @param raw - 原始值
+ * @param fallback - 未设置或非法时的回退值
+ * @param allowZero - 是否允许 0
+ * @returns 归一化后的整数
+ */
+function resolvePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  allowZero = false,
+): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < (allowZero ? 0 : 1)) return fallback;
+  return Math.floor(value);
+}
+
+/**
+ * 按环境变量创建 Geo API 熔断器
+ *
+ * @param env - 环境变量来源（便于测试）
+ * @returns 熔断器实例
+ */
+export function createGeoCircuitBreaker(
+  env: NodeJS.ProcessEnv = process.env,
+): CircuitBreaker {
+  return new CircuitBreaker({
+    failureThreshold: resolvePositiveInt(
+      env["IP_GEO_CIRCUIT_FAILURES"],
+      GEO_CIRCUIT_FAILURE_THRESHOLD,
+    ),
+    cooldownMs: resolvePositiveInt(
+      env["IP_GEO_CIRCUIT_COOLDOWN_MS"],
+      GEO_CIRCUIT_COOLDOWN_MS,
+      true,
+    ),
+  });
+}
+
+/** 进程级共享熔断器（首次查询时惰性创建并读取环境变量） */
+let defaultGeoCircuit: CircuitBreaker | undefined;
+
+/**
+ * 取得进程级共享熔断器
+ *
+ * @returns 共享熔断器
+ */
+function getGeoCircuit(): CircuitBreaker {
+  defaultGeoCircuit ??= createGeoCircuitBreaker();
+  return defaultGeoCircuit;
+}
+
+/** 查询依赖（测试可注入独立熔断器，避免共享状态互相影响） */
+export interface GeoLookupOptions {
+  /** 熔断器；默认进程级共享实例 */
+  breaker?: CircuitBreaker;
+}
+
+/**
+ * 记录一次查询结果：更新共享统计并通知指标观测器
+ *
+ * @param breaker - 本次使用的熔断器
+ * @param outcome - 查询结果
+ * @param durationMs - 请求耗时（毫秒）
+ */
+function recordGeoLookup(
+  breaker: CircuitBreaker,
+  outcome: GeoLookupOutcome,
+  durationMs: number,
+): void {
+  GEO_LOOKUP_STATS.circuitState = breaker.currentState;
+  if (outcome === "skipped") {
+    GEO_LOOKUP_STATS.skipped += 1;
+  } else {
+    GEO_LOOKUP_STATS.attempts += 1;
+  }
+  if (outcome === "failure") GEO_LOOKUP_STATS.failures += 1;
+  notifyGeoLookup(outcome, durationMs / 1000);
+}
+
 /**
  * 查询 IP 归属地
  *
  * 本机/内网/保留地址直接返回；仅公网地址且配置了 IP_GEO_API_URL 时才发起请求。
+ * 外部请求受熔断保护：连续失败后短路，冷却期结束只放行一个探测。
+ *
+ * @param ip - 客户端 IP
+ * @param options - 可注入的熔断器（测试用）
+ * @returns 归属地摘要；失败或短路时为空字符串
  */
-export async function lookupIpLocation(ip: string): Promise<string> {
+export async function lookupIpLocation(
+  ip: string,
+  options: GeoLookupOptions = {},
+): Promise<string> {
   const staticLocation = getStaticIpLocation(ip);
   if (staticLocation !== null) return staticLocation;
 
   const template = process.env["IP_GEO_API_URL"]?.trim();
   if (!template || !template.includes("{ip}")) return "";
+
+  const breaker = options.breaker ?? getGeoCircuit();
+  if (!breaker.tryAcquire()) {
+    recordGeoLookup(breaker, "skipped", 0);
+    return "";
+  }
+
+  const startedAt = performance.now();
+  /** 记录失败并返回统一的空结果 */
+  const fail = (): string => {
+    breaker.recordFailure();
+    recordGeoLookup(breaker, "failure", performance.now() - startedAt);
+    return "";
+  };
 
   try {
     const url = template.replace("{ip}", encodeURIComponent(ip));
@@ -120,13 +307,13 @@ export async function lookupIpLocation(ip: string): Promise<string> {
       redirect: "manual",
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) return "";
+    if (!response.ok) return fail();
 
     // 限制响应体大小，避免恶意/异常响应造成内存放大
     const contentLength = Number(response.headers.get("content-length") ?? "0");
-    if (contentLength > 8 * 1024) return "";
+    if (contentLength > 8 * 1024) return fail();
     const text = await response.text();
-    if (text.length > 8 * 1024) return "";
+    if (text.length > 8 * 1024) return fail();
     const data = JSON.parse(text) as Record<string, unknown>;
     const parts = [data["country"], data["regionName"], data["city"]]
       .filter(
@@ -135,8 +322,10 @@ export async function lookupIpLocation(ip: string): Promise<string> {
       )
       .map((value) => value.trim());
 
+    breaker.recordSuccess();
+    recordGeoLookup(breaker, "success", performance.now() - startedAt);
     return parts.join(" ").slice(0, 255);
   } catch {
-    return "";
+    return fail();
   }
 }

@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { context, trace, type Span } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import { requestContextStore } from "../../request-context";
 import { RequestIdMiddleware } from "../request-id.middleware";
 
 describe("RequestIdMiddleware", () => {
@@ -45,6 +46,21 @@ describe("RequestIdMiddleware", () => {
   it("超长 Request-Id 应替换为 UUID", () => {
     const { req } = run("a".repeat(200));
     expect(req.headers["x-request-id"]).not.toBe("a".repeat(200));
+  });
+
+  it("下游异步链路应能从请求上下文读到 Request-Id", () => {
+    const req = { headers: { "x-request-id": "trace-me" } } as any;
+    const res = { setHeader: vi.fn() } as any;
+    let seen: string | undefined;
+    const next = vi.fn(() => {
+      seen = requestContextStore.getStore()?.requestId;
+    });
+
+    middleware.use(req, res, next);
+
+    expect(seen).toBe("trace-me");
+    // run() 结束后上下文自动清理，不泄漏到后续请求
+    expect(requestContextStore.getStore()).toBeUndefined();
   });
 
   it("存在活动 span 时把 Request-Id 写入 http.request_id 属性", () => {

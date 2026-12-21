@@ -13,7 +13,7 @@
 | [`prometheus/api-alerts.yml`](prometheus/api-alerts.yml) | API 可用性、5xx 比例、P95 延迟、健康检查、操作/登录日志、限流降级、日志归档 Cron 规则 |
 | [`prometheus/redis-alerts.yml`](prometheus/redis-alerts.yml) | Redis 可用性、内存、OOM、连接、持久化与慢日志规则 |
 | [`prometheus/backup-alerts.yml`](prometheus/backup-alerts.yml) | 数据库备份失败与 Cron/Timer 未运行规则 |
-| [`grafana/uniplate-dashboard.json`](grafana/uniplate-dashboard.json) | 主面板：HTTP RED、健康探测、操作日志、spool、RBAC 缓存补偿、连接池与限流降级 |
+| [`grafana/uniplate-dashboard.json`](grafana/uniplate-dashboard.json) | 主面板：HTTP RED、健康探测、操作日志、spool、RBAC 缓存补偿、连接池、限流降级与外部依赖熔断 |
 | [`grafana/redis-dashboard.json`](grafana/redis-dashboard.json) | Redis 专用面板：内存、错误/OOM、碎片率、fork/COW 与慢日志 |
 
 ## 前置条件
@@ -99,6 +99,7 @@ node --test scripts/__tests__/monitoring-assets.test.mjs
 | `UniplateLoginLogLost` | 10 分钟 `increase(login_log_lost_total)` > 0 | 登录日志没有死信表，丢失即 critical |
 | `UniplateLogArchiveConflict` | 10 分钟 `increase(log_archive_conflict_total)` > 0 | 归档主键冲突，记录被跳过未删除 |
 | `UniplateThrottlerFallbackActive` | `http_throttler_fallback_active == 1` 持续 2 分钟 | Redis 限流存储不可用，已降级为单进程计数 |
+| `UniplateGeoLookupCircuitOpen` | `external_dependency_circuit_open{dependency="ip_geo"} == 1` 持续 5 分钟 | Geo 归属地查询连续失败已熔断，冷却期内不再请求；检查 `IP_GEO_API_URL` 与网络，失败不影响登录 |
 | `UniplateLogArchiveCronStale` | 超过 26 小时没有新的成功时间，持续 10 分钟 | 应用内日志归档每天 03:00 运行，26 小时 = 日周期 + 2 小时宽限；依赖 admin-api 导出的 `log_archive_last_success_timestamp_seconds`，首次成功前不会产生序列 |
 
 5xx 比例与 P95 规则都带 **0.1 req/s** 的最低流量门槛，避免低流量下一条失败请求就把比例推到 100%。业务量低时请降低门槛，或改用绝对错误数告警。
@@ -158,7 +159,7 @@ receivers:
 
 1. 打开 Grafana：**Dashboards → New → Import**，上传 [`grafana/uniplate-dashboard.json`](grafana/uniplate-dashboard.json) 或 [`grafana/redis-dashboard.json`](grafana/redis-dashboard.json)。
 2. 两个 dashboard 都使用 `DS_PROMETHEUS` 数据源变量；导入页或在面板工具栏中选择已接入的 Prometheus 数据源后点击 **Import**。
-3. 主面板包含：API 在线抓取目标、请求速率、5xx 比例、P95 延迟、限流降级实例、健康探测、操作日志丢失/死信、操作日志与 spool 速率、待处理任务、登录日志与 RBAC 缓存补偿、数据库连接池、限流兜底请求速率。
+3. 主面板包含：API 在线抓取目标、请求速率、5xx 比例、P95 延迟、限流降级实例、健康探测、操作日志丢失/死信、操作日志与 spool 速率、待处理任务、登录日志与 RBAC 缓存补偿、数据库连接池、限流兜底请求速率、Geo 归属地查询失败与熔断。
 4. Redis 面板包含：内存水位、内存构成、OOM/错误/拒绝连接速率、碎片率、fork/COW、慢日志和 AOF 重写状态。持久化默认关闭（见运行手册的「Redis 部署姿态」），fork/COW 与 AOF 面板应恒为 0，保留它们只是为了重新开启持久化时可直接复用。
 
 主面板的「健康探测」需要 `uniplate-health` job；没有部署 blackbox-exporter 时该面板会显示 No data，这是预期提示，不代表 API 宕机。

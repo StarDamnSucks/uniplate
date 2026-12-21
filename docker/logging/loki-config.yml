@@ -1,0 +1,48 @@
+# Loki 单机（single binary）配置：本地文件系统存储，适合单机 Docker 部署与留存排查。
+# 多副本或长期保留请改用对象存储（S3/MinIO/GCS）并按 Loki 文档拆分读写组件。
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # 保留 7 天；按磁盘容量调整，compactor 会按该值删除过期数据
+  retention_period: 168h
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  # 单实例默认值足够开发/小规模使用；生产按实际日志量调整
+  ingestion_rate_mb: 10
+  ingestion_burst_size_mb: 20
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+# 关闭匿名使用统计上报
+analytics:
+  reporting_enabled: false

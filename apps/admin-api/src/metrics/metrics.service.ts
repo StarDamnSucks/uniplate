@@ -25,16 +25,21 @@ import {
   THROTTLER_FALLBACK_STATS,
 } from "@uniplate/server-core";
 import {
+  GEO_LOOKUP_STATS,
   LOG_ARCHIVE_CONFLICT_METRIC,
   LOG_ARCHIVE_STATS,
   LOGIN_LOG_STATS,
   RBAC_CACHE_STATS,
+  registerGeoLookupObserver,
 } from "@uniplate/system-core";
 import {
   buildRedisRuntimeSnapshot,
   parseRedisInfo,
   type RedisRuntimeSnapshot,
 } from "./redis-info";
+
+/** Geo 归属地查询在指标里的依赖标签 */
+const IP_GEO_DEPENDENCY = "ip_geo";
 
 @Injectable()
 export class MetricsService implements OnModuleDestroy {
@@ -82,6 +87,42 @@ export class MetricsService implements OnModuleDestroy {
     labelNames: ["command"],
     buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
     registers: [this.registry],
+  });
+
+  /**
+   * 外部依赖调用指标
+   *
+   * 目前只有登录 IP 归属地查询（IP_GEO_API_URL）。观测回调由 system-core
+   * 在每次查询结束后触发，结果标签固定为 success / failure / skipped；
+   * skipped 表示熔断短路，没有真实请求，因此不计入耗时直方图。
+   */
+  private readonly externalDependencyRequests = new Counter({
+    name: "external_dependency_requests_total",
+    help: "外部依赖调用总数（按依赖与结果）",
+    labelNames: ["dependency", "outcome"],
+    registers: [this.registry],
+  });
+
+  private readonly externalDependencyDuration = new Histogram({
+    name: "external_dependency_duration_seconds",
+    help: "外部依赖调用耗时（秒，按依赖与结果）",
+    labelNames: ["dependency", "outcome"],
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2.5, 5],
+    registers: [this.registry],
+  });
+
+  /** 熔断状态：打开或半开探测中都视为 1，closed 为 0 */
+  private readonly externalDependencyCircuitOpen = new Gauge({
+    name: "external_dependency_circuit_open",
+    help: "外部依赖熔断是否打开（1=打开或半开探测中）",
+    labelNames: ["dependency"],
+    registers: [this.registry],
+    collect(this: Gauge): void {
+      this.set(
+        { dependency: IP_GEO_DEPENDENCY },
+        GEO_LOOKUP_STATS.circuitState === "closed" ? 0 : 1,
+      );
+    },
   });
 
   /**
@@ -500,6 +541,18 @@ export class MetricsService implements OnModuleDestroy {
         }),
         registerRedisCommandObserver((command, durationSeconds) => {
           this.redisCommandDuration.observe({ command }, durationSeconds);
+        }),
+        registerGeoLookupObserver((outcome, durationSeconds) => {
+          this.externalDependencyRequests.inc({
+            dependency: IP_GEO_DEPENDENCY,
+            outcome,
+          });
+          if (outcome !== "skipped") {
+            this.externalDependencyDuration.observe(
+              { dependency: IP_GEO_DEPENDENCY, outcome },
+              durationSeconds,
+            );
+          }
         }),
       );
     }

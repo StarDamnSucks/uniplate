@@ -217,6 +217,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 - [Prometheus 抓取示例](docker/monitoring/prometheus/prometheus.yml) 与 [blackbox 健康探测配置](docker/monitoring/prometheus/blackbox.yml)
 - 告警规则：[API / 健康检查 / 操作日志 / Cron](docker/monitoring/prometheus/api-alerts.yml)、[Redis](docker/monitoring/prometheus/redis-alerts.yml)、[数据库备份 Cron](docker/monitoring/prometheus/backup-alerts.yml)
 - Grafana 面板：[Uniplate API 概览](docker/monitoring/grafana/uniplate-dashboard.json)、[Uniplate Redis](docker/monitoring/grafana/redis-dashboard.json)
+- 集中日志采集（可选）：[Loki + Alloy 与云日志接入说明](docker/logging/README.md)
 
 `METRICS_ENABLED=true` 时 `GET /metrics` 暴露 Prometheus 指标。操作日志在响应后异步写入：投递前先落本地 spool，写入失败会重试、重试耗尽后进入死信表，在线表或死信确认成功后才删除 spool 文件；相关指标：
 
@@ -237,7 +238,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 #### 数据库可观测性
 
 - **连接池指标**（`/metrics`）：`db_pool_connections_used`（使用中）、`db_pool_connections_available`（空闲可用）、`db_pool_connections_waiting`（等待获取连接的查询数）。`waiting` 持续大于 0 说明连接池已打满，应结合 `DB_CONNECTION_LIMIT` 与实例数排查。数据来自 Prisma `$metrics`，每次抓取时刷新；读取失败保留上一次采样。
-- **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出 `慢查询 <耗时>ms ...`，只记录带 `$1` 占位符的 SQL 模板，不记录参数值。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
+- **慢查询日志**：应用侧由 `DB_SLOW_QUERY_MS`（默认 200ms，`0` 关闭）控制，pino 输出结构化记录（`msg="慢查询"`、`requestId`、`durationMs`、`thresholdMs`、`target`、`query`），只记录带 `$1` 占位符的 SQL 模板，不记录参数值。`requestId` 与响应头 `X-Request-Id` 一致，可直接在日志平台按请求串联。PostgreSQL 侧由 compose 的 `log_min_duration_statement`（`POSTGRES_LOG_MIN_DURATION_MS`，默认 200ms）写入容器日志，并用 `log_parameter_max_length=0` 禁止参数值落盘。
+- **外部依赖指标与熔断**：Geo 归属地查询（`IP_GEO_API_URL`）导出 `external_dependency_requests_total{dependency="ip_geo",outcome}`、`external_dependency_duration_seconds{dependency="ip_geo",outcome}` 与 `external_dependency_circuit_open{dependency="ip_geo"}`。连续失败达到 `IP_GEO_CIRCUIT_FAILURES`（默认 5）后熔断，`IP_GEO_CIRCUIT_COOLDOWN_MS`（默认 30000）内不再请求，冷却后只放行一个探测；失败不影响登录流程。
 - **pg_stat_statements**：compose 的 postgres 已配置 `shared_preload_libraries`，执行迁移后可 `SELECT * FROM pg_stat_statements LIMIT 1;` 查询语句级统计；`pnpm audit:indexes` 也会使用它。迁移账号不是超级用户时（生产常见），需由 DBA 手动执行 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`。
 
 #### 链路追踪（OpenTelemetry）
