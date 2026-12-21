@@ -21,7 +21,13 @@ import {
   RequestIdMiddleware,
   ServerCoreModule,
 } from "@uniplate/server-core";
-import { buildCoreGuardProviders, SysLogModule } from "@uniplate/system-core";
+import {
+  AuthModule,
+  buildCoreGuardProviders,
+  SysLogModule,
+  ThrottlerIdentityService,
+} from "@uniplate/system-core";
+import type { ThrottleTrackerRequest } from "@uniplate/system-core";
 import { ControllersModule } from "@/controllers.module";
 import { MetricsModule } from "@/metrics/metrics.module";
 import { MetricsMiddleware } from "@/metrics/metrics.middleware";
@@ -39,6 +45,8 @@ import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
     // 不能靠 SysLogModule 曾经的 @Global 隐式获得（与 ControllersModule 内
     // 的 SystemModule 是同一实例，Nest 按模块类去重）
     SysLogModule,
+    // 限流 tracker 需要用 JwtService 本地验签区分「登录用户 / 匿名 IP」
+    AuthModule,
     // 使用异步工厂在应用初始化阶段读取 env，避免 esbuild 提升 import
     // 导致模块求值早于 main.ts 中的 dotenv.config()
     LoggerModule.forRootAsync({
@@ -52,9 +60,12 @@ import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
       // 动态模块拥有独立的注入作用域，不继承 AppModule 的 imports；
       // 必须在 forRootAsync 的 imports 中显式声明 ServerCoreModule，
       // 否则 RedisService 不可见（去掉 RedisModule 的 @Global 后会 DI 失败）。
-      imports: [ServerCoreModule],
-      inject: [RedisService],
-      useFactory: (redis: RedisService) => ({
+      imports: [ServerCoreModule, AuthModule],
+      inject: [RedisService, ThrottlerIdentityService],
+      useFactory: (
+        redis: RedisService,
+        throttlerIdentity: ThrottlerIdentityService,
+      ) => ({
         throttlers: [
           {
             ttl: 60000, // 时间窗口：60秒
@@ -64,6 +75,12 @@ import { TracingLifecycleService } from "@/config/tracing-lifecycle.service";
         storage: new NamespacedThrottlerStorage(
           new ThrottlerStorageRedisService(redis.getClient()),
         ),
+        // tracker 策略（issue #413）：合法 Access Token 按 userId，其余按
+        // 客户端 IP；限流器仍在 JWT 守卫之前执行（先限流再验签）。
+        getTracker: (req: Record<string, unknown>) =>
+          throttlerIdentity.resolveTracker(
+            req as unknown as ThrottleTrackerRequest,
+          ),
       }),
     }),
   ],

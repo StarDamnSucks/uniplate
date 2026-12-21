@@ -15,16 +15,24 @@ Playwright 冒烟只能拦住明显回归；容量结论必须用 k6 在独立 p
 
 | 维度 | 指标 | 目标 |
 | --- | --- | --- |
-| 通用 | `http_req_duration` | p95 < 500ms、p99 < 1000ms |
+| 通用 | `http_req_duration{expected_response:true}` | p95 < 500ms、p99 < 1000ms |
 | 通用 | `http_req_failed` | < 1% |
-| 列表（用户/角色/日志/部门） | `http_req_duration{kind:list}` | p95 < 300ms、p99 < 800ms |
-| 登录 | `http_req_duration{kind:login}` | p95 < 800ms、p99 < 1500ms |
-| 写操作 | `http_req_duration{kind:write}` | p95 < 500ms、p99 < 1000ms |
+| 限流 | `http_rate_limited` | < 0.1%（stress/spike < 5%） |
+| 列表（用户/角色/日志/部门） | `http_req_duration{kind:list,expected_response:true}` | p95 < 300ms、p99 < 800ms |
+| 登录 | `http_req_duration{kind:login,expected_response:true}` | p95 < 800ms、p99 < 1500ms |
+| 写操作 | `http_req_duration{kind:write,expected_response:true}` | p95 < 500ms、p99 < 1000ms |
 | 操作日志 | `operation_log_lost_total` 增量 | 0 |
 | 操作日志 | `operation_log_pending` | 不持续增长，结束后 < 1000 |
 | 数据库连接池 | `db_pool_connections_waiting` | 稳态为 0（持续 > 0 说明池已打满） |
 
 目标是先按交互体验定的，跑出基线后再校准；**不要为了变绿直接放宽阈值**。
+
+**429 单列（#413）**：被限流的响应很快返回，但不代表请求被真正处理。压测把 429
+单独记为 `http_rate_limited`（`Rate`，客户端每个响应都计入，含登录的原始
+`http.post`），在阈值里单列；所有延迟阈值只统计 `expected_response:true`
+（2xx 或接口显式声明的 409）的响应，429/5xx 不会稀释 p95/p99。压测环境关闭
+限流时该速率应为 0；如果看到 429 并超阈值，先排查限流配置或限流口径，
+不要把 429 当成“性能达标”。
 
 ## 快速开始
 
@@ -62,7 +70,8 @@ NODE_ENV=test PORT=8080 \
 ```
 
 `THROTTLE_ENABLED=false` 只在非生产生效（生产由 `DevSkipThrottlerGuard` 忽略）；
-不关限流时登录场景会被 5 次/分钟/IP 直接卡死，列表也会有 429。
+不关限流时登录场景会被 5 次/分钟/IP 直接卡死，列表也会有 429；此时
+`http_rate_limited` 阈值会失败，本轮结果不能作为容量结论。
 
 ### 3. 运行场景
 
@@ -121,6 +130,7 @@ k6 给出客户端视角的延迟与吞吐；服务端视角同时抓 `/metrics`
 | DB 连接池 | `db_pool_connections_open` / `used` / `available` / `waiting` |
 | 操作日志 | `operation_log_pending`、`operation_log_lost_total`、`operation_log_write_retry_total` |
 | 限流降级 | `http_throttler_fallback_active` |
+| 429 来源路由 | `http_throttled_requests_total{route}`（按路由模板的 429 累计数） |
 | Redis | `redis_up`、`redis_slowlog_length` |
 
 数据库侧：

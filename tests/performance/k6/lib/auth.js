@@ -8,6 +8,7 @@
 import http from "k6/http";
 import { check } from "k6";
 import { ADMIN_PASSWORD, ADMIN_USERNAME, BASE_URL } from "./config.js";
+import { observeRateLimit } from "./client.js";
 
 /**
  * 使用压测账号登录
@@ -31,6 +32,8 @@ export function login(tags = { name: "auth_login", kind: "login" }) {
       timeout: "30s",
     },
   );
+  // 登录不走 client.request，必须单独记入 429 限流比例
+  observeRateLimit(response, tags);
 
   let token = null;
   try {

@@ -27,6 +27,7 @@ import { AuthUserService } from "./auth-user.service";
 import { AuthHttpService } from "./auth-http.service";
 import { PrivacyConsentService } from "./privacy-consent.service";
 import { JwtStrategy } from "./jwt.strategy";
+import { ThrottlerIdentityService } from "./throttler-identity.service";
 import { SysUserModule } from "../user/sys-user.module";
 import { RbacModule } from "../rbac/rbac.module";
 import { SysLogModule } from "../log/sys-log.module";
@@ -72,7 +73,8 @@ import {
     AuthHttpService,
     PrivacyConsentService,
     JwtStrategy,
+    ThrottlerIdentityService,
   ],
-  exports: [AuthService, AuthHttpService],
+  exports: [AuthService, AuthHttpService, ThrottlerIdentityService],
 })
 export class AuthModule {}
