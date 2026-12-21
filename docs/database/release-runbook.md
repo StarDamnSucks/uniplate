@@ -36,16 +36,16 @@ dc() { docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" --env-file "
 
 - 发布提交已在 `main` 上，CI 必需检查（`unit` / `integration` / `e2e` / `visual`）全绿。
 - 发布机工作树干净（`git status --porcelain` 无输出），检出目标提交。
-- 需要手工复跑时按 `AGENTS.md`「部署与质量门禁」的全套命令；至少执行：
+- 需要手工复跑时按 `CONTRIBUTING.md`「合并前检查」与 `.github/workflows/ci.yml` 的 `unit` 作业命令；至少执行：
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
-  && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build
+  && pnpm check:migrations && pnpm check:docs && pnpm lint && pnpm check:test-types && pnpm build
 pnpm check:pinning
 ```
 
-需要真实 DB/Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E）按 `AGENTS.md` 在已 migrate/seed 的测试库上执行。
+需要真实 DB/Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E）按 `CONTRIBUTING.md`「合并前检查」在已 migrate/seed 的测试库上执行。
 
 ### 2.2 迁移分类与 preflight
 

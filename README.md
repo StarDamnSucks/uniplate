@@ -262,6 +262,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)：开发流程、提交规范与测试要求
 - [SECURITY.md](SECURITY.md)：安全策略与漏洞报告方式
+- [docs/database/migration-runbook.md](docs/database/migration-runbook.md)：迁移编写、上线与回滚
+- [docs/database/operations-runbook.md](docs/database/operations-runbook.md)：备份恢复、监控与日志归档等日常运维
+- [docs/database/release-runbook.md](docs/database/release-runbook.md)：发布前检查、发布步骤与回滚决策
+- [docs/database/staging-runbook.md](docs/database/staging-runbook.md)：预发环境搭建与验收
+
+`pnpm check:docs` 会校验上述文档之间的相对链接、锚点与反引号中的 `.md` 路径，断链在 CI 中直接失败。
 
 ## 已知限制
 
