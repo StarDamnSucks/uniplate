@@ -160,11 +160,13 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 ```
 
-- 正式发布使用显式 `IMAGE_TAG`（推荐干净提交的短 SHA）：在 `.env.prod` 设置 `IMAGE_TAG=<tag>` 后执行 `docker compose -f docker-compose.prod.yml --env-file .env.prod --profile seed build`（seed 属于 seed profile，构建时显式带上），再 `up -d --no-build`；回滚时把 `IMAGE_TAG` 切回上一版并 `up -d --no-build`。`api` / `web` / `migrate` / `seed` 四个本地镜像共用该 tag，未设置时回退 `latest`。
+- 正式发布使用显式 `IMAGE_TAG`（推荐干净提交的短 SHA）：在 `.env.prod` 设置 `IMAGE_TAG=<tag>` 后执行 `docker compose -f docker-compose.prod.yml --env-file .env.prod --profile seed build`（seed 属于 seed profile，构建时显式带上）。首次部署或需要同时重建 Web 时 `up -d --no-build`；**API 常规发布/回滚用下面的 `scripts/rolling-deploy.sh` 逐个槽位切换（零停机）**。`api` / `web` / `migrate` / `seed` 四个本地镜像共用该 tag，未设置时回退 `latest`。
 - 旧发布 tag 用 `pnpm docker:prune` 清理（默认每个仓库保留最近 3 个发布 tag，先 dry-run；`-- --apply` 才删除，`latest`/临时 tag/在用容器镜像不清理）。
 - `SEED_ADMIN_PASSWORD` 在生产环境必填；`SEED_ALLOW_DESTRUCTIVE` 默认 `false`，确认要初始化生产数据时才显式设为 `true`。
 - API 容器启动前由 `migrate` 服务执行 `packages/database/scripts/migrate.mjs`：先对未应用迁移中的大表索引做事务外 `CREATE INDEX CONCURRENTLY`，再执行 `prisma migrate deploy`。直接调用 Prisma CLI 会绕过该步骤，在大表上阻塞写入。
-- Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 API，仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。
+- **滚动发布（#358）**：API 以 `api-blue` / `api-green` 双实例常驻运行（`docker-compose.prod.yml` 的 `x-api-common` 锚点共享配置），每个槽位挂独立操作日志 spool 卷（`operation_log_spool_blue` / `operation_log_spool_green`，禁止跨实例共享）。日常发布先按上一条用显式 `IMAGE_TAG` 构建镜像，再执行 `IMAGE_TAG=<tag> bash scripts/rolling-deploy.sh --env-file .env.prod --no-build`（脚本也支持不带 `--no-build` 自行构建，或 `pnpm deploy:rolling`）：先确保 postgres/redis 运行并就绪 → `run --rm migrate` → 按 blue、green 顺序 `up -d --no-deps --force-recreate`，每个槽位必须通过 `/health/ready`，并等待 `ROLLOUT_SETTLE_SECONDS`（默认 6 秒，大于 nginx `fail_timeout=5s`）让 nginx 结束该槽位的被动摘除期后再重建下一个槽位（否则两个槽位会短暂同时不可用返回 502）；任一槽位失败时另一槽位继续服务，修复后重跑即可收敛。`--no-build` 跳过构建、`--no-migrate` 跳过迁移、`--env-file` 指定环境文件（默认 `.env.prod`）。回滚时用 `IMAGE_TAG=<旧镜像 tag> bash scripts/rolling-deploy.sh --no-build --no-migrate`。两个槽位通过 `API_BLUE_PORT`（默认 8080）/ `API_GREEN_PORT`（默认 8081）仅绑定宿主机回环供探活与排障，外部流量统一经 nginx；两个槽位共享镜像 `uniplate-admin-api:${IMAGE_TAG:-latest}`（与发布 runbook 的 `IMAGE_TAG` 约定一致；`IMAGE_TAG` 未设置时回退 `latest`）。
+- **滚动重启零 5xx 验证**：`bash scripts/rolling-restart-check.sh`（或 `pnpm check:rolling`）在本地 Docker 中启动 PostgreSQL、Redis、双 API 槽位与 nginx，持续请求 `http://127.0.0.1:18092/api/health/live`，期间依次 `docker stop -t 65` + `docker start` 两个槽位，每个槽位等待 `/health/ready` 并等待 `ROLLOUT_SETTLE_SECONDS`（默认 6 秒）后进入下一个，最后断言 5xx 与连接错误均为 0（429 限流单独计数）。首次会构建镜像；先跑过 `bash scripts/docker-smoke.sh` 后加 `--no-build` 复用镜像。
+- Web 容器用 Nginx 托管静态文件并把 `/api/` 反向代理到 `api-blue` / `api-green` 两个 API 槽位（upstream 轮询 + 被动健康检查：一次连接失败即摘除 5 秒并重试另一健康实例；`proxy_next_upstream` 只对未发出或幂等请求重试，避免非幂等请求重复写入），仅暴露 80 端口；前置网关必须终结 TLS 并传递 `X-Forwarded-Proto: https`。
 - 前端 API 基础地址 `VITE_API_BASE_URL` 是**构建期**变量（Vite 内联进产物，运行时容器环境变量不生效）：默认留空时同源走 `/api` 反向代理；直连独立 API 域名时在 `.env.prod` 设置完整 URL，再用 `--build` 重建 web 镜像。直接用 Docker 构建时对应 `--build-arg VITE_API_BASE_URL=...`。
 - `NODE_ENV` 无默认值，独立部署（docker run / k8s / pm2 / systemd）必须显式设置。
 - `TRUST_PROXY` 生产环境不能设为 `true`：单层 Nginx 用 `1`，或填写受信网关的 IP/CIDR。
@@ -173,7 +175,16 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm seed
 - 健康检查：`GET /health/live` 只反映进程存活，恒返回 200 且不访问 DB/Redis，镜像 `HEALTHCHECK`（以及 k8s `livenessProbe`）应使用它，依赖抖动不会触发容器重启风暴；`GET /health/ready`（`GET /health` 为兼容别名）并行探测 PostgreSQL 与 Redis，每个依赖独立 1.5s 超时，成功结果缓存 1s、失败结果短缓存 5s，任一依赖不可用或实例进入优雅关闭后立即返回 503，应作为 k8s `readinessProbe` / 负载均衡健康检查。
 - postgres 默认开启 WAL 归档（`archive_mode=on`、`wal_level=replica`、`archive_timeout=60`），归档目录由 `POSTGRES_WAL_ARCHIVE_DIR` 指定（默认 `./backups/wal-archive`，内容等同数据库本身，权限 700）。这是时间点恢复（PITR）的前提；目录需要定期同步到异地存储。验证：`docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "SHOW archive_mode;" -c "SELECT * FROM pg_stat_archiver;"'`。
 - PITR 工具：`pnpm db:basebackup` 生成基线备份（保留 14 天），`DRY_RUN=1 pnpm db:wal:prune` 预览旧 WAL 清理（确认已异地保存后加 `CONFIRM_WAL_PRUNE=yes`），`pnpm db:pitr:restore -- --time '2026-12-18 20:30:00+08'` 在临时实例里恢复到指定时间点供核对（不触碰生产数据卷）。逻辑备份/恢复仍是 `pnpm db:backup` / `pnpm db:restore`。
-- 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 已将其指向持久命名卷 `operation_log_spool`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
+- 操作日志投递前会先原子落盘到本地 spool（`OPERATION_LOG_SPOOL_DIR`，默认 `<cwd>/data/operation-log-spool`）。`docker-compose.prod.yml` 为两个 API 槽位分别挂载独立的持久命名卷 `operation_log_spool_blue` / `operation_log_spool_green`（挂载于 `/var/lib/uniplate/operation-log-spool`，由镜像内预创建并归属 `app` 用户）；直接部署到 k8s / systemd / docker run 时必须把该目录挂到可写持久卷，且每个实例使用各自独立的卷，不要放 `tmpfs` 或跨实例共享 NFS。
+
+### 运行时功能开关（Feature Flag）
+
+不接入外部 SaaS 的轻量 feature flag（#358）：默认关闭，支持用户/角色白名单与按百分比灰度，配置持久化在 `sys_feature_flag`，写入后立即失效 Redis 缓存（`cache:feature-flags`，5 分钟 TTL；版本号 `cache:feature-flags:ver`；Redis 故障时降级为直接查库）。
+
+- **评估规则**（`SysFeatureFlagService.isEnabled(flagKey, currentUser)` / `GET /sys-feature-flags/evaluate`）：未配置或总开关 `enabled=false` → `false`（所有调用方走旧路径）；`enabled=true` 时用户白名单或任一角色白名单命中 → `true`；否则对已登录用户按 `FNV-1a("flagKey:userId") % 100 < rolloutPercent` 稳定分桶（同一用户对同一开关始终得到同一结果），匿名用户不参与百分比灰度。
+- **管理端**：系统管理 → 功能开关（`/system/feature-flags`；列表/创建/更新/删除权限分别为 `system:flag:list` / `system:flag:add` / `system:flag:edit` / `system:flag:remove`）。接口：`GET /sys-feature-flags`（分页 + `flagKey` 模糊搜索）、`POST /sys-feature-flags`、`PATCH /sys-feature-flags/:id`（`flagKey` 创建后不可修改）、`DELETE /sys-feature-flags/:id`；评估接口 `GET /sys-feature-flags/evaluate` 仅需登录，返回 `{ [flagKey]: boolean }`（未配置的 key 不在结果中，按 `false` 处理）。
+- **后端使用**：注入 `SysFeatureFlagService`，调用 `await this.featureFlags.isEnabled("new-dashboard", currentUser)`；未配置或总开关关闭时返回 `false`，调用方继续走旧路径。
+- **授权与默认**：seed 创建「功能开关」菜单与 3 个按钮权限并授予超级管理员角色（`roleId=1`）；其他角色由管理员在「角色管理 → 分配菜单」中授权。新建开关默认 `enabled=false, rolloutPercent=0`，不配置任何开关时所有 `isEnabled` 都返回 `false`。
 
 ### Staging 环境
 

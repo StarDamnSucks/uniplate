@@ -389,3 +389,8 @@ jobs:
       # 镜像能起来 + /health 可达，这条链路其余门禁都不覆盖。
       - name: 镜像启动冒烟
         run: bash scripts/docker-smoke.sh
+
+      # 复用上一步构建的 smoke 镜像：两个 API 槽位 + nginx 前置，持续压测期间
+      # 依次优雅重启两个槽位，断言没有任何 5xx（#358 验收）。
+      - name: 滚动重启零 5xx 验证
+        run: bash scripts/rolling-restart-check.sh --no-build

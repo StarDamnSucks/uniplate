@@ -35,6 +35,9 @@ const UsersPage = lazy(() => import("./pages/system/users/page"));
 const RolesPage = lazy(() => import("./pages/system/roles/page"));
 const MenusPage = lazy(() => import("./pages/system/menus/page"));
 const DeptsPage = lazy(() => import("./pages/system/depts/page"));
+const FeatureFlagsPage = lazy(
+  () => import("./pages/system/feature-flags/page"),
+);
 const OperationLogsPage = lazy(
   () => import("./pages/system/logs/operation/page"),
 );
@@ -158,6 +161,13 @@ export function AppRoutes() {
             <Route
               path="depts"
               {...lazyElement(DeptsPage, PAGE_PERMISSIONS["/system/depts"])}
+            />
+            <Route
+              path="feature-flags"
+              {...lazyElement(
+                FeatureFlagsPage,
+                PAGE_PERMISSIONS["/system/feature-flags"],
+              )}
             />
             <Route path="logs">
               <Route

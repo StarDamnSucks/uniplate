@@ -47,15 +47,14 @@ function image(repository, tag, createdAt, id = `sha256:${tag}`) {
   return { repository, tag, id, createdAt };
 }
 
-test("compose 的四个本地构建服务共用 IMAGE_TAG，默认回退 latest", () => {
+test("compose 的本地构建服务共用 IMAGE_TAG，默认回退 latest", () => {
   const compose = read("docker-compose.prod.yml");
-  const expected = {
-    api: "uniplate-admin-api",
+  const direct = {
     web: "uniplate-admin-web",
     migrate: "uniplate-admin-api-migrate",
     seed: "uniplate-admin-api-seed",
   };
-  for (const [serviceName, repository] of Object.entries(expected)) {
+  for (const [serviceName, repository] of Object.entries(direct)) {
     const block = serviceBlock(compose, serviceName);
     assert.match(
       block,
@@ -64,8 +63,37 @@ test("compose 的四个本地构建服务共用 IMAGE_TAG，默认回退 latest"
     );
     assert.match(block, /^\s+build:/m, `${serviceName} 仍应支持本地构建`);
   }
+
+  // API 为双槽位（#358）：api-blue / api-green 通过锚点共享同一镜像与构建配置，
+  // 槽位本身只需合并 *api-common，不再各自写 image/build。
+  const anchorStart = compose.indexOf("\nx-api-common: &api-common\n");
+  assert.ok(anchorStart >= 0, "docker-compose.prod.yml 缺少 x-api-common 锚点");
+  const anchor = compose.slice(
+    anchorStart,
+    compose.indexOf("\nservices:\n", anchorStart),
+  );
+  assert.match(
+    anchor,
+    /^\s+image: uniplate-admin-api:\$\{IMAGE_TAG:-latest\}$/m,
+    "API 锚点必须使用 uniplate-admin-api:${IMAGE_TAG:-latest}",
+  );
+  assert.match(anchor, /^\s+build:/m, "API 锚点仍应支持本地构建");
+  for (const slot of ["api-blue", "api-green"]) {
+    const block = serviceBlock(compose, slot);
+    assert.match(
+      block,
+      /^\s+<<: \*api-common$/m,
+      `${slot} 必须通过 *api-common 共享 IMAGE_TAG 镜像与构建配置`,
+    );
+  }
+
   // 旧写法（无 tag）不能残留：否则未设 IMAGE_TAG 时会出现 latest 与非 latest 混用
-  for (const repository of Object.values(expected)) {
+  for (const repository of [
+    "uniplate-admin-api",
+    "uniplate-admin-web",
+    "uniplate-admin-api-migrate",
+    "uniplate-admin-api-seed",
+  ]) {
     assert.doesNotMatch(
       compose,
       new RegExp(`^\\s+image: ${repository}\\s*$`, "m"),
