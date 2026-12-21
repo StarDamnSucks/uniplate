@@ -117,6 +117,7 @@ test("设置 REDIS_APP_PASSWORD 时写入受限 ACL 用户", () => {
     "log",
     "metrics",
     "throttle",
+    "idem",
   ]) {
     assert.match(stdout, new RegExp(`~${prefix}:\\*`), `缺少 ~${prefix}:*`);
   }

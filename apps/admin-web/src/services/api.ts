@@ -115,6 +115,20 @@ export function signalConfig(signal?: AbortSignal): { signal?: AbortSignal } {
   return signal ? { signal } : {};
 }
 
+/**
+ * 构造创建类请求的幂等键配置
+ *
+ * 提供 key 时附加 `Idempotency-Key` 请求头；未提供时返回 undefined，
+ * 请求头完全不出现，保持原有行为。
+ */
+export function idempotencyConfig(
+  idempotencyKey?: string,
+): { headers: { "Idempotency-Key": string } } | undefined {
+  return idempotencyKey
+    ? { headers: { "Idempotency-Key": idempotencyKey } }
+    : undefined;
+}
+
 /** 401 刷新并发队列 */
 const refreshQueue = new RefreshQueue();
 
@@ -181,14 +195,42 @@ function getResponseStatus(error: unknown): number | undefined {
 /**
  * 401 刷新后允许重放的 HTTP 方法。
  *
- * 只重放幂等请求：POST/PATCH 没有幂等键，若 401 来自副作用之后的 handler，
- * 重放会重复执行。GET/HEAD/OPTIONS 是安全方法，PUT/DELETE 按 RFC 9110 幂等。
+ * GET/HEAD/OPTIONS 是安全方法，PUT/DELETE 按 RFC 9110 幂等；POST 仅在携带
+ * 非空 Idempotency-Key 时可重放（服务端按键去重并重放首次响应），
+ * PATCH 及无 key 的 POST 仍不重放，避免 401 来自副作用之后的 handler 时重复执行。
  */
 const REPLAYABLE_METHODS = new Set(["get", "head", "options", "put", "delete"]);
 
+/** 请求配置是否带有非空 Idempotency-Key（兼容 AxiosHeaders 与普通对象） */
+function hasIdempotencyKeyHeader(headers: unknown): boolean {
+  if (
+    headers === null ||
+    headers === undefined ||
+    typeof headers !== "object"
+  ) {
+    return false;
+  }
+  const getter = (headers as { get?: unknown }).get;
+  if (typeof getter === "function") {
+    const value: unknown = getter.call(headers, "Idempotency-Key");
+    return typeof value === "string" && value.length > 0;
+  }
+  return Object.entries(headers as Record<string, unknown>).some(
+    ([name, value]) =>
+      name.toLowerCase() === "idempotency-key" &&
+      typeof value === "string" &&
+      value.length > 0,
+  );
+}
+
 /** 该请求在 401 刷新成功后是否可以安全重放 */
-function isReplayableRequest(config: { method?: string }): boolean {
-  return REPLAYABLE_METHODS.has((config.method ?? "get").toLowerCase());
+function isReplayableRequest(config: {
+  method?: string;
+  headers?: unknown;
+}): boolean {
+  const method = (config.method ?? "get").toLowerCase();
+  if (REPLAYABLE_METHODS.has(method)) return true;
+  return method === "post" && hasIdempotencyKeyHeader(config.headers);
 }
 
 /**
@@ -297,8 +339,9 @@ api.interceptors.response.use(
 
     // 401 → 尝试刷新 token（带并发锁）
     if (status === 401 && !originalRequest._retry) {
-      // 非幂等请求（POST/PATCH）没有幂等键：刷新会话后也不重放，
-      // 避免 401 来自副作用之后的 handler 时重复执行。
+      // 无幂等键的 POST 与 PATCH：刷新会话后也不重放，
+      // 避免 401 来自副作用之后的 handler 时重复执行；
+      // 带 Idempotency-Key 的 POST 复用原 config 重放（请求头保持不变）。
       const replayable = isReplayableRequest(originalRequest);
 
       // 如果正在刷新中，排队等待

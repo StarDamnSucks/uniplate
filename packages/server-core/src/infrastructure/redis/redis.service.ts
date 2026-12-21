@@ -69,6 +69,24 @@ if count == 1 then
 end
 return count`;
 
+/**
+ * 仅当当前值与预期完全一致时替换并重设 TTL 的原子脚本
+ *
+ * 用于幂等响应回写：只有仍持有原占位值的请求才能把 processing 改成 completed，
+ * 避免过期后覆盖其他请求新写入的占位/结果。
+ */
+const COMPARE_AND_SET_LUA = `if redis.call('GET', KEYS[1]) == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+  return 1
+end
+return 0`;
+
+/** 仅当当前值与预期完全一致时删除的原子脚本（幂等占位释放） */
+const COMPARE_AND_DELETE_LUA = `if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0`;
+
 /** execBatch 支持的单条命令 */
 export type RedisBatchCommand =
   | { op: "incr"; key: string; ttl?: number }
@@ -271,6 +289,80 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   /** 获取剩余 TTL（秒） */
   async ttl(key: string): Promise<number> {
     return this.timed("ttl", () => this.ensureClient().ttl(key));
+  }
+
+  /**
+   * 仅当 key 不存在时写入并设置 TTL（SET NX EX），返回是否抢占成功
+   *
+   * 用于幂等键处理中占位与一次性任务抢占：已有值时不覆盖、不续期。
+   *
+   * @param key - Redis key
+   * @param value - 待写入的完整字符串值
+   * @param ttlSeconds - 过期秒数（正数）
+   * @returns true 表示本次写入成功
+   */
+  async setIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    return this.timed("setIfAbsent", async () => {
+      const result = await this.ensureClient().set(
+        key,
+        value,
+        "EX",
+        ttlSeconds,
+        "NX",
+      );
+      return result === "OK";
+    });
+  }
+
+  /**
+   * 仅当当前值与预期完全一致时原子替换并重设 TTL
+   *
+   * @param key - Redis key
+   * @param expected - 期望的当前原始值
+   * @param value - 新值
+   * @param ttlSeconds - 新值的过期秒数（正数）
+   * @returns true 表示替换成功；当前值不一致或 key 不存在返回 false
+   */
+  async compareAndSet(
+    key: string,
+    expected: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    return this.timed("compareAndSet", async () => {
+      const result = await this.ensureClient().eval(
+        COMPARE_AND_SET_LUA,
+        1,
+        key,
+        expected,
+        value,
+        String(ttlSeconds),
+      );
+      return Number(result) === 1;
+    });
+  }
+
+  /**
+   * 仅当当前值与预期完全一致时原子删除
+   *
+   * @param key - Redis key
+   * @param expected - 期望的当前原始值
+   * @returns true 表示删除成功；当前值不一致或 key 不存在返回 false
+   */
+  async compareAndDelete(key: string, expected: string): Promise<boolean> {
+    return this.timed("compareAndDelete", async () => {
+      const result = await this.ensureClient().eval(
+        COMPARE_AND_DELETE_LUA,
+        1,
+        key,
+        expected,
+      );
+      return Number(result) === 1;
+    });
   }
 
   // ─── 原子操作 ───

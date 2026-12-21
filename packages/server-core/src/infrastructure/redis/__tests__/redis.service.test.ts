@@ -77,6 +77,56 @@ describe("RedisService", () => {
     expect(mockClient.set).toHaveBeenLastCalledWith("key", "value");
   });
 
+  it("setIfAbsent 应使用 SET NX EX 并返回是否抢占成功", async () => {
+    mockClient.set.mockResolvedValueOnce("OK").mockResolvedValueOnce(null);
+
+    await expect(service.setIfAbsent("key", "value", 60)).resolves.toBe(true);
+    expect(mockClient.set).toHaveBeenLastCalledWith(
+      "key",
+      "value",
+      "EX",
+      60,
+      "NX",
+    );
+    await expect(service.setIfAbsent("key", "value", 60)).resolves.toBe(false);
+  });
+
+  it("compareAndSet 应只在当前值等于预期时原子替换并设置 TTL", async () => {
+    mockClient.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+    await expect(
+      service.compareAndSet("key", "old", "new", 86_400),
+    ).resolves.toBe(true);
+    expect(mockClient.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('GET', KEYS[1]) == ARGV[1]"),
+      1,
+      "key",
+      "old",
+      "new",
+      "86400",
+    );
+    await expect(
+      service.compareAndSet("key", "old", "new", 86_400),
+    ).resolves.toBe(false);
+  });
+
+  it("compareAndDelete 应只在当前值等于预期时删除", async () => {
+    mockClient.eval.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+
+    await expect(service.compareAndDelete("key", "expected")).resolves.toBe(
+      true,
+    );
+    expect(mockClient.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('DEL', KEYS[1])"),
+      1,
+      "key",
+      "expected",
+    );
+    await expect(service.compareAndDelete("key", "expected")).resolves.toBe(
+      false,
+    );
+  });
+
   it("get 应调用 client.get", async () => {
     mockClient.get.mockResolvedValue("value");
     const result = await service.get("key");
