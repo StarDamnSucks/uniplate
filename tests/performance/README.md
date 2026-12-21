@@ -155,6 +155,7 @@ FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 20;
 ## 首版基线
 
 - 日期：2026-12-21
+- 代码：main@2bca76a（含 #422：密码哈希迁移到原生 Argon2id）
 - 机器：macOS，Apple M1 Max（10 核 / 64 GB），Node v26.3.1
 - 依赖：PostgreSQL 16、Redis 7.4（本机 Docker）；API 为单进程构建产物；k6 2.4.0（Docker，与 API 共用机器）
 - 数据集：10,001 用户、505 部门、12 角色、1,000,000 操作日志、200,000 登录日志
@@ -164,45 +165,47 @@ FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 20;
 
 | 指标 | 结果 |
 | --- | --- |
-| 请求数 / RPS | 3,243 / 20.2 |
-| p50 / p95 / p99 | 544ms / **2.05s** / **2.73s** |
-| 错误率 | 0.18%（6/3243） |
-| 列表 p50 / p95 / p99 | 427ms / 1.37s / 1.79s |
-| 登录 p50 / p95 / p99 | 1.60s / 2.84s / 3.36s |
-| 写操作 p50 / p95 / p99 | 853ms / 2.37s / 3.16s |
-| API CPU | 约 87% 单核（139.6 CPU 秒 / 160.7s） |
-| API RSS | 338 MB（结束时） |
-| DB 连接池（结束后） | open 20 / used 0 / waiting 0 |
-| 操作日志 | lost 增量 0、pending 0、retry 0 |
+| 请求数 / RPS | 14,150 / 88.1 |
+| p50 / p95 / p99 | 10.0ms / **74.7ms** / **152.6ms** |
+| 错误率 | 0.00%（0/14150） |
+| 列表 p50 / p95 / p99 | 11.4ms / 67.4ms / 102.8ms |
+| 登录 p50 / p95 / p99 | 67.7ms / 110.8ms / 182.3ms |
+| 写操作 p50 / p95 / p99 | 12.4ms / 85.5ms / 230.5ms |
+| API CPU | 约 102% 单核（164.7 CPU 秒 / 160.7s） |
+| API RSS | 449 MB（结束时） |
+| DB 连接池（结束后） | open 15 / used 0 / waiting 0 |
+| 操作日志 | lost 增量 0、pending 0 |
 
-**结论**：20 VU 混合场景已全面越过 SLO。瓶颈在单进程 Node 的 CPU（登录与建用户的 bcrypt、
-写路径的串行事务），不是数据库连接池。`http_req_failed` 与 `checks` 仍通过。
+**结论**：全部阈值通过。CPU 已打满单核，20 VU 时接近单进程吞吐上限；继续加压要看
+`stress` 的拐点，扩容只能加 API 副本。对比 #422 之前（bcrypt 阻塞事件循环）：
+RPS 20 → 88、p95 2.05s → 75ms。
 
 ### 只读场景（100% 读，同一数据集与并发）
 
 | 指标 | 结果 |
 | --- | --- |
-| 请求数 / RPS | 12,619 / 78.7 |
-| p50 / p95 / p99 | 10.1ms / **68.8ms** / **100.8ms** |
-| 错误率 | 0.00%（1/12619，单个 5.09s 尾部离群） |
-| 列表 p50 / p95 / p99 | 13.5ms / 71.4ms / 113.5ms |
-| API CPU | 约 26% 单核（41.1 CPU 秒 / 160.4s） |
-| API RSS | 峰值 325 MB |
-| DB 连接池 | 峰值 used 4、waiting 1（80 次采样中 2 次 waiting > 0） |
-| 事件循环 lag p99 | 峰值 28.2ms |
+| 请求数 / RPS | 12,460 / 77.7 |
+| p50 / p95 / p99 | 9.7ms / **83.6ms** / **161.9ms** |
+| 错误率 | 0.00%（0/12460） |
+| 列表 p50 / p95 / p99 | 14.2ms / 90.6ms / 174.3ms |
+| API CPU | 约 24% 单核（38.1 CPU 秒 / 160.7s） |
+| API RSS | 峰值 426 MB |
+| DB 连接池 | 峰值 used 11、waiting 2（80 次采样中 2 次 waiting > 0） |
+| 事件循环 lag p99 | 峰值 30.9ms |
 | 操作日志 | lost 增量 0、pending 0 |
 
-**结论**：纯读在 20 VU 下满足 SLO 且余量充足；连接池不是瓶颈。
+**结论**：纯读的 CPU 余量很大，瓶颈在数据库查询与网络等待，不在事件循环；
+连接池偶发等待但远未打满。
 
-### 数据库慢查询（两次压测累计，`pg_stat_statements`）
+### 数据库慢查询（本机多轮压测累计，`pg_stat_statements`）
 
 | calls | 平均耗时 | 语句 |
 | --- | --- | --- |
-| 2,021 | 61.8ms | `SELECT COUNT(*) ... sys_operation_log` |
-| 2,101 | 13.1ms | `SELECT COUNT(*) ... sys_login_info` |
-| 152 | 23.8ms | `DELETE FROM sys_role_menu WHERE role_id = $1` |
+| 5,027 | 61.7ms | `SELECT COUNT(*) ... sys_operation_log` |
+| 5,037 | 12.8ms | `SELECT COUNT(*) ... sys_login_info` |
+| 3,581 | 1.9ms | `SELECT COUNT(*) ... sys_user` |
 
-操作日志列表的**全量 count** 是最大的数据库成本（合计 125s），与 k6 观察到的列表 p95 一致。
+操作日志列表的**全量 count** 是最大的数据库成本（合计 310s），与 k6 观察到的列表延迟一致。
 后续优化方向（不在本 issue 范围）：日志表的 count 估算、keyset 分页或覆盖索引。
 
 > 以上数字只用于同机同数据集的回归对比，不能与其他机器或 E2E 小数据集横向比较。
