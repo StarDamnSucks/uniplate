@@ -202,6 +202,27 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * 执行一次 Lua 脚本
+   *
+   * 脚本在 Redis 内原子执行，只消耗一次网络往返；用于合并多个互相依赖
+   * 的读操作（如版本号 + 缓存值）。命令耗时计入 `eval` 观测标签。
+   *
+   * @param script - Lua 脚本
+   * @param keys - KEYS 数组（自动展开并传入 numkeys）
+   * @param args - ARGV 数组
+   * @returns 脚本原始返回值（类型由调用方的脚本约定）
+   */
+  async evalLua<T = unknown>(
+    script: string,
+    keys: string[],
+    args: Array<string | number> = [],
+  ): Promise<T> {
+    return this.timed("eval", () =>
+      this.ensureClient().eval(script, keys.length, ...keys, ...args),
+    ) as Promise<T>;
+  }
+
+  /**
    * 读取 INFO 原始文本
    *
    * 供 /metrics 采集内存、错误、持久化等运行指标；只解析白名单字段，

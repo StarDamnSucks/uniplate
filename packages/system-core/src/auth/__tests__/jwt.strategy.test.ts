@@ -7,6 +7,7 @@
  */
 
 import { Logger, UnauthorizedException } from "@nestjs/common";
+import * as crypto from "crypto";
 import { JwtStrategy } from "../jwt.strategy";
 import type { HttpRequestLike } from "../http-context";
 
@@ -26,10 +27,11 @@ describe("JwtStrategy", () => {
         findFirst: vi.fn().mockResolvedValue({ status: 1 }),
       },
     };
-    const evalMock = vi.fn().mockResolvedValue(1);
+    const evalMock = vi.fn().mockResolvedValue([0, "0", ""]);
     mockRedis = {
-      get: vi.fn().mockResolvedValue(null), // 黑名单、版本号与状态缓存均为空
+      get: vi.fn().mockResolvedValue(null),
       set: vi.fn().mockResolvedValue(undefined),
+      evalLua: evalMock,
       getClient: vi.fn(() => ({ eval: evalMock })),
       _eval: evalMock,
     };
@@ -160,37 +162,42 @@ describe("JwtStrategy", () => {
   });
 
   it("命中用户状态缓存时不应再查询数据库", async () => {
-    mockRedis.get.mockImplementation((key: string) => {
-      // 版本键与状态键同前缀，必须先判断更具体的 :ver: 键
-      if (key.startsWith("cache:user:status:ver:")) return Promise.resolve("0");
-      if (key.startsWith("cache:user:status:")) {
-        return Promise.resolve(
-          '{"status":1,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
-        );
-      }
-      return Promise.resolve(null);
-    });
+    mockRedis._eval.mockResolvedValueOnce([
+      0,
+      "0",
+      '{"status":1,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
+    ]);
+    const req: HttpRequestLike = {
+      headers: { authorization: "Bearer cached-access-token" },
+    };
     const payload = {
       sub: "1",
       username: "admin",
       userType: "admin",
     } as any;
 
-    const result = await strategy.validate(mockReq, payload);
+    const result = await strategy.validate(req, payload);
 
     expect(result.status).toBe(1);
     expect(mockPrisma.sysUser.findFirst).not.toHaveBeenCalled();
+    // 黑名单、状态版本与状态缓存合并为一次 Lua 往返
+    expect(mockRedis._eval).toHaveBeenCalledTimes(1);
+    expect(mockRedis.get).not.toHaveBeenCalled();
+    const [, keys, args] = mockRedis._eval.mock.calls[0] ?? [];
+    expect(keys?.[0]).toBe(
+      `auth:blacklist:${crypto
+        .createHash("sha256")
+        .update("cached-access-token")
+        .digest("hex")}`,
+    );
+    expect(args).toEqual(["1"]);
   });
 
   it("Redis 故障时黑名单检查放行，状态校验回退数据库", async () => {
     const req: HttpRequestLike = {
       headers: { authorization: "Bearer some-access-token" },
     };
-    mockRedis.get.mockImplementation((key: string) =>
-      key.startsWith("auth:blacklist:")
-        ? Promise.reject(new Error("redis down"))
-        : Promise.resolve(null),
-    );
+    mockRedis._eval.mockRejectedValue(new Error("redis down"));
     const payload = {
       sub: "1",
       username: "admin",
@@ -203,6 +210,8 @@ describe("JwtStrategy", () => {
     // Access Token 只有 15 分钟有效期，登出后的窗口由它自然收敛。
     expect(result.id).toBe("1");
     expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+    // 读取失败时不带版本回写，避免把旧状态写回已失效的缓存
+    expect(mockRedis._eval).toHaveBeenCalledTimes(1);
   });
 
   it("Redis 持续故障时合并告警，恢复后记录一条恢复日志", async () => {
@@ -218,7 +227,7 @@ describe("JwtStrategy", () => {
       error.code = "ECONNREFUSED";
       return error;
     };
-    mockRedis.get.mockRejectedValue(connectionError());
+    mockRedis._eval.mockRejectedValue(connectionError());
     const payload = {
       sub: "1",
       username: "admin",
@@ -235,7 +244,7 @@ describe("JwtStrategy", () => {
     expect(redisWarns).toHaveLength(1);
 
     // Redis 恢复：下一次成功读取应输出一条恢复日志
-    mockRedis.get.mockResolvedValue(null);
+    mockRedis._eval.mockResolvedValue([0, "0", ""]);
     await strategy.validate(mockReq, payload);
 
     const recovered = log.mock.calls.filter(([message]) =>
@@ -245,15 +254,11 @@ describe("JwtStrategy", () => {
   });
 
   it("状态缓存为禁用时应拒绝访问", async () => {
-    mockRedis.get.mockImplementation((key: string) => {
-      if (key.startsWith("cache:user:status:ver:")) return Promise.resolve("0");
-      if (key.startsWith("cache:user:status:")) {
-        return Promise.resolve(
-          '{"status":0,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
-        );
-      }
-      return Promise.resolve(null);
-    });
+    mockRedis._eval.mockResolvedValueOnce([
+      0,
+      "0",
+      '{"status":0,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
+    ]);
     const payload = {
       sub: "1",
       username: "admin",
@@ -276,28 +281,36 @@ describe("JwtStrategy", () => {
     await strategy.validate(mockReq, payload);
 
     expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+    // 第 1 次为快照读取，第 2 次为带版本校验的回写
+    expect(mockRedis._eval).toHaveBeenCalledTimes(2);
+    const [, readKeys, readArgs] = mockRedis._eval.mock.calls[0] ?? [];
+    expect(readKeys).toEqual([
+      "cache:user:status:1",
+      "cache:user:status:ver:1",
+      "cache:user:status:1",
+    ]);
+    expect(readArgs).toEqual(["0"]);
     // 回写走 Lua 校验版本，避免失效后的旧状态被重新写入
-    const evalCall = mockRedis._eval.mock.calls[0];
-    expect(evalCall[1]).toBe(2);
-    expect(evalCall[2]).toBe("cache:user:status:1");
-    expect(evalCall[3]).toBe("cache:user:status:ver:1");
-    expect(evalCall[4]).toBe("0");
-    expect(evalCall[5]).toContain('"status":1');
+    const [writeScript, writeKeys, writeArgs] =
+      mockRedis._eval.mock.calls[1] ?? [];
+    expect(writeScript).toContain("SET");
+    expect(writeKeys).toEqual([
+      "cache:user:status:1",
+      "cache:user:status:ver:1",
+    ]);
+    expect(writeArgs?.[0]).toBe("0");
+    expect(writeArgs?.[1]).toContain('"status":1');
     // 用户状态缓存 TTL 带 ±10% 抖动，避免同一时刻写入的 key 同时过期
-    expect(Number(evalCall[6])).toBeGreaterThanOrEqual(27);
-    expect(Number(evalCall[6])).toBeLessThanOrEqual(33);
+    expect(Number(writeArgs?.[2])).toBeGreaterThanOrEqual(27);
+    expect(Number(writeArgs?.[2])).toBeLessThanOrEqual(33);
   });
 
   it("状态缓存版本已变化时应重新查库", async () => {
-    mockRedis.get.mockImplementation((key: string) => {
-      if (key === "cache:user:status:ver:1") return Promise.resolve("1");
-      if (key === "cache:user:status:1") {
-        return Promise.resolve(
-          '{"status":0,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
-        );
-      }
-      return Promise.resolve(null);
-    });
+    mockRedis._eval.mockResolvedValueOnce([
+      0,
+      "1",
+      '{"status":0,"mustChangePassword":false,"authVersion":0,"isAdmin":false,"v":"0"}',
+    ]);
     const payload = {
       sub: "1",
       username: "admin",
@@ -308,6 +321,41 @@ describe("JwtStrategy", () => {
 
     expect(result.status).toBe(1);
     expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it("黑名单命中时应拒绝访问且不再查库", async () => {
+    const token = "revoked-access-token";
+    const req: HttpRequestLike = {
+      headers: { authorization: `Bearer ${token}` },
+    };
+    mockRedis._eval.mockResolvedValueOnce([1, "0", ""]);
+    const payload = {
+      sub: "1",
+      username: "admin",
+      userType: "admin",
+    } as any;
+
+    await expect(strategy.validate(req, payload)).rejects.toThrow("令牌已失效");
+    expect(mockPrisma.sysUser.findFirst).not.toHaveBeenCalled();
+    const [, keys] = mockRedis._eval.mock.calls[0] ?? [];
+    expect(keys?.[0]).toBe(
+      `auth:blacklist:${crypto.createHash("sha256").update(token).digest("hex")}`,
+    );
+  });
+
+  it("状态缓存内容损坏时应回退数据库且不回写", async () => {
+    mockRedis._eval.mockResolvedValueOnce([0, "0", "{broken-json"]);
+    const payload = {
+      sub: "1",
+      username: "admin",
+      userType: "admin",
+    } as any;
+
+    const result = await strategy.validate(mockReq, payload);
+
+    expect(result.status).toBe(1);
+    expect(mockPrisma.sysUser.findFirst).toHaveBeenCalledTimes(1);
+    expect(mockRedis._eval).toHaveBeenCalledTimes(1);
   });
 
   it("用户被禁用时应拒绝访问", async () => {

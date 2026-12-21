@@ -192,6 +192,32 @@ describe("RedisService", () => {
     expect(observed).toHaveLength(3);
   });
 
+  it("evalLua 应以单次 EVAL 执行脚本、展开 KEYS/ARGV 并通知 eval 观测器", async () => {
+    mockClient.eval.mockResolvedValue(["raw"]);
+    const observed: string[] = [];
+    const off = registerRedisCommandObserver((command) => {
+      observed.push(command);
+    });
+    try {
+      await expect(
+        service.evalLua("return 1", ["k1", "k2"], ["a", 1]),
+      ).resolves.toEqual(["raw"]);
+    } finally {
+      off();
+    }
+
+    expect(mockClient.eval).toHaveBeenCalledTimes(1);
+    expect(mockClient.eval).toHaveBeenCalledWith(
+      "return 1",
+      2,
+      "k1",
+      "k2",
+      "a",
+      1,
+    );
+    expect(observed).toEqual(["eval"]);
+  });
+
   it("观测器异常不应影响 Redis 命令结果，非法耗时归一为 0", async () => {
     const received: Array<[string, number]> = [];
     const warnSpy = vi.spyOn(console, "error").mockImplementation(() => {});
