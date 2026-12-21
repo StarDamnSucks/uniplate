@@ -303,3 +303,19 @@ model SysPrivacyConsent {
   @@unique([userId, policyVersion], map: "sys_privacy_consent_user_id_policy_version_key")
   @@map("sys_privacy_consent")
 }
+
+/// 运行时功能开关（feature flag）：默认关闭，支持用户/角色白名单与百分比灰度。
+/// 评估由 system-core 的 SysFeatureFlagService 读取（Redis 缓存 + 版本号失效）。
+model SysFeatureFlag {
+  flagId         BigInt   @id @default(autoincrement()) @map("flag_id")
+  flagKey        String   @unique @map("flag_key") @db.VarChar(100) // 开关唯一标识（业务侧引用的 key）
+  description    String   @default("") @db.VarChar(255) // 说明
+  enabled        Boolean  @default(false) // 总开关，默认关闭（关闭时一律走旧路径）
+  rolloutPercent Int      @default(0) @map("rollout_percent") @db.SmallInt // 灰度百分比 0-100
+  targetUserIds  String[] @default([]) @map("target_user_ids") // 白名单用户ID（字符串分桶安全，不参与关联查询）
+  targetRoleIds  String[] @default([]) @map("target_role_ids") // 白名单角色ID
+  createTime     DateTime @default(now()) @map("create_time") @db.Timestamptz(3)
+  updateTime     DateTime @default(now()) @updatedAt @map("update_time") @db.Timestamptz(3)
+
+  @@map("sys_feature_flag")
+}

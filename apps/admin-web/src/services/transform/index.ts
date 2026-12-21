@@ -10,6 +10,7 @@
  */
 export * from "./common";
 export * from "./dept";
+export * from "./feature-flag";
 export * from "./log";
 export * from "./menu";
 export * from "./role";

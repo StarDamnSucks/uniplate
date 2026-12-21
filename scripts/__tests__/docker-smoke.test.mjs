@@ -188,11 +188,11 @@ test("冒烟脚本同时构建并探活 API 与 web 镜像", () => {
   assert.match(source, /curl -fsS "http:\/\/127\.0\.0\.1:\$\{WEB_PORT\}\//);
 });
 
-test("web 与带 api 网络别名的 API 容器处于同一网络", () => {
-  // nginx 启动时会解析 upstream `api`，缺别名会直接 emerg 退出
+test("web 与带 api-blue/api-green 网络别名的 API 容器处于同一网络", () => {
+  // nginx 启动时会解析 upstream 的两个槽位名，缺任一别名会直接 emerg 退出
   assert.match(
     source,
-    /docker run -d --name "\$API_NAME"[^\n]*--network-alias api/,
+    /docker run -d --name "\$API_NAME"[^\n]*--network-alias api-blue --network-alias api-green/,
   );
   assert.match(
     source,

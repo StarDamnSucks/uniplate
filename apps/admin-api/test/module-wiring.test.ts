@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DevSkipThrottlerGuard,
   ERROR_REPORTER,
+  IdempotencyInterceptor,
   IpAllowlistGuard,
   NOOP_ERROR_REPORTER,
   OPERATION_LOG_WRITER,
@@ -92,6 +93,7 @@ describe("AppModule 装配", () => {
       ).toEqual([
         RequestContextInterceptor,
         ResponseTransformInterceptor,
+        IdempotencyInterceptor,
         OperationLogInterceptor,
       ]);
       expect(config.getGlobalInterceptors()).toContain(operationLogInterceptor);

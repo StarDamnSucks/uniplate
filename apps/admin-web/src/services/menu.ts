@@ -1,5 +1,5 @@
 import type { CreateMenuDto, MenuResponse, UpdateMenuDto } from "@/types/api";
-import api, { signalConfig, unwrap } from "./api";
+import api, { idempotencyConfig, signalConfig, unwrap } from "./api";
 import { transformMenu, transformMenuTree } from "./transform/index";
 
 /** 菜单项 */
@@ -35,9 +35,9 @@ export function getMenuTree(menuType?: number, signal?: AbortSignal) {
 }
 
 /** 创建菜单 */
-export function createMenu(data: CreateMenuParams) {
+export function createMenu(data: CreateMenuParams, idempotencyKey?: string) {
   return api
-    .post<MenuResponse>("/sys-menus", data)
+    .post<MenuResponse>("/sys-menus", data, idempotencyConfig(idempotencyKey))
     .then(unwrap)
     .then(transformMenu);
 }

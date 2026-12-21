@@ -35,6 +35,7 @@ const ALLOWED_WITHOUT_PERMISSION: Record<string, string> = {
   "post /auth/change-password": "当前登录用户修改自己的密码",
   "get /auth/export-data": "当前登录用户导出自己的个人数据",
   "post /auth/delete-account": "当前登录用户注销自己的账号",
+  "get /sys-feature-flags/evaluate": "评估当前登录用户自身的功能开关，仅需登录",
 };
 
 describe("路由权限门禁", () => {

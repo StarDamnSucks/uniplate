@@ -42,7 +42,7 @@ import { BatchUpdateUserStatusDto } from "@uniplate/system-core";
 import { SensitiveFieldQueryDto } from "@uniplate/system-core";
 import { SensitiveFieldsResponseDto } from "@uniplate/system-core";
 import { RequirePermissions } from "@uniplate/system-core";
-import { BizLog } from "@uniplate/server-core";
+import { BizLog, Idempotent } from "@uniplate/server-core";
 import { CountResponseDto, SuccessResponseDto } from "@uniplate/server-core";
 import type { AuthenticatedRequest } from "@uniplate/server-core";
 import { Throttle } from "@nestjs/throttler";
@@ -113,6 +113,7 @@ export class SysUserController {
    * @returns 创建的用户对象
    */
   @Post()
+  @Idempotent()
   @Throttle({ default: { limit: 10, ttl: 60000 } }) // M7: 创建用户限流：每分钟10次
   @BizLog({ businessType: 1, module: "用户管理" })
   @RequirePermissions("system:user:add")

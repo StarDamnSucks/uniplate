@@ -61,6 +61,18 @@ export const MENUS = [
     metaInfo: '{"icon":"fa-solid:code-branch","title":"部门管理"}',
     status: 1,
   },
+  {
+    // 运行时功能开关管理（#358）：默认关闭，支持用户/角色白名单与百分比灰度
+    menuId: 12,
+    menuName: "功能开关",
+    menuType: 1,
+    orderNum: 5,
+    parentId: 1,
+    path: "/system/feature-flags",
+    permission: "system:flag:list",
+    metaInfo: '{"icon":"ep:setting","title":"功能开关"}',
+    status: 1,
+  },
   // 日志管理 (子目录)
   {
     menuId: 9,
@@ -209,6 +221,28 @@ export const BUTTONS: Array<{
     permission: "system:role:grant",
     menuName: "角色授权",
     orderNum: 4,
+  },
+  // 功能开关按钮（显式 ID，避免自动分配 ID 随按钮增删漂移）
+  {
+    menuId: 125,
+    parentId: 12,
+    permission: "system:flag:add",
+    menuName: "功能开关新增",
+    orderNum: 1,
+  },
+  {
+    menuId: 126,
+    parentId: 12,
+    permission: "system:flag:edit",
+    menuName: "功能开关编辑",
+    orderNum: 2,
+  },
+  {
+    menuId: 127,
+    parentId: 12,
+    permission: "system:flag:remove",
+    menuName: "功能开关删除",
+    orderNum: 3,
   },
 ];
 

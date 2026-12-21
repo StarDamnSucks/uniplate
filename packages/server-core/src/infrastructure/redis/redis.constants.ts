@@ -20,6 +20,8 @@ export const CACHE_TTL = {
   USER_STATUS: 30,
   /** 部门名称：5 分钟（部门改名/删除会主动失效） */
   DEPT_NAME: 300,
+  /** 功能开关：5 分钟（管理端写入会主动失效） */
+  FEATURE_FLAGS: 300,
 } as const;
 
 /** 缓存 TTL 的随机抖动比例（±10%） */
