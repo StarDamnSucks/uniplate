@@ -3,7 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "rootDir": ".",
-    "types": []
+    // password-hash.ts 是 server-only 模块（node:crypto）；client 入口不引用它
+    "types": ["node"]
   },
   "include": ["src/**/*.ts"]
 }

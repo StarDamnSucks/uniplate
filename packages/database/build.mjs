@@ -1,7 +1,7 @@
 /**
  * @file 构建 seed 运行入口
  *
- * 把 seed.ts 及其业务依赖（契约、bcryptjs、ioredis）打成单个 CJS 文件，
+ * 把 seed.ts 及其业务依赖（契约、ioredis）打成单个 CJS 文件，
  * 让 seed 镜像只保留 Node 与 Prisma 客户端/引擎，不再携带 ts-node、
  * typescript 与 Prisma CLI。`@prisma/client` 由生成的客户端在运行时解析，
  * 与 apps/admin-api 的 esbuild 构建保持同一策略。

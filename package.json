@@ -62,6 +62,7 @@
     "check:api-types": "pnpm -F admin-web check:api-types",
     "check:openapi": "node scripts/check-swagger-drift.mjs",
     "test:performance": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/performance/playwright.config.ts",
+    "bench:login": "node scripts/load-login.mjs",
     "test:accessibility": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/accessibility/playwright.config.ts",
     "test:visual": "node scripts/visual-test.mjs",
     "test:visual:update": "node scripts/visual-test.mjs --update-snapshots",

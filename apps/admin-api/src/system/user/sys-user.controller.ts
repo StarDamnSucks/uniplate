@@ -107,7 +107,7 @@ export class SysUserController {
   /**
    * 创建用户
    *
-   * 密码会自动进行 bcrypt 哈希处理
+   * 密码会由 Argon2id 自动哈希处理（旧 bcrypt 哈希登录后透明升级）
    *
    * @param dto - 创建用户 DTO（用户名、昵称、密码等）
    * @returns 创建的用户对象
