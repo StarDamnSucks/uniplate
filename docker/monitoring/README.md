@@ -41,10 +41,10 @@ services:
 
 部署时至少检查以下项：
 
-- `prometheus.yml` 中的 target `api:8080` 是 compose 内部 service 名；独立部署改成每个 admin-api 实例的 `host:port`。多副本请把所有实例都列进 `targets`，否则告警和面板只看到一个副本。
+- `prometheus.yml` 中的 targets `api-blue:8080`、`api-green:8080` 是 compose 内部的两个 API 槽位名（双实例滚动发布）；独立部署改成每个 admin-api 实例的 `host:port`。多副本请把所有实例都列进 `targets`，否则告警和面板只看到一个副本。
 - 规则目录 `/etc/prometheus/rules/` 下必须同时有三个 `*-alerts.yml`，`rule_files` 使用的是绝对路径。
 - 确认 Prometheus 容器内的 Token 文件权限可读；可以用 `promtool check config` 验证规则引用与语法。
-- 健康探测目标 `http://api:8080/health/ready` 返回非 2xx（例如数据库/Redis 不可用时返回 503）会让 `probe_success` 变为 `0`。
+- 健康探测目标 `http://api-blue:8080/health/ready`、`http://api-green:8080/health/ready` 返回非 2xx（例如数据库/Redis 不可用时返回 503）会让 `probe_success` 变为 `0`。
 
 ### 本地校验
 

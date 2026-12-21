@@ -33,6 +33,7 @@ const LOGIN_ONLY_ROUTES = new Set([
   "get /sys-menus/tree",
   "get /auth/export-data",
   "post /auth/delete-account",
+  "get /sys-feature-flags/evaluate",
 ]);
 
 /** 把 `:id` 与模板变量统一为 `:id`，忽略参数名差异 */

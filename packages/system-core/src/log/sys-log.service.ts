@@ -350,13 +350,16 @@ export class SysLogService {
       ERROR_CODES.LOG_NOT_FOUND,
     );
 
+    // deliveryKey 是投递内部的幂等键，不属于对外响应字段
+    const { deliveryKey: _deliveryKey, ...detail } = log;
+
     // 落库前已脱敏且不写堆栈；历史数据可能仍是脱敏前的原文，
     // 详情接口读取时再脱敏一次作为兜底
     return {
-      ...log,
-      operationParam: sanitizeLogPayload(log.operationParam),
-      operationResult: sanitizeLogPayload(log.operationResult),
-      errorStack: sanitizeErrorText(log.errorStack),
+      ...detail,
+      operationParam: sanitizeLogPayload(detail.operationParam),
+      operationResult: sanitizeLogPayload(detail.operationResult),
+      errorStack: sanitizeErrorText(detail.errorStack),
     };
   }
 

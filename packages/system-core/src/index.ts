@@ -18,6 +18,7 @@ export { SysRoleModule } from "./role/sys-role.module";
 export { SysMenuModule } from "./menu/sys-menu.module";
 export { SysDeptModule } from "./dept/sys-dept.module";
 export { SysLogModule } from "./log/sys-log.module";
+export { SysFeatureFlagModule } from "./feature-flag/sys-feature-flag.module";
 
 // ── 全局守卫与权限装饰器 ──
 export { buildCoreGuardProviders } from "./guards";
@@ -36,6 +37,16 @@ export { SysRoleService } from "./role/sys-role.service";
 export { SysMenuService } from "./menu/sys-menu.service";
 export { SysDeptService } from "./dept/sys-dept.service";
 export { SysLogService } from "./log/sys-log.service";
+export { SysFeatureFlagService } from "./feature-flag/sys-feature-flag.service";
+export type { FeatureFlagUser } from "./feature-flag/sys-feature-flag.service";
+export {
+  evaluateFeatureFlag,
+  featureFlagBucket,
+} from "./feature-flag/feature-flag-evaluator";
+export type {
+  FeatureFlagContext,
+  FeatureFlagSnapshot,
+} from "./feature-flag/feature-flag-evaluator";
 export { LogRetentionService } from "./log/log-retention.service";
 export { LogCleanupTaskService } from "./log/log-cleanup-task.service";
 export { PrismaOperationLogWriter } from "./log/operation-log-writer.service";
@@ -136,3 +147,10 @@ export {
   LogCleanupTaskAcceptedDto,
   LogCleanupTaskResponseDto,
 } from "./log/dto/log-cleanup-task.dto";
+export { CreateFeatureFlagDto } from "./feature-flag/dto/create-feature-flag.dto";
+export { UpdateFeatureFlagDto } from "./feature-flag/dto/update-feature-flag.dto";
+export { ListFeatureFlagDto } from "./feature-flag/dto/list-feature-flag.dto";
+export {
+  FeatureFlagListResponseDto,
+  FeatureFlagResponseDto,
+} from "./feature-flag/dto/feature-flag-response.dto";

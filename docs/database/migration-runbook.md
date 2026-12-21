@@ -16,7 +16,7 @@
 | Prisma CLI / seed / 迁移 | `DATABASE_URL`（`packages/database/.env`） | `pnpm -F @uniplate/database ...` |
 | API 运行时 | `DATABASE_URL`（`apps/admin-api/.env`） | admin-api |
 | 生产迁移账号 | `MIGRATOR_DATABASE_URL` | prod compose 的 `migrate` 服务 |
-| 生产运行账号 | `APP_DATABASE_URL` | prod compose 的 `api` 服务 |
+| 生产运行账号 | `APP_DATABASE_URL` | prod compose 的 `api-blue` / `api-green` 两个槽位 |
 
 生产环境迁移账号与运行账号必须分离；角色模板见 [`scripts/setup-db-roles.sql`](../../scripts/setup-db-roles.sql)（migrator / app / audit 只读）。密码只从环境变量读取。
 

@@ -15,7 +15,7 @@
 - **发布 tag**：从干净工作树取提交短 SHA，推荐 12 位：`IMAGE_TAG=$(git rev-parse --short=12 HEAD)`（7–40 位小写十六进制）。staging 与生产共用 Docker daemon 时用 `<YYYYMMDD>-<短 SHA>` 区分（两者都算发布 tag）。
 - **镜像保留**：每个镜像仓库保留最近 **3** 个发布 tag（当前版 + 最近两版可回滚），可用 `--keep N` 或 `IMAGE_RETENTION_KEEP` 调整。`latest`、`smoke`、`*-verify` 等临时 tag 不参与自动清理；被任何容器引用的镜像一律跳过。**只在发布验证通过、确认无需回滚到更早版本后清理**（`pnpm docker:prune`）。
 - **项目隔离**：compose 默认项目名取目录名，默认目录名 `uniplate`。同机演练 / staging 必须用独立目录或 `-p <project>`、独立 env 文件、独立端口与 `POSTGRES_WAL_ARCHIVE_DIR`、独立卷；`prod` 与 `staging` 共用 daemon 会互相覆盖同名镜像（staging 优先独立 daemon）。
-- **停机窗口**：当前 API 单副本，重建容器期间有短暂不可用（优雅关闭上限 `API_STOP_GRACE_PERIOD` 默认 60s，在途请求结束即退出）。零停机/灰度不在本 runbook 范围（见 issue #358）。
+- **双实例滚动（#358）**：API 以 `api-blue` / `api-green` 两个常驻槽位运行（`docker-compose.prod.yml` 的 `x-api-common` 锚点共享配置，各自挂独立 spool 卷 `operation_log_spool_blue` / `operation_log_spool_green`），nginx upstream 对二者做被动健康检查与重试（`max_fails=1 fail_timeout=5s`）。发布/回滚用 `scripts/rolling-deploy.sh` 按 blue → green 逐个重建槽位，每次只摘除一个槽位，任一槽位失败时另一槽位继续服务。每个槽位就绪后等待 `ROLLOUT_SETTLE_SECONDS`（默认 6 秒，必须大于 nginx `fail_timeout=5s`）再重建下一槽位，避免 nginx 仍把刚恢复的槽位视为 failed 时停掉另一槽位造成短暂 502。运行时灰度/功能开关见 README「运行时功能开关（Feature Flag）」；本地零 5xx 验证：`bash scripts/rolling-restart-check.sh`（或 `pnpm check:rolling`）。
 
 以下命令默认在**发布目录**执行，并先加载发布变量（只放终端变量，不改仓库文件）：
 
@@ -36,16 +36,16 @@ dc() { docker compose -p "$COMPOSE_PROJECT_NAME" -f "$COMPOSE_FILE" --env-file "
 
 - 发布提交已在 `main` 上，CI 必需检查（`unit` / `integration` / `e2e` / `visual`）全绿。
 - 发布机工作树干净（`git status --porcelain` 无输出），检出目标提交。
-- 需要手工复跑时按 `AGENTS.md`「部署与质量门禁」的全套命令；至少执行：
+- 需要手工复跑时按 `CONTRIBUTING.md`「合并前检查」与 `.github/workflows/ci.yml` 的 `unit` 作业命令；至少执行：
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
-  && pnpm check:migrations && pnpm lint && pnpm check:test-types && pnpm build
+  && pnpm check:migrations && pnpm check:docs && pnpm lint && pnpm check:test-types && pnpm build
 pnpm check:pinning
 ```
 
-需要真实 DB/Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E）按 `AGENTS.md` 在已 migrate/seed 的测试库上执行。
+需要真实 DB/Redis 的门禁（`check:db-catalog`、`check:schema-drift`、`check:openapi`、集成测试、E2E）按 `CONTRIBUTING.md`「合并前检查」在已 migrate/seed 的测试库上执行。
 
 ### 2.2 迁移分类与 preflight
 
@@ -116,24 +116,34 @@ docker image inspect --format '{{.RepoTags}} {{.Id}}' \
 ```
 
 3. 编辑 `$ENV_FILE`：把 `IMAGE_TAG=` 的值设为本次 `$RELEASE_TAG`（可同步把 `SENTRY_RELEASE` 设为同一 tag）。保留 `IMAGE_TAG=$PREV_TAG` 的记录。
-4. 启动/重建（不重新构建，只用刚打好的 tag）：
+4. 启动/重建（不重新构建，只用刚打好的 tag）。**API 常规发布走滚动脚本**，逐槽位重建，避免整栈 `up` 同时替换两个槽位：
 
 ```bash
+# 4a) 首次部署，或只改了 web / 环境变量：整栈启动/重建
 dc up -d --no-build
+dc ps -a
+dc logs --tail=100 migrate
+
+# 4b) API 发布/回滚（推荐，零停机）：按 blue → green 逐个重建并等 /health/ready
+#     脚本会先确保 postgres/redis 运行且 healthy，再执行 migrate，再重建各槽位；
+#     每个槽位就绪后等待 ROLLOUT_SETTLE_SECONDS（默认 6s）让 nginx 结束被动摘除期。
+export IMAGE_TAG="$RELEASE_TAG"
+bash scripts/rolling-deploy.sh --env-file "$ENV_FILE" --no-build
 dc ps -a
 dc logs --tail=100 migrate
 ```
 
-- `migrate` 是一次性服务，`api` / `seed` 依赖它 `service_completed_successfully`：`up` 会等迁移完成后才启动 API；迁移失败时 API 不会切到新版本。失败按 `migration-runbook.md` 第 10 节处理，不要反复 `up`。
+- `migrate` 是一次性服务，`api-blue` / `api-green` / `seed` 依赖它 `service_completed_successfully`：整栈 `up` 会等迁移完成后才启动 API；迁移失败时 API 不会切到新版本。失败按 `migration-runbook.md` 第 10 节处理，不要反复 `up`。
+- `rolling-deploy.sh` 的 `run --rm migrate` 与整栈 `up` 的 `migrate` 服务使用同一个已构建的 `uniplate-admin-api-migrate:$IMAGE_TAG` 镜像（`--no-build` 不重新构建；如需跳过迁移用 `--no-migrate`）。脚本的 compose 命令继承已导出的 `COMPOSE_PROJECT_NAME` / `ENV_FILE`（`--env-file` 同名文件，`.env.prod` 或 `.env.staging`）；`ROLLOUT_HEALTH_TIMEOUT`（默认 60s）与 `ROLLOUT_SETTLE_SECONDS`（默认 6s）可按需调整。任一槽位就绪失败时脚本以非 0 退出，另一槽位仍在服务；修复后重跑脚本即可收敛。
 - 常规发布**不执行 seed**（seed 仅用于首次初始化或明确的数据初始化；需要时 `dc --profile seed run --rm seed`，使用当前 `IMAGE_TAG` 已构建好的镜像，不要加 `--build`；并确认 `SEED_ALLOW_DESTRUCTIVE=true` 是预期）。
-- `api` 容器收到 SIGTERM 后优雅关闭（停止新请求 → 等待在途请求 → drain 日志 → 释放连接），旧容器退出后新容器才开始。观察 `dc logs -f api` 确认无启动错误。
+- 每个 API 槽位收到 SIGTERM 后优雅关闭（停止新请求 → 等待在途请求 → drain 日志 → 释放连接）；重建期间 nginx 把该槽位摘除并重试另一健康槽位。观察 `dc logs -f api-blue api-green` 确认无启动错误，验证经 nginx 的 `/api/health/ready` 返回 200。
 
 ## 4. 发布后验证（全部通过才算发布完成）
 
 ```bash
 # 1) 容器与镜像版本：api / web 的 IMAGE 应为新 tag；migrate 为 Exited (0)
-dc ps -a --format '{{.Service}} {{.Image}} {{.Status}}'
-dc logs --since=10m api | grep -iE '"level":(50|60)|error' | tail -20 || true
+dc ps -a --format '{{.Service}} {{.Image}} {{.Status}}'   # api-blue / api-green 均应为本版 tag
+dc logs --since=10m api-blue api-green | grep -iE '"level":(50|60)|error' | tail -20 || true
 
 # 2) 健康端点（宿主机回环；经 web 走 /api/）
 curl -fsS http://127.0.0.1:8080/health/live; echo
@@ -174,7 +184,7 @@ if grep -q '^METRICS_ENABLED=true' "$ENV_FILE"; then
 fi
 ```
 
-- 有前置 HTTPS 网关时，把 `http://127.0.0.1/` 换成实际域名并确认网关返回 200；`/health/ready` 返回 503 时先查 `dc logs --tail=100 api` 与 PostgreSQL/Redis 状态（`dc ps`）。
+- 有前置 HTTPS 网关时，把 `http://127.0.0.1/` 换成实际域名并确认网关返回 200；`/health/ready` 返回 503 时先查 `dc logs --tail=100 api-blue api-green` 与 PostgreSQL/Redis 状态（`dc ps -a`）。直连 `http://127.0.0.1:8080` 只访问 `api-blue`（`API_BLUE_PORT` 默认 8080，`api-green` 默认 8081），双实例整体健康以经 nginx 的 `/api/health/ready` 与 `dc ps` 两个槽位均为 healthy 为准。
 - 发布后验证通过 → 回填发布记录（第 8 节）→ 再执行镜像清理（第 7 节）。
 
 ## 5. 回滚决策树
@@ -201,12 +211,16 @@ docker image inspect --format '{{.RepoTags}} {{.Id}}' \
   uniplate-admin-api-seed:"$PREV_TAG" uniplate-admin-web:"$PREV_TAG"
 
 # 编辑 $ENV_FILE：IMAGE_TAG 改回 $PREV_TAG（或临时 IMAGE_TAG="$PREV_TAG" 覆盖）
-dc up -d --no-build
+# API 滚动回滚：逐槽位切回上一版镜像，数据库不再执行迁移（--no-migrate）
+export IMAGE_TAG="$PREV_TAG"
+bash scripts/rolling-deploy.sh --env-file "$ENV_FILE" --no-build --no-migrate
 dc ps -a --format '{{.Service}} {{.Image}} {{.Status}}'
-dc logs --tail=100 migrate
+# 只回滚 Web 时（与 API 无关）：编辑 $ENV_FILE 的 IMAGE_TAG 后执行
+dc up -d --no-build web
 ```
 
-- 只回滚 Web 时可执行 `dc up -d --no-build web`。
+- 需要整栈（例如同时切换 Web）时，编辑 `$ENV_FILE` 后执行 `dc up -d --no-build`；两个 API 槽位会一起重建（有短暂不可用），常规场景优先用上面的滚动脚本。
+- 回滚日志：`dc logs --tail=100 migrate api-blue api-green`。
 - 旧版 `migrate` 镜像只包含它自带的迁移集，**不会**撤销已应用的迁移；正常情况下应报告无待应用迁移并退出 0。若它因 schema 差异报错，停止操作，改走 5.2 / 第 6 节。
 - 回滚后重新执行第 4 节验证（健康、登录/me/menus、指标、日志）。记录从执行回滚到 `/health/ready` 200 的耗时。
 
@@ -214,7 +228,7 @@ dc logs --tail=100 migrate
 
 1. **停写**（保留卷与现场，不删容器）：
    ```bash
-   dc stop api web
+   dc stop api-blue api-green web
    ```
 2. **选恢复点**：优先 PITR 到发布前时间点/恢复点（前提：WAL 连续、基线可用）；否则用第 2.3 节发布前逻辑备份。记录恢复点时间与预计丢失的数据窗口（RPO）。
 3. **恢复数据库**（二选一，详细参数见 `operations-runbook.md` 第 5 节与 `migration-runbook.md` 第 7 节）：
@@ -224,7 +238,7 @@ dc logs --tail=100 migrate
        pnpm db:restore backups/<db>-<ts>.dump
      ```
    - PITR：按 `operations-runbook.md` 5.2 用 `pnpm db:pitr:restore -- --time '<发布前时间>'` 先恢复到临时实例核对，再按文档把数据回灌或切换卷（不要直接对生产卷操作）。
-4. **启动上一版镜像**：`$ENV_FILE` 的 `IMAGE_TAG` 设为 `$PREV_TAG`，执行 `dc up -d --no-build`，按第 4 节验证。
+4. **启动上一版镜像**：`$ENV_FILE` 的 `IMAGE_TAG` 设为 `$PREV_TAG`；API 用 `bash scripts/rolling-deploy.sh --env-file "$ENV_FILE" --no-build --no-migrate`（数据库已恢复，不再跑迁移；需要恢复的旧版 Web 另用 `dc up -d --no-build web`），按第 4 节验证。
 5. 确认恢复后的数据一致性（关键表行数、登录、核心页面），记录数据丢失窗口与恢复耗时，并在 issue 中补充事故说明。
 
 > 不要再对已恢复的库直接重放失败迁移；修复后的新迁移应在一次性库演练通过，再以新的 `IMAGE_TAG` 前向发布。
@@ -233,14 +247,14 @@ dc logs --tail=100 migrate
 
 原则：**已 applied 的迁移文件不可修改**（checksum 会不一致）；Prisma 没有 down migration；禁止用 `migrate resolve --applied` 掩盖未执行的迁移，也不要手删 `_prisma_migrations` 行。不可逆变更（`DROP`/`DELETE`/改类型/回填）出错或必须撤销时，优先前向修复：
 
-1. **止血与保留现场**：停止后续发布与回滚；必要时 `dc stop api` 停写。保留 `migrate` 日志、`_prisma_migrations` 失败/已应用记录，以及当前数据库逻辑备份（若库仍可用）或发布前备份/PITR 点。
+1. **止血与保留现场**：停止后续发布与回滚；必要时 `dc stop api-blue api-green`（保留 web 只读页面）停写。保留 `migrate` 日志、`_prisma_migrations` 失败/已应用记录，以及当前数据库逻辑备份（若库仍可用）或发布前备份/PITR 点。
 2. **先评估是否必须恢复**：若坏数据影响面可控且新数据不可丢 → 前向修复；若数据已损坏且发布后写入可丢失 → 走 5.2 恢复后重新前向发布。决策写进发布记录。
 3. **写新的前向修复迁移**（新时间戳目录，不改旧文件）：
    - 数据修正用幂等 SQL（带 `WHERE` 限定与边界，先备份）；
    - 大表 DDL 遵守 `packages/database/README.md` 与 `migration-runbook.md`：加列先可空 / 双写回填 / 后置 `NOT VALID` 约束再校验；大表索引写成迁移内 `IF NOT EXISTS` 并在 `lib/prebuild-indexes.mjs` 登记（由 `migrate.mjs` 事务外 `CONCURRENTLY` 预建）；
    - 需要恢复被删列/表时，用新列/新表 + 回填替代直接改旧迁移。
 4. **一次性库演练**：用新迁移在全新/备份恢复的临时库跑 `migrate.mjs`，执行相关 preflight 与 `pnpm check:migrations`、`pnpm check:db-catalog` 校验；参考 `migration-runbook.md` 10.4 的演练方式。
-5. **以新 `IMAGE_TAG` 前向发布**：按第 3–4 节执行（不复用失败 tag），验证数据修复结果与健康检查；保留失败 tag 镜像供排查，直到确认不再需要。
+5. **以新 `IMAGE_TAG` 前向发布**：按第 3–4 节执行（不复用失败 tag；API 用滚动脚本 `bash scripts/rolling-deploy.sh --env-file "$ENV_FILE" --no-build`，即保证零停机，同时验证数据修复结果与健康检查）；保留失败 tag 镜像供排查，直到确认不再需要。
 6. **记录**：修复迁移名、影响表/行数、验证 SQL 与结果、数据丢失/修复情况、是否补了回归测试与文档。
 
 ## 7. 镜像保留与清理

@@ -28,6 +28,8 @@ import { SysRoleModule } from "../role/sys-role.module";
 import { SysRoleService } from "../role/sys-role.service";
 import { SysUserModule } from "../user/sys-user.module";
 import { SysUserService } from "../user/sys-user.service";
+import { SysFeatureFlagModule } from "../feature-flag/sys-feature-flag.module";
+import { SysFeatureFlagService } from "../feature-flag/sys-feature-flag.service";
 
 /**
  * 任意属性都返回 vi.fn() 的 Prisma 替身，避免构造期访问具体 model 时报错。
@@ -102,6 +104,11 @@ const cases: ModuleCase[] = [
     name: "SysLogModule",
     module: SysLogModule,
     exported: [SysLogService, OPERATION_LOG_WRITER, SensitiveAccessAuditService],
+  },
+  {
+    name: "SysFeatureFlagModule",
+    module: SysFeatureFlagModule,
+    exported: [SysFeatureFlagService],
   },
 ];
 

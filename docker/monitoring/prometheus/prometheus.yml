@@ -31,7 +31,7 @@ scrape_configs:
       type: Bearer
       credentials_file: /etc/prometheus/uniplate-metrics-token
     static_configs:
-      - targets: ["api:8080"]
+      - targets: ["api-blue:8080", "api-green:8080"]
         labels:
           service: uniplate-api
 
@@ -43,7 +43,8 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-          - http://api:8080/health/ready
+          - http://api-blue:8080/health/ready
+          - http://api-green:8080/health/ready
         labels:
           service: uniplate-api
     relabel_configs:
