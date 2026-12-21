@@ -20,6 +20,9 @@
 #                      发布推荐显式指定（如 git 短 SHA），回滚时切回旧 tag 重跑
 #                      --no-build --no-migrate
 #   ROLLOUT_HEALTH_TIMEOUT  每个槽位等待 /health/ready 的秒数（默认 60）
+#   ROLLOUT_SETTLE_SECONDS  每个槽位就绪后等待 nginx 结束被动摘除期的秒数（默认 6，
+#                          必须大于 nginx.conf 的 fail_timeout=5s，避免下一槽位被
+#                          重建时出现两个槽位同时不可用）
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -27,6 +30,7 @@ cd "$(dirname "$0")/.."
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 ENV_FILE="${COMPOSE_ENV_FILE:-.env.prod}"
 HEALTH_TIMEOUT="${ROLLOUT_HEALTH_TIMEOUT:-60}"
+SETTLE_SECONDS="${ROLLOUT_SETTLE_SECONDS:-6}"
 BUILD=1
 MIGRATE=1
 
@@ -92,6 +96,11 @@ else
   log "跳过镜像构建（--no-build）"
 fi
 
+# 重建槽位走 --no-deps，不会自动拉起被依赖的服务：先确保 postgres/redis 运行
+# 并等待 healthcheck 通过（首次部署或基础服务被停掉后重跑滚动脚本也不会连不上 Redis）。
+log "确保基础依赖 postgres / redis 运行并就绪"
+"${COMPOSE[@]}" up -d --wait postgres redis
+
 if [ "$MIGRATE" -eq 1 ]; then
   log "执行数据库迁移（migrate 一次性容器）"
   "${COMPOSE[@]}" run --rm migrate
@@ -151,6 +160,13 @@ for slot in blue green; do
     exit 1
   }
   log "✔ $service 已就绪"
+
+  # nginx 把连接失败的槽位摘除 fail_timeout（5s）；若不等它结束就重建下一个
+  # 槽位，会出现两个槽位同时被视为不可用的窗口（502）。等摘除期结束后再继续。
+  if [ "$slot" = "blue" ]; then
+    log "等待 ${SETTLE_SECONDS}s 让 nginx 结束 $service 的被动摘除期，再重建下一槽位"
+    sleep "$SETTLE_SECONDS"
+  fi
 done
 
 log "✔ 滚动发布完成：api-blue 与 api-green 均已更新并通过就绪检查"

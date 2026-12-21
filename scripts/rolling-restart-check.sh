@@ -19,6 +19,7 @@
 #   ROLLING_API_BLUE_PORT / ROLLING_API_GREEN_PORT / ROLLING_WEB_PORT
 #       宿主回环端口，默认 18090 / 18091 / 18092
 #   ROLLING_HEALTH_TIMEOUT   每个槽位重启后等待 /health/ready 的秒数（默认 40）
+#   ROLLOUT_SETTLE_SECONDS   槽位就绪后等待 nginx 被动摘除期结束的秒数（默认 6）
 #   ROLLING_PROBE_INTERVAL_MS  压测请求间隔毫秒（默认 40）
 set -euo pipefail
 
@@ -32,6 +33,7 @@ BLUE_PORT="${ROLLING_API_BLUE_PORT:-18090}"
 GREEN_PORT="${ROLLING_API_GREEN_PORT:-18091}"
 WEB_PORT="${ROLLING_WEB_PORT:-18092}"
 HEALTH_TIMEOUT="${ROLLING_HEALTH_TIMEOUT:-40}"
+SETTLE_SECONDS="${ROLLOUT_SETTLE_SECONDS:-6}"
 PROBE_INTERVAL_MS="${ROLLING_PROBE_INTERVAL_MS:-40}"
 
 CORS_ORIGIN="${ROLLING_CORS_ORIGIN:-https://admin.example.com}"
@@ -62,7 +64,8 @@ PROBE_PID=""
 log() { printf '\033[36m[rolling-check]\033[0m %s\n' "$*"; }
 fail() { printf '\033[31m[rolling-check] %s\033[0m\n' "$*" >&2; }
 
-cleanup() {
+# 仅清理容器/网络/探针（首次预清残留时不能删 $TMP_DIR，后面还要往里写探针摘要）
+cleanup_containers() {
   if [ -n "$PROBE_PID" ]; then
     kill "$PROBE_PID" >/dev/null 2>&1 || true
   fi
@@ -70,6 +73,10 @@ cleanup() {
     "$BLUE_NAME" "$GREEN_NAME" "$WEB_NAME" "$PG_NAME" "$REDIS_NAME" \
     >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
+}
+
+cleanup() {
+  cleanup_containers
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -108,7 +115,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-cleanup
+cleanup_containers
 
 # --- 1. 镜像 -------------------------------------------------------------
 if [ "$skip_build" -eq 1 ]; then
@@ -277,6 +284,10 @@ restart_slot() {
 }
 
 restart_slot "$BLUE_NAME" api-blue "$BLUE_PORT"
+# 等待 nginx 的 fail_timeout（5s）结束、api-blue 重新被纳入轮询后再停 green：
+# 否则停 green 时 nginx 仍把刚恢复的 blue 标记为 failed，短暂无可用上游（502）。
+log "等待 ${SETTLE_SECONDS}s 让 nginx 结束 api-blue 的被动摘除期"
+sleep "$SETTLE_SECONDS"
 restart_slot "$GREEN_NAME" api-green "$GREEN_PORT"
 
 # --- 6. 收尾并断言 -------------------------------------------------------

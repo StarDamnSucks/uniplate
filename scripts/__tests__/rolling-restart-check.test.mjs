@@ -101,6 +101,8 @@ test("滚动发布脚本按槽位重建并等待 /health/ready，支持跳过构
   assert.match(ROLLING_DEPLOY, /--no-build/);
   assert.match(ROLLING_DEPLOY, /--no-migrate/);
   assert.match(ROLLING_DEPLOY, /run --rm migrate/);
+  assert.match(ROLLING_DEPLOY, /up -d --wait postgres redis/);
+  assert.match(ROLLING_DEPLOY, /ROLLOUT_SETTLE_SECONDS:-6/);
   assert.match(ROLLING_DEPLOY, /IMAGE_TAG/);
 });
 
@@ -126,6 +128,7 @@ test("滚动重启验证脚本：持续压测、优雅停止两个槽位并断�
   assert.match(ROLLING_CHECK, /docker stop -t 65 "\$name"/);
   assert.match(ROLLING_CHECK, /restart_slot "\$BLUE_NAME" api-blue "\$BLUE_PORT"/);
   assert.match(ROLLING_CHECK, /restart_slot "\$GREEN_NAME" api-green "\$GREEN_PORT"/);
+  assert.match(ROLLING_CHECK, /ROLLOUT_SETTLE_SECONDS:-6/);
   assert.match(ROLLING_CHECK, /\$SERVER_ERRORS" -ne 0/);
   assert.match(ROLLING_CHECK, /\$NETWORK_ERRORS" -ne 0/);
   assert.match(ROLLING_CHECK, /\$OK" -lt 1/);
