@@ -37,7 +37,7 @@ import {
   createRequestTimeoutMiddleware,
   OperationLogInterceptor,
 } from "@uniplate/server-core";
-import { LoginLogWriter } from "@uniplate/system-core";
+import { LoginLogWriter, LogRetentionService } from "@uniplate/system-core";
 import { registerGracefulShutdown } from "@/config/graceful-shutdown";
 import { HealthService } from "@/health.service";
 
@@ -141,6 +141,7 @@ async function bootstrap() {
   const port = env.PORT;
   const operationLogs = app.get(OperationLogInterceptor);
   const loginLogs = app.get(LoginLogWriter);
+  const logRetention = app.get(LogRetentionService);
   const health = app.get(HealthService);
   await app.listen(port);
   // 关闭顺序需显式编排：停止接收请求并等待在途请求 → 并发 drain 日志 →
@@ -148,7 +149,11 @@ async function bootstrap() {
   registerGracefulShutdown({
     httpServer: app.getHttpServer(),
     onShutdownStart: () => health.beforeApplicationShutdown(),
-    drains: [() => operationLogs.drain(), () => loginLogs.drain()],
+    drains: [
+      () => operationLogs.drain(),
+      () => loginLogs.drain(),
+      () => logRetention.drain(),
+    ],
     closeApp: () => app.close(),
   });
   const logger = new Logger("Bootstrap");
@@ -157,6 +162,14 @@ async function bootstrap() {
   if (swaggerEnabled) {
     logger.log(`Swagger docs at http://localhost:${port}/swagger`);
   }
+  // 启动时检测错过窗口并补跑；不阻塞监听，内部已兜底异常
+  void logRetention.catchUpMissedWindow().catch((error: unknown) => {
+    logger.warn(
+      `启动补跑日志保留任务失败：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  });
 }
 
 bootstrap().catch(async (error) => {

@@ -15,6 +15,8 @@ function resetArchiveStats(): void {
     archivedLoginRows: 0,
     purgedOperationRows: 0,
     purgedLoginRows: 0,
+    failedRuns: 0,
+    catchUpRuns: 0,
   });
 }
 
@@ -60,6 +62,17 @@ describe("LogRetentionMetrics", () => {
     expect(LOG_ARCHIVE_STATS.archivedLoginRows).toBe(3);
     expect(LOG_ARCHIVE_STATS.purgedOperationRows).toBe(7);
     expect(LOG_ARCHIVE_STATS.purgedLoginRows).toBe(2);
+  });
+
+  it("recordFailure/recordCatchUp 应累计失败与启动补跑次数", () => {
+    const metrics = new LogRetentionMetrics({} as never);
+
+    metrics.recordFailure();
+    metrics.recordFailure();
+    metrics.recordCatchUp();
+
+    expect(LOG_ARCHIVE_STATS.failedRuns).toBe(2);
+    expect(LOG_ARCHIVE_STATS.catchUpRuns).toBe(1);
   });
 
   it("归档冲突计数写入 Redis 带 7 天 TTL，失败时静默忽略", async () => {

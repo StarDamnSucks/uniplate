@@ -160,6 +160,8 @@ Redis 没有单独部署 exporter：admin-api 在 `GET /metrics` 抓取时读取
 | `log_archive_last_duration_seconds` / `log_archive_running` / `log_archive_running_duration_seconds` | 最近一次运行耗时、是否运行中与已持续时长（判断卡死） |
 | `log_archive_archived_rows_total{domain}` / `log_archive_purged_rows_total{domain}` | 定时归档移出在线表、定时清理归档表的累计行数（domain=operation/login） |
 | `log_archive_conflict_total` | 归档主键冲突累计数（Redis 计数，7 天滚动 TTL，导出为 Counter） |
+| `log_archive_failures_total` | 日志保留任务最终失败的累计次数（重试耗尽或在线归档/归档表清理失败） |
+| `log_archive_catch_up_runs_total` | 启动时检测到错过窗口并实际补跑的累计次数 |
 
 Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 [`docker/monitoring/README.md`](../../docker/monitoring/README.md)。
@@ -174,6 +176,7 @@ Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 | `redis_error_replies_total` | 命令错误回复（含 OOM） | 配合 OOM 一起看 |
 | `redis_slowlog_length` | 慢日志条数（上限 128） | 持续增长，详情用 `SLOWLOG GET` |
 | `log_archive_conflict_total` | 日志归档冲突累计数（主键相同但内容不同而跳过的行，计数 7 天滚动） | 5 分钟内有增量 |
+| `log_archive_failures_total` | 日志保留任务最终失败累计数 | 5 分钟内有增量（结合日志排查） |
 | `redis_memory_fragmentation_ratio` | RSS / used_memory | 长期 `> 1.5` |
 | `redis_rdb_last_cow_size_bytes` / `redis_aof_last_cow_size_bytes` | fork/COW 内存 | 持久化已关闭，应恒为 0；重新开启时单次 `> 128MB` 告警 |
 | `redis_aof_rewrite_in_progress` | AOF 重写进行中 | 持久化已关闭，应恒为 0 |
@@ -194,7 +197,7 @@ Prometheus 抓取、告警规则、Grafana 面板与 80% 水位演练步骤见
 | Refresh Token `jti` | `auth:rt:{userId}` | 缺失时按当前 `jti` 重建并放行；jti 比较不承担防重放 / 防并发，不可用时跳过。旧 RT 仍被数据库 hash 拒绝，并发刷新由条件 UPDATE 保证至多一个成功 | PostgreSQL `refresh_token_hash` |
 | Refresh Token family | `auth:rt:fam:{userId}` | 缺失按复用处理（fail-closed）：当前会话被吊销，可能误登出一次 | JWT 的 `fam` + Redis 当前 family |
 | 缓存分布式锁 | `*:lock` | 短暂失去互斥：缓存击穿回源 | 无 |
-| 日志归档任务状态、归档冲突指标 | `log:cleanup:*`、`metrics:*` | 任务下一轮重建；少一个排查信号 | PostgreSQL |
+| 日志清理任务状态、日志保留调度状态、归档冲突指标 | `log:cleanup:*`、`log:retention:*`、`metrics:*` | 清理任务下一轮重建；调度状态丢失按无历史处理，最近窗口会幂等补跑一次（多实例严格单跑退化为行锁分摊）；少一个排查信号 | PostgreSQL |
 
 **不可丢的数据全部在 PostgreSQL**：用户、角色、权限、`sys_user.refresh_token_hash`、
 `auth_version`。Redis 里的值都是它们的缓存或短期影子。
@@ -262,6 +265,7 @@ OOM-kill，进程被杀比写失败严重得多（锁、黑名单、限流同时
 | Refresh Token Rotation | 跳过 Redis 的 jti 检测；family 读取失败时按复用处理（fail-closed） | 旧 RT 仍被数据库 `refresh_token_hash` 拒绝，并发刷新由条件 UPDATE 保证只有一个成功；最坏是一次误吊销 / 强制重新登录，无凭据接受窗口 |
 | 缓存分布式锁 | 获取失败降级为不加锁执行 | 缓存击穿（并发查库） |
 | 归档冲突指标（`metrics:log:archive:conflict`，7 天滚动 TTL） | `INCR` 失败被忽略；`/metrics` 读不到时保留上次采样 | 只是少一个排查信号，不影响归档 |
+| 日志保留调度状态/窗口抢占（`log:retention:*`） | 读取视为无历史、抢占降级放行；状态保存失败只告警 | 同一窗口可能重复执行，但每批行锁与幂等写入保证每行只归档一次，不丢数据 |
 
 #### 排查命令
 
@@ -469,7 +473,9 @@ docker exec <容器> pgbench -c 10 -j 2 -T 30 -U postgres      # 读写
 
 ## 4. 日志保留策略
 
-- 每天 03:00 由 `LogRetentionService` 执行；多副本并发由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）。
+- 每天 03:00 由 `LogRetentionService` 执行；启动时检测最近到期窗口（按 `LOG_RETENTION_TIMEZONE` 的本地日期）是否已成功，错过则自动补跑。同一窗口通过 Redis `log:retention:claim:{window}`（`SET NX EX`）抢占，最近成功/失败窗口持久化在 `log:retention:state`（无 TTL，Redis 重启丢失时按无历史处理并幂等重跑）。
+- 多副本并发由窗口抢占减少重复执行，并由每批 `FOR UPDATE SKIP LOCKED` + `ON CONFLICT` 行锁安全分摊，不持有 Redis/advisory 全局长锁（见 [并发控制决策](./log-archive-lock-decision.md)）；Redis 不可用时抢占降级放行，仍按行锁保证每行只归档一次。调度方案取舍见 [日志保留调度决策](./log-retention-scheduling-decision.md)。
+- 优雅关闭时 `LogRetentionService.drain()` 会停止 Cron、让仓储在完成当前批次后提前结束（不再开启下一批/下一个日志域），最多等待 10s；超时告警后继续关闭。关闭中止不推进最近成功窗口、不计失败次数，并释放窗口抢占以便下次启动补跑。
 - 在线日志超过 `LOG_RETENTION_DAYS` → 搬入归档表 → 归档超过 `LOG_ARCHIVE_RETENTION_DAYS` 后清理。
 - 管理端「批量清理」接口复用同一路径；注意它目前同步执行（issue #146）。
 - 保留期最小值 7 天（接口参数校验）。
@@ -597,7 +603,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
 docker compose -f docker-compose.prod.yml --env-file .env.prod restart api
 ```
 
-API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等待在途请求结束，再并发 drain 操作日志与登录日志（各自上限 20s），最后关闭应用释放 Prisma/Redis 连接。默认关闭窗口 60s = 请求超时 30s + 日志并发 drain 20s + 10s 余量；调大 `REQUEST_TIMEOUT_MS` 时要同步调大 `API_STOP_GRACE_PERIOD`。
+API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等待在途请求结束，再并发 drain 操作日志与登录日志（各自上限 20s）以及日志保留任务（等待当前归档批次上限 10s），最后关闭应用释放 Prisma/Redis 连接。默认关闭窗口 60s = 请求超时 30s + 日志并发 drain 20s + 10s 余量；调大 `REQUEST_TIMEOUT_MS` 时要同步调大 `API_STOP_GRACE_PERIOD`。
 
 ## 7. 常见故障排查
 
