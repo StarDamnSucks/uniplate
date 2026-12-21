@@ -60,6 +60,28 @@ test("pre-commit 未安装 gitleaks 时 fail-closed 阻止提交", () => {
   }
 });
 
+test("pre-commit 缺失 gitleaks 时打印可复制的安装命令", () => {
+  const repo = makeGitRepo();
+  try {
+    const emptyBin = path.join(repo, "empty-bin");
+    fs.mkdirSync(emptyBin);
+    const result = runHook(repo, emptyBin);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /brew install gitleaks/);
+    assert.match(
+      result.stderr,
+      /go install github\.com\/gitleaks\/gitleaks\/v8@latest/,
+    );
+    assert.match(
+      result.stderr,
+      /https:\/\/github\.com\/gitleaks\/gitleaks#installing/,
+    );
+    assert.match(result.stderr, /--no-verify/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("pre-commit 调用 gitleaks 扫描暂存区", () => {
   const repo = makeGitRepo();
   try {
@@ -118,4 +140,6 @@ test("CONTRIBUTING 说明 fail-closed 与 CI 拦截", () => {
   assert.match(doc, /未安装 gitleaks/);
   assert.match(doc, /--no-verify/);
   assert.match(doc, /gitleaks-action|unit/);
+  assert.match(doc, /prepare/);
+  assert.match(doc, /core\.hooksPath/);
 });

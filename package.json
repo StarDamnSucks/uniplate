@@ -15,6 +15,7 @@
   "author": "StarDamnSucks",
   "scripts": {
     "postinstall": "pnpm -F @uniplate/database generate",
+    "prepare": "node scripts/install-git-hooks.mjs",
     "setup": "node scripts/dev-setup.mjs",
     "db:up": "docker compose up -d postgres redis",
     "dev": "turbo run dev",
