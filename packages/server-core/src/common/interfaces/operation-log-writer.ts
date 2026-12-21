@@ -7,6 +7,13 @@
 
 /** 与具体 Prisma 模型解耦的操作日志 payload */
 export interface OperationLogPayload {
+  /**
+   * 投递幂等键
+   *
+   * 同一条日志在构建时生成一次，重试与 spool 重放都复用同一个值；
+   * 写入方按它去重，避免「写库成功但客户端超时」后的重试产生重复行。
+   */
+  deliveryKey: string;
   businessType: number;
   requestMethod: number;
   requestModule: string;

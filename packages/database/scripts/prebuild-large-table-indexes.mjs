@@ -153,6 +153,13 @@ async function ensureExtension(prisma, extension) {
  * @param {import("./lib/prebuild-indexes.mjs").PrebuildIndex & { migration: string }} entry
  */
 async function ensureConcurrentIndex(prisma, entry) {
+  // 索引依赖的列可能由同一条待应用迁移新增：先幂等补列，否则并发建索引会
+  // 因「列不存在」失败。迁移内保留同样的 IF NOT EXISTS 语句作为空库路径。
+  for (const statement of entry.prepareSql ?? []) {
+    console.log(`→ 准备索引 ${entry.index} 依赖的结构：${statement}`);
+    await prisma.$executeRawUnsafe(statement);
+  }
+
   if (entry.extension) await ensureExtension(prisma, entry.extension);
 
   const before = await getIndexState(prisma, entry.index);

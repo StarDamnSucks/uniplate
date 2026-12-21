@@ -104,6 +104,8 @@ model SysMenu {
 
 model SysOperationLog {
   operationId      BigInt   @id @default(autoincrement()) @map("operation_id")
+  /// 投递幂等键：同一条日志重试 / spool 重放复用同一个值，唯一索引去重
+  deliveryKey      String?  @unique @map("delivery_key") @db.VarChar(64)
   businessType     Int      @default(0) @map("business_type") @db.SmallInt // 业务类型（1=新增 2=修改 3=删除 4=导出 10=登录）
   requestMethod    Int      @default(0) @map("request_method") @db.SmallInt // 请求方法（0=GET 1=POST 2=PUT 3=DELETE 4=PATCH）
   requestModule    String   @default("") @map("request_module") @db.VarChar(64)
@@ -138,6 +140,8 @@ model SysOperationLog {
 
 model SysOperationLogArchive {
   operationId      BigInt   @id @map("operation_id")
+  /// 投递幂等键（在线表归档时原样搬入，仅作审计追溯）
+  deliveryKey      String?  @map("delivery_key") @db.VarChar(64)
   businessType     Int      @default(0) @map("business_type") @db.SmallInt
   requestMethod    Int      @default(0) @map("request_method") @db.SmallInt
   requestModule    String   @default("") @map("request_module") @db.VarChar(64)
@@ -168,6 +172,8 @@ model SysOperationLogArchive {
 /// 日志类数据，不参与软删除；只增不改，按运维策略清理。
 model SysOperationLogDeadLetter {
   deadLetterId BigInt   @id @default(autoincrement()) @map("dead_letter_id")
+  /// 投递幂等键：重复的死信写入被唯一索引吞掉
+  deliveryKey  String?  @unique @map("delivery_key") @db.VarChar(64)
   /// 原始日志 payload（BigInt 已转字符串，Date 为 ISO 字符串）
   payload      Json     @map("payload")
   /// 最后一次写入在线表的错误信息

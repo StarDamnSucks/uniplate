@@ -68,7 +68,7 @@ test("每个登记项都能在迁移 SQL 中找到同名索引与大表声明", 
     for (const entry of entries) {
       assert.match(
         entry.createSql,
-        /^CREATE INDEX CONCURRENTLY IF NOT EXISTS\b/,
+        /^CREATE (UNIQUE )?INDEX CONCURRENTLY IF NOT EXISTS\b/,
         `${entry.index} 的预建 SQL 必须使用 CONCURRENTLY`,
       );
       assert.ok(
@@ -83,6 +83,17 @@ test("每个登记项都能在迁移 SQL 中找到同名索引与大表声明", 
         LARGE_TABLES.has(entry.table),
         `${entry.table} 不在 LARGE_TABLES 中，无需预建（或在门禁中漏登记）`,
       );
+      for (const statement of entry.prepareSql ?? []) {
+        assert.match(
+          statement,
+          /^ALTER TABLE .+ ADD COLUMN IF NOT EXISTS /i,
+          `${entry.index} 的 prepareSql 必须是幂等的 ADD COLUMN IF NOT EXISTS`,
+        );
+        assert.ok(
+          sql.includes(statement),
+          `${migration} 的迁移 SQL 中找不到 prepareSql：${statement}`,
+        );
+      }
     }
   }
 });
