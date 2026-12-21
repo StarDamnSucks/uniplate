@@ -19,7 +19,6 @@ import {
   UnauthorizedException,
   Logger,
 } from "@nestjs/common";
-import * as bcrypt from "bcryptjs";
 import {
   type CurrentUser,
   type DtoConforms,
@@ -46,7 +45,6 @@ import type {
 import { UnlockAccountResponseDto } from "./dto/unlock-account.dto";
 import {
   ACCOUNT_LOCKOUT_TTL,
-  BCRYPT_SALT_ROUNDS,
   LOGIN_LOCKOUT_TTL,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
@@ -106,7 +104,7 @@ export class AuthService {
   ) {
     const failKey = this.authSecurity.getFailKey(username, ip);
     const accountFailKey = this.authSecurity.getAccountFailKey(username);
-    // 原子占用一次尝试：并发请求各自拿到不同计数，超限在 bcrypt 之前拒绝
+    // 原子占用一次尝试：并发请求各自拿到不同计数，超限在密码哈希之前拒绝
     await this.authSecurity.reserveLoginAttempt(
       failKey,
       LOGIN_LOCKOUT_TTL,
@@ -115,10 +113,10 @@ export class AuthService {
 
     const user = await this.authUser.findByUsername(username);
     if (!user) {
-      // 用户不存在时通过 dummy hash 保持一致的 bcrypt 耗时。
+      // 用户不存在时通过 dummy hash 保持一致的 Argon2id 耗时。
       // 账号维度计数只对「已存在用户 + 密码错误」递增，避免匿名者用随机
       // 用户名批量制造 auth:fail:account:* key。
-      await bcrypt.compare(password, this.authSecurity.getDummyHash());
+      await this.authSecurity.verifyDummyPassword(password);
       this.loginLog.record({
         username,
         ip,
@@ -129,10 +127,13 @@ export class AuthService {
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
     }
 
-    const passwordValid = await bcrypt.compare(password, user.password);
-    if (!passwordValid) {
+    const passwordCheck = await this.authSecurity.verifyPassword(
+      password,
+      user.password,
+    );
+    if (!passwordCheck.valid) {
       // 账号维度放在密码校验之后：正确密码永远不应被「定向锁号」拦截，
-      // 只有错误密码才累计并在超限时提示锁定。IP 维度仍在 bcrypt 之前
+      // 只有错误密码才累计并在超限时提示锁定。IP 维度仍在密码哈希之前
       // 拒绝，单 IP 的并发爆破依旧不会打到密码哈希。
       await this.authSecurity.reserveLoginAttempt(
         accountFailKey,
@@ -158,6 +159,11 @@ export class AuthService {
         userAgent,
       });
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_INVALID_CREDENTIALS, message: "用户名或密码错误" });
+    }
+
+    // 旧 bcrypt 哈希在登录成功后透明升级为 Argon2id；失败不影响本次登录。
+    if (passwordCheck.needsRehash) {
+      await this.upgradePasswordHash(user.userId, password, user.password);
     }
 
     // 查询角色 ID 列表，编码进 JWT
@@ -346,14 +352,17 @@ export class AuthService {
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_ACCOUNT_DISABLED, message: "用户不存在或已停用" });
     }
 
-    const valid = await bcrypt.compare(oldPassword, user.password);
-    if (!valid) {
+    const passwordCheck = await this.authSecurity.verifyPassword(
+      oldPassword,
+      user.password,
+    );
+    if (!passwordCheck.valid) {
       throw new BadRequestException({ code: ERROR_CODES.AUTH_PASSWORD_INCORRECT, message: "原密码不正确" });
     }
 
     await this.authUser.updatePassword(
       BigInt(userId),
-      await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS),
+      await this.authSecurity.hashPassword(newPassword),
     );
 
     await this.rbacCache.invalidateFor({
@@ -624,8 +633,11 @@ export class AuthService {
       });
     }
 
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) {
+    const passwordCheck = await this.authSecurity.verifyPassword(
+      password,
+      user.password,
+    );
+    if (!passwordCheck.valid) {
       throw new BadRequestException({
         code: ERROR_CODES.AUTH_PASSWORD_INCORRECT,
         message: "密码不正确",
@@ -651,6 +663,33 @@ export class AuthService {
     }
 
     return { success: true };
+  }
+
+  /**
+   * 把旧格式密码哈希透明升级为当前算法
+   *
+   * 条件更新（用户 ID + 旧哈希）避免并发登录或改密时覆盖更新的哈希；
+   * 升级失败只记警告，不影响本次登录成功。
+   *
+   * @param userId - 用户 ID
+   * @param password - 刚校验通过的明文密码
+   * @param oldHash - 数据库中待替换的旧哈希
+   */
+  private async upgradePasswordHash(
+    userId: bigint,
+    password: string,
+    oldHash: string,
+  ): Promise<void> {
+    try {
+      const newHash = await this.authSecurity.hashPassword(password);
+      await this.authUser.upgradePasswordHash(userId, oldHash, newHash);
+    } catch (error) {
+      this.logger.warn(
+        `密码哈希升级失败（用户 ${userId}）：${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**

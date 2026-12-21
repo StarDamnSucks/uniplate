@@ -8,16 +8,17 @@
  * - 渐进式登录锁定：MAX_LOGIN_ATTEMPTS 次失败后锁定 LOGIN_LOCKOUT_TTL 秒
  * - 双轨制计数器：Redis（Lua 脚本原子操作）+ 内存 Map 后备
  * - CSRF 双重提交校验（Cookie vs Header）：服务端只生成随机 Token，不保存副本
- * - Timing Attack 防护：用户不存在时仍执行 bcrypt.compare
+ * - Timing Attack 防护：用户不存在时仍执行一次 Argon2id 校验
+ * - 密码哈希：Argon2id 由原生线程池执行；旧 bcrypt 哈希兼容校验并标记重哈希
  */
 
 import { Injectable, UnauthorizedException, Logger } from "@nestjs/common";
 import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
-import { RedisService } from "@uniplate/server-core";
+import { PasswordHasherService, RedisService } from "@uniplate/server-core";
 import { ERROR_CODES, REDIS_KEYS } from "@uniplate/contracts";
+import type { PasswordHashVerification } from "@uniplate/contracts/server";
 import {
-  BCRYPT_SALT_ROUNDS,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
 } from "./auth.constants";
@@ -40,36 +41,57 @@ export class AuthSecurityService {
     { count: number; expiresAt: number }
   >();
 
-  /**
-   * 预先生成的有效 bcrypt hash，用于 Timing Attack 防护（60字符标准格式）
-   * 使用 getter 懒加载，避免类加载时 bcrypt 尚未初始化的问题（如测试 mock 场景）
-   */
-  private static _dummyBcryptHash: string;
-  private static get DUMMY_BCRYPT_HASH(): string {
-    if (!AuthSecurityService._dummyBcryptHash) {
-      AuthSecurityService._dummyBcryptHash = bcrypt.hashSync(
-        "dummy-for-timing-attack-prevention",
-        BCRYPT_SALT_ROUNDS,
-      );
-    }
-    return AuthSecurityService._dummyBcryptHash;
-  }
-
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    private readonly passwordHasher: PasswordHasherService,
+  ) {}
 
   // ===================================================================
   // Timing Attack 防护
   // ===================================================================
 
   /**
-   * 获取预生成的 dummy bcrypt hash（用于 Timing Attack 防护）
+   * 生成新密码的 Argon2id 哈希
    *
-   * 当用户不存在时，调用方应与 dummy hash 进行 bcrypt.compare，
-   * 使存在/不存在用户的路径保持一致的执行时间，防止攻击者通过
-   * 响应时间差枚举有效用户名。
+   * @param password - 明文密码
+   * @returns PHC 格式哈希
    */
-  getDummyHash(): string {
-    return AuthSecurityService.DUMMY_BCRYPT_HASH;
+  hashPassword(password: string): Promise<string> {
+    return this.passwordHasher.hash(password);
+  }
+
+  /**
+   * 校验密码哈希
+   *
+   * 兼容升级前的 bcrypt 哈希（`$2a$` / `$2b$` / `$2y$`）：校验通过后标记
+   * `needsRehash`，由登录流程在成功时改写为 Argon2id。bcryptjs 的异步实现
+   * 仍会在分块计算时占用主线程，因此该分支只应存在于迁移窗口内。
+   *
+   * @param password - 明文密码
+   * @param storedHash - 数据库中的哈希
+   * @returns 校验结果与是否需要重哈希
+   */
+  async verifyPassword(
+    password: string,
+    storedHash: string,
+  ): Promise<PasswordHashVerification> {
+    if (storedHash.startsWith("$2")) {
+      const valid = await bcrypt.compare(password, storedHash);
+      return {
+        valid,
+        needsRehash: valid,
+      };
+    }
+    return this.passwordHasher.verify(password, storedHash);
+  }
+
+  /**
+   * 对 dummy 哈希做一次等时校验（用户不存在时调用）
+   *
+   * @param password - 明文密码
+   */
+  verifyDummyPassword(password: string): Promise<void> {
+    return this.passwordHasher.verifyDummy(password);
   }
 
   // ===================================================================

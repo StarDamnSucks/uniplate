@@ -38,5 +38,5 @@ export const REFRESH_TOKEN_TTL = 7 * 24 * 3600;
  */
 export const SESSION_ABSOLUTE_TTL = 7 * 24 * 3600;
 
-/** bcrypt 哈希轮数（与数据库 seed、前端密码策略共用同一契约常量） */
+/** bcrypt 哈希轮数（仅旧哈希兼容；新密码使用 Argon2id） */
 export { BCRYPT_SALT_ROUNDS } from "@uniplate/contracts";

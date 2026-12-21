@@ -17,7 +17,6 @@
   "dependencies": {
     "@prisma/client": "catalog:",
     "@uniplate/contracts": "workspace:*",
-    "bcryptjs": "catalog:",
     "dotenv": "catalog:",
     "ioredis": "catalog:",
     "prisma": "^6.19.3",
@@ -25,7 +24,6 @@
     "typescript": "catalog:"
   },
   "devDependencies": {
-    "@types/bcryptjs": "catalog:",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "vitest": "catalog:"

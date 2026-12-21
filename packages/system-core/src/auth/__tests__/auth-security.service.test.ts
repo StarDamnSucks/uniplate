@@ -1,12 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
+import * as bcrypt from "bcryptjs";
 import {
   ACCOUNT_LOCKOUT_TTL,
-  BCRYPT_SALT_ROUNDS,
   LOGIN_LOCKOUT_TTL,
   MAX_ACCOUNT_LOGIN_ATTEMPTS,
   MAX_LOGIN_ATTEMPTS,
 } from "../auth.constants";
 import { AuthSecurityService } from "../auth-security.service";
+
+/** 密码哈希服务替身 */
+function createHasherMock() {
+  return {
+    hash: vi.fn().mockResolvedValue("$argon2id$v=19$m=32768,t=3,p=1$c2FsdA$aGFzaA"),
+    verify: vi.fn().mockResolvedValue({ valid: true, needsRehash: false }),
+    verifyDummy: vi.fn().mockResolvedValue(undefined),
+  };
+}
 
 /** 构造带内存存储的 Redis mock */
 function createRedisMock() {
@@ -37,7 +46,10 @@ function createRedisMock() {
 
 describe("AuthSecurityService 登录失败计数 key", () => {
   it("应按用户名 + IP 隔离失败计数", () => {
-    const service = new AuthSecurityService(createRedisMock().redis as any);
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      createHasherMock() as any,
+    );
 
     expect(service.getFailKey("admin", "1.2.3.4")).toBe(
       "auth:fail:admin:1.2.3.4",
@@ -49,7 +61,10 @@ describe("AuthSecurityService 登录失败计数 key", () => {
   });
 
   it("大小写与前后空白不同的用户名应使用同一失败计数 key", () => {
-    const service = new AuthSecurityService(createRedisMock().redis as any);
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      createHasherMock() as any,
+    );
     const ip = "1.2.3.4";
 
     expect(service.getFailKey(" Admin ", ip)).toBe(
@@ -61,7 +76,10 @@ describe("AuthSecurityService 登录失败计数 key", () => {
 describe("AuthSecurityService CSRF Token 生成", () => {
   it("应生成每次不同的 64 位十六进制随机 Token", () => {
     const { redis } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
+    const service = new AuthSecurityService(
+      redis as any,
+      createHasherMock() as any,
+    );
 
     const tokens = new Set(
       Array.from({ length: 16 }, () => service.generateCsrfToken()),
@@ -75,7 +93,10 @@ describe("AuthSecurityService CSRF Token 生成", () => {
 
   it("生成 Token 不应读写 Redis", () => {
     const { redis } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
+    const service = new AuthSecurityService(
+      redis as any,
+      createHasherMock() as any,
+    );
 
     service.generateCsrfToken();
 
@@ -86,13 +107,65 @@ describe("AuthSecurityService CSRF Token 生成", () => {
   });
 });
 
-describe("AuthSecurityService Timing Attack dummy hash", () => {
-  it("dummy hash 的 bcrypt 成本应与新密码哈希一致", () => {
-    const service = new AuthSecurityService(createRedisMock().redis as any);
-    const cost = Number(service.getDummyHash().split("$")[2]);
+describe("AuthSecurityService 密码哈希", () => {
+  it("新密码哈希应委托给 Argon2id 适配层", async () => {
+    const hasher = createHasherMock();
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      hasher as any,
+    );
 
-    expect(cost).toBe(BCRYPT_SALT_ROUNDS);
-    expect(cost).toBeGreaterThanOrEqual(12);
+    await expect(service.hashPassword("pw")).resolves.toBe(
+      "$argon2id$v=19$m=32768,t=3,p=1$c2FsdA$aGFzaA",
+    );
+    expect(hasher.hash).toHaveBeenCalledWith("pw");
+  });
+
+  it("Argon2id 哈希应委托给适配层校验", async () => {
+    const hasher = createHasherMock();
+    hasher.verify.mockResolvedValue({ valid: true, needsRehash: false });
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      hasher as any,
+    );
+    const stored = "$argon2id$v=19$m=32768,t=3,p=1$c2FsdA$aGFzaA";
+
+    await expect(service.verifyPassword("pw", stored)).resolves.toEqual({
+      valid: true,
+      needsRehash: false,
+    });
+    expect(hasher.verify).toHaveBeenCalledWith("pw", stored);
+  });
+
+  it("旧 bcrypt 哈希应兼容校验并标记需要重哈希", async () => {
+    const hasher = createHasherMock();
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      hasher as any,
+    );
+    const legacy = await bcrypt.hash("pw", 4);
+
+    await expect(service.verifyPassword("pw", legacy)).resolves.toEqual({
+      valid: true,
+      needsRehash: true,
+    });
+    await expect(service.verifyPassword("wrong", legacy)).resolves.toEqual({
+      valid: false,
+      needsRehash: false,
+    });
+    expect(hasher.verify).not.toHaveBeenCalled();
+  });
+
+  it("用户不存在时应委托 dummy 等时校验", async () => {
+    const hasher = createHasherMock();
+    const service = new AuthSecurityService(
+      createRedisMock().redis as any,
+      hasher as any,
+    );
+
+    await service.verifyDummyPassword("pw");
+
+    expect(hasher.verifyDummy).toHaveBeenCalledWith("pw");
   });
 });
 
@@ -104,7 +177,9 @@ describe("AuthSecurityService 内存降级", () => {
         eval: vi.fn().mockRejectedValue(new Error("redis down")),
       })),
     };
-    return { service: new AuthSecurityService(redis as any) };
+    return {
+      service: new AuthSecurityService(redis as any, createHasherMock() as any),
+    };
   }
 
   it("应按用户名 + IP 隔离计数，超限后拒绝下一次尝试", async () => {
@@ -174,7 +249,10 @@ describe("AuthSecurityService 解除登录锁定", () => {
     store.set("auth:fail:admin:1.2.3.4", "10");
     store.set("auth:fail:admin:5.6.7.8", "3");
     store.set("auth:fail:admin2:1.2.3.4", "10");
-    const service = new AuthSecurityService(redis as any);
+    const service = new AuthSecurityService(
+      redis as any,
+      createHasherMock() as any,
+    );
 
     const cleared = await service.unlockAccount(" Admin ");
 
@@ -188,7 +266,10 @@ describe("AuthSecurityService 解除登录锁定", () => {
 
   it("用户名为空时应直接返回 0", async () => {
     const { redis } = createRedisMock();
-    const service = new AuthSecurityService(redis as any);
+    const service = new AuthSecurityService(
+      redis as any,
+      createHasherMock() as any,
+    );
     await expect(service.unlockAccount("   ")).resolves.toBe(0);
   });
 
@@ -201,7 +282,10 @@ describe("AuthSecurityService 解除登录锁定", () => {
     const redis = {
       getClient: () => ({ scanStream, del: vi.fn() }),
     };
-    const service = new AuthSecurityService(redis as any);
+    const service = new AuthSecurityService(
+      redis as any,
+      createHasherMock() as any,
+    );
 
     await service.unlockAccount("a*b?[c]\\d");
 

@@ -52,6 +52,7 @@ pgAdmin 4 没有默认口令，且默认不启动（`pgadmin` profile）：需�
 | `LOG_ARCHIVE_RETENTION_DAYS` | 否 | 归档保留天数，默认 365（按 `archived_at`），`0` 关闭清理 |
 | `LOG_ARCHIVE_BATCH_SIZE` / `LOG_ARCHIVE_MAX_BATCHES` | 否 | 归档批量，默认 5000 / 100 |
 | `API_STOP_GRACE_PERIOD` | 否 | 容器优雅关闭窗口，默认 60s；须 ≥ `REQUEST_TIMEOUT_MS` 秒数 + 20s 的日志 drain 上限 |
+| `UV_THREADPOOL_SIZE` | 否 | libuv 线程池大小，默认 4。Argon2id 密码哈希、文件 IO、压缩等共享该池；并发哈希的峰值内存约为线程数 × 32 MiB，调高前先核对容器内存 |
 | `POSTGRES_WAL_ARCHIVE_DIR` | 否 | WAL 归档宿主目录（bind mount），默认 `./backups/wal-archive`；内容等同数据库，见第 5.2 节 |
 
 完整示例：`.env.prod.example`；开发用 `apps/admin-api/.env.example`、`packages/database/.env.example`。启动时由 `apps/admin-api/src/config/env.ts` 用 zod 集中校验。
@@ -115,6 +116,18 @@ Staging 不是第四种 `NODE_ENV`：定义固定为 `NODE_ENV=production` + `SW
 - **advisory lock**：本项目现有锁都是事务级 `pg_advisory_xact_lock`，事务结束即释放，transaction pooling 下安全；**不要**引入会话级 `pg_advisory_lock`，它会残留在复用的连接上。日志归档不使用 advisory lock（见 [日志归档并发控制决策](./log-archive-lock-decision.md)）。
 - **迁移与备份**：`MIGRATOR_DATABASE_URL` 以及备份/恢复工具应直连 PostgreSQL，不要经过 PgBouncer。
 - **监控**：`SHOW POOLS`（`cl_waiting`、`sv_active`、`sv_idle`）与 `SHOW STATS`，配合 API 的 `/metrics` 一起看。
+
+### 2.3 密码哈希与进程/副本策略
+
+**结论：不需要 Node cluster；每个 API 容器保持单进程，靠原生线程池 + 两个蓝绿副本承担登录哈希。**
+
+- **算法**：新密码使用 Argon2id（`$argon2id$v=19$m=32768,t=3,p=1$...`），由 Node 内置 `crypto.argon2`（OpenSSL 实现）异步执行，计算发生在 libuv 线程池，不再占用 JS 主线程。参数随哈希保存，调高成本因子后旧哈希仍可校验并在登录成功后自动重哈希。
+- **线程池与内存**：`UV_THREADPOOL_SIZE` 默认 4，单次哈希 32 MiB，4 个并发哈希峰值约 128 MiB（API 容器 `mem_limit: 1g`）。线程池同时服务文件 IO、DNS、压缩等任务，不要盲目调大；确需提高登录吞吐时，先按「线程数 × 32 MiB」核算内存，再同步观察事件循环延迟与容器 RSS。
+- **旧 bcrypt 哈希**：`$2a$` / `$2b$` / `$2y$` 仍可登录（bcryptjs 兼容分支），成功登录后透明改写为 Argon2id。迁移窗口内单个旧账号的首次登录仍会在主线程分块计算（成本因子 12 时约数百毫秒），每个账号只发生一次；seed 已直接写入 Argon2id，新部署不会产生新的 bcrypt 哈希。
+- **进程模型**：`docker-compose.prod.yml` 已是 `api-blue` / `api-green` 双槽位（各 1 个 Node 进程、2 vCPU、1 GB），nginx 轮询并做被动健康检查。再叠加 `cluster` 只会让同一容器内的多个进程争抢同样的 CPU 与内存，还会让指标、日志和优雅关闭按 worker 分裂，因此明确不启用。
+- **会话与副本**：Access/Refresh Token 无粘性要求；单会话策略把最近一次 Refresh Token 哈希存在数据库，多标签页/多设备互踢是预期行为，与副本数无关。Redis 故障时登录失败计数退回进程内 Map，多副本下阈值会按实例放大，这是既有的降级取舍。
+- **指标**：`/metrics` 是每实例暴露，Prometheus 抓取配置必须保留 `instance` 标签。重点关注 `nodejs_eventloop_lag_p99_seconds`（哈希在主线程时会随并发明显升高）、`db_pool_connections_waiting` 与操作日志队列指标。建议对事件循环 p99 设置告警阈值（例如持续 > 100ms）。
+- **压测验证**：API 以 `METRICS_ENABLED=true METRICS_TOKEN=<token> THROTTLE_ENABLED=false` 启动后运行 `pnpm bench:login -- --metrics-token <token> --concurrency 8 --requests 200`，脚本输出登录 p50/p95/p99 与压测期间事件循环 p99 峰值，并按默认阈值（p95 ≤ 800ms、p99 ≤ 1500ms、事件循环 p99 ≤ 100ms）返回非零退出码。
 
 ## 3. 健康检查与可观测性
 

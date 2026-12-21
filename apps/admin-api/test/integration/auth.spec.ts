@@ -6,7 +6,7 @@
  * - refresh 需要 cookieParser 中间件（已在 integration-app.ts 注册）
  * - login 返回 { data: { accessToken } } 格式（经 ResponseTransformInterceptor 包装）
  * - CSRF 双重提交 Cookie 校验
- * - 密码 bcrypt 加密存储
+ * - 密码哈希存储（bcrypt 旧格式兼容，登录后升级为 Argon2id）
  */
 
 import { INestApplication } from "@nestjs/common";
@@ -166,13 +166,27 @@ describe("认证模块集成测试", () => {
       expect(r.status).toBe(400);
     });
 
-    it("密码使用 bcrypt 加密存储（非明文）", async () => {
+    it("密码以哈希形式存储（非明文）", async () => {
       const u = await cu("_hash");
       const dbUser = await prisma.sysUser.findUnique({
         where: { userId: u.userId },
       });
       expect(dbUser!.password).not.toBe(TEST_PW);
+      // 测试夹具直接写入旧 bcrypt 哈希，用于覆盖兼容分支
       expect(dbUser!.password).toMatch(/^\$2[aby]\$/);
+    });
+
+    it("旧 bcrypt 哈希登录成功后升级为 Argon2id", async () => {
+      const u = await cu("_rehash");
+      const r = await request(app.getHttpServer())
+        .post("/auth/login")
+        .send({ username: u.username, password: TEST_PW });
+      expect(r.status).toBe(200);
+
+      const dbUser = await prisma.sysUser.findUnique({
+        where: { userId: u.userId },
+      });
+      expect(dbUser!.password).toMatch(/^\$argon2id\$/);
     });
 
     it("登录成功返回 refreshToken Cookie", async () => {

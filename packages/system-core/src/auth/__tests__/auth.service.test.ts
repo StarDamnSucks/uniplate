@@ -17,18 +17,6 @@ import {
   Logger,
 } from "@nestjs/common";
 
-const { mockBcrypt } = vi.hoisted(() => ({
-  mockBcrypt: {
-    compare: vi.fn(),
-    hash: vi.fn(),
-    hashSync: vi
-      .fn()
-      .mockReturnValue("$2a$10$abcdefghijklmnopqrstuvwxyz0123456789ABCDE"),
-  },
-}));
-
-vi.mock("bcryptjs", () => mockBcrypt);
-
 describe("AuthService", () => {
   let authService: AuthService;
 
@@ -60,7 +48,9 @@ describe("AuthService", () => {
     reserveLoginAttempt: vi.fn(),
     getFailKey: vi.fn(),
     getAccountFailKey: vi.fn(),
-    getDummyHash: vi.fn(),
+    verifyPassword: vi.fn(),
+    hashPassword: vi.fn(),
+    verifyDummyPassword: vi.fn(),
     clearLoginFailures: vi.fn(),
     clearAccountFailures: vi.fn(),
     generateCsrfToken: vi.fn(),
@@ -75,6 +65,7 @@ describe("AuthService", () => {
     updateLoginInfo: vi.fn(),
     findCredentialById: vi.fn(),
     updatePassword: vi.fn(),
+    upgradePasswordHash: vi.fn(),
     deleteSelfAccount: vi.fn(),
     exportAccountData: vi.fn(),
   };
@@ -115,6 +106,12 @@ describe("AuthService", () => {
     });
     mockAuthTokenRotation.clearRotationKey.mockResolvedValue(undefined);
     mockAuthSecurity.reserveLoginAttempt.mockResolvedValue(undefined);
+    mockAuthSecurity.verifyPassword.mockResolvedValue({
+      valid: true,
+      needsRehash: false,
+    });
+    mockAuthSecurity.hashPassword.mockResolvedValue("argon2-hash");
+    mockAuthSecurity.verifyDummyPassword.mockResolvedValue(undefined);
     mockAuthSecurity.getFailKey.mockReturnValue("auth:fail:test");
     mockAuthSecurity.getAccountFailKey.mockReturnValue(
       "auth:fail:account:test",
@@ -124,6 +121,7 @@ describe("AuthService", () => {
     mockAuthSecurity.unlockAccount.mockResolvedValue(2);
     mockAuthUser.getUserRoleIds.mockResolvedValue(["1"]);
     mockAuthUser.updatePassword.mockResolvedValue(undefined);
+    mockAuthUser.upgradePasswordHash.mockResolvedValue(true);
     mockAuthUser.deleteSelfAccount.mockResolvedValue(true);
     mockUserAccess.findManageableUserByUsernameOrThrow.mockResolvedValue({
       userId: BigInt(2),
@@ -165,9 +163,9 @@ describe("AuthService", () => {
     };
 
     it("用户名不存在时应抛出 UnauthorizedException", async () => {
-      mockAuthSecurity.getDummyHash.mockReturnValue("dummy-hash");
+      mockAuthSecurity.verifyDummyPassword.mockResolvedValue(undefined);
       mockAuthUser.findByUsername.mockResolvedValue(null);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
 
       await expect(
         authService.login("nonexistent", "password"),
@@ -176,7 +174,7 @@ describe("AuthService", () => {
 
     it("密码错误时应抛出 UnauthorizedException", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(false);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: false, needsRehash: false });
 
       await expect(authService.login("admin", "wrong")).rejects.toThrow(
         UnauthorizedException,
@@ -191,7 +189,7 @@ describe("AuthService", () => {
         ...mockUser,
         status: 0,
       });
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
 
       await expect(authService.login("admin", "correct")).rejects.toThrow(
         UnauthorizedException,
@@ -213,7 +211,7 @@ describe("AuthService", () => {
 
     it("密码错误且账号维度超限时应提示锁定", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(false);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: false, needsRehash: false });
       mockAuthSecurity.reserveLoginAttempt.mockImplementation(
         (key: string) =>
           key === "auth:fail:account:test"
@@ -230,7 +228,7 @@ describe("AuthService", () => {
 
     it("密码正确时不应触发账号维度锁定（防定向锁号）", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -248,7 +246,7 @@ describe("AuthService", () => {
 
     it("登录成功应返回 accessToken、refreshToken 和 csrfToken", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -271,9 +269,64 @@ describe("AuthService", () => {
       expect(mockAuthSecurity.generateCsrfToken).toHaveBeenCalledWith();
     });
 
+    it("旧哈希登录成功后应透明升级密码哈希", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({
+        valid: true,
+        needsRehash: true,
+      });
+      mockAuthSecurity.hashPassword.mockResolvedValue("upgraded-hash");
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+
+      await authService.login("admin", "admin123");
+
+      expect(mockAuthSecurity.hashPassword).toHaveBeenCalledWith("admin123");
+      expect(mockAuthUser.upgradePasswordHash).toHaveBeenCalledWith(
+        mockUser.userId,
+        "hashed",
+        "upgraded-hash",
+      );
+    });
+
+    it("当前哈希登录时不应重复写入密码", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({
+        valid: true,
+        needsRehash: false,
+      });
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+
+      await authService.login("admin", "admin123");
+
+      expect(mockAuthUser.upgradePasswordHash).not.toHaveBeenCalled();
+    });
+
+    it("哈希升级失败不应影响登录成功", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({
+        valid: true,
+        needsRehash: true,
+      });
+      mockAuthSecurity.hashPassword.mockRejectedValue(new Error("boom"));
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+
+      await expect(authService.login("admin", "admin123")).resolves.toEqual(
+        expect.objectContaining({ accessToken: "mock-at" }),
+      );
+    });
+
     it("登录成功时应清除失败计数", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -296,7 +349,7 @@ describe("AuthService", () => {
 
     it("会话创建失败时不应清除失败计数", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -313,7 +366,7 @@ describe("AuthService", () => {
 
     it("登录成功后应存储 Refresh Token", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -334,7 +387,7 @@ describe("AuthService", () => {
 
     it("登录成功时记录登录日志", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthToken.generateTokens.mockResolvedValue({
         accessToken: "mock-at",
         refreshToken: "mock-rt",
@@ -352,9 +405,9 @@ describe("AuthService", () => {
     });
 
     it("用户不存在时记录登录失败日志", async () => {
-      mockAuthSecurity.getDummyHash.mockReturnValue("dummy-hash");
+      mockAuthSecurity.verifyDummyPassword.mockResolvedValue(undefined);
       mockAuthUser.findByUsername.mockResolvedValue(null);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
 
       try {
         await authService.login("nobody", "password");
@@ -370,9 +423,9 @@ describe("AuthService", () => {
     });
 
     it("超长用户名写入登录日志时应完整保留", async () => {
-      mockAuthSecurity.getDummyHash.mockReturnValue("dummy-hash");
+      mockAuthSecurity.verifyDummyPassword.mockResolvedValue(undefined);
       mockAuthUser.findByUsername.mockResolvedValue(null);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
 
       const longUsername = "u".repeat(64);
       await expect(
@@ -672,8 +725,8 @@ describe("AuthService", () => {
         password: "old-hash",
         status: 1,
       });
-      mockBcrypt.compare.mockResolvedValue(true);
-      mockBcrypt.hash.mockResolvedValue("new-hash");
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
+      mockAuthSecurity.hashPassword.mockResolvedValue("new-hash");
 
       const result = await authService.changePassword(
         "1",
@@ -683,7 +736,7 @@ describe("AuthService", () => {
       );
 
       expect(result).toEqual({ success: true });
-      expect(mockBcrypt.hash).toHaveBeenCalledWith("NewPass123", 12);
+      expect(mockAuthSecurity.hashPassword).toHaveBeenCalledWith("NewPass123");
       expect(mockAuthUser.updatePassword).toHaveBeenCalledWith(
         BigInt(1),
         "new-hash",
@@ -699,7 +752,7 @@ describe("AuthService", () => {
         password: "old-hash",
         status: 1,
       });
-      mockBcrypt.compare.mockResolvedValue(false);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: false, needsRehash: false });
 
       await expect(
         authService.changePassword("1", "wrong", "NewPass123"),
@@ -1040,7 +1093,7 @@ describe("AuthService", () => {
 
     it("密码正确时应匿名化账号、删除角色并清理会话", async () => {
       mockAuthUser.findCredentialById.mockResolvedValue(activeUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
 
       const result = await authService.deleteAccount(
         BigInt(7),
@@ -1065,7 +1118,7 @@ describe("AuthService", () => {
 
     it("密码错误时应拒绝且不写库", async () => {
       mockAuthUser.findCredentialById.mockResolvedValue(activeUser);
-      mockBcrypt.compare.mockResolvedValue(false);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: false, needsRehash: false });
 
       await expect(
         authService.deleteAccount(BigInt(7), "wrong"),
@@ -1082,12 +1135,12 @@ describe("AuthService", () => {
       await expect(
         authService.deleteAccount(BigInt(1), "Passw0rd!"),
       ).rejects.toThrow("超级管理员账号不能注销");
-      expect(mockBcrypt.compare).not.toHaveBeenCalled();
+      expect(mockAuthSecurity.verifyPassword).not.toHaveBeenCalled();
     });
 
     it("并发注销导致命中行数为 0 时应报错", async () => {
       mockAuthUser.findCredentialById.mockResolvedValue(activeUser);
-      mockBcrypt.compare.mockResolvedValue(true);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
       mockAuthUser.deleteSelfAccount.mockResolvedValue(false);
 
       await expect(

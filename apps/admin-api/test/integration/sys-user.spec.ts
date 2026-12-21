@@ -147,7 +147,7 @@ describe("用户管理集成测试", () => {
         where: { username: uname },
       });
       expect(u!.password).not.toBe("Secret123");
-      expect(u!.password).toMatch(/^\$2[aby]\$/);
+      expect(u!.password).toMatch(/^\$argon2id\$/);
     });
 
     it("密码不含数字或字母→400", async () => {

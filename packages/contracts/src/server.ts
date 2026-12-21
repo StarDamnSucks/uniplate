@@ -5,4 +5,5 @@
  * `@uniplate/contracts/client` 引入 client-safe 部分。
  */
 export * from "./redis-keys";
+export * from "./password-hash";
 export * from "./client";

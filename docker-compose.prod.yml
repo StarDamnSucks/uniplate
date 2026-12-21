@@ -43,6 +43,10 @@ x-api-common: &api-common
     # 数据库连接池大小与等待超时（秒）
     DB_CONNECTION_LIMIT: ${DB_CONNECTION_LIMIT:-20}
     DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+    # libuv 线程池大小：Argon2id 密码哈希与文件 IO 共享该池；并发哈希峰值
+    # 内存约为该值 × 32 MiB，调高前先按 api 容器的 mem_limit 核算
+    #（见 docs/database/operations-runbook.md 第 2.3 节）。
+    UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-4}
     # 单条 SQL 的服务端超时（毫秒）：应 ≤ REQUEST_TIMEOUT_MS；
     # stop_grace_period 需覆盖 REQUEST_TIMEOUT_MS + 日志 drain(20s)
     DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
