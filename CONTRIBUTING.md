@@ -24,13 +24,16 @@
    ```bash
    install -m 600 apps/admin-api/.env.example apps/admin-api/.env
    install -m 600 packages/database/.env.example packages/database/.env
-   install -m 600 .env.example .env   # 根目录 .env：pgAdmin 凭据（必填）
+   install -m 600 .env.example .env   # 根目录 .env：compose 插值（端口 / 项目名 / 可选 pgAdmin 凭据）
    chmod 600 .env apps/admin-api/.env packages/database/.env   # 已有的 .env 也收紧权限
-   # 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD（口令可用 openssl rand -hex 24 生成）
+   # 需要 pgAdmin 时：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD（openssl rand -hex 24），
+   # 并用 docker compose --profile pgadmin up -d 启动
    docker compose up -d
    pnpm -F @uniplate/database migrate
    NODE_ENV=development SEED_ALLOW_DESTRUCTIVE=true pnpm -F @uniplate/database seed
    ```
+
+   多个 worktree 并行开发时，每个 worktree 需独立创建上述 `.env` 并错开宿主机端口，见 [README 的多 worktree 说明](README.md#多个-worktree-并行开发)。
 
 2. 从 `main` 建分支，前缀与变更类型对应：`feat/`、`fix/`、`chore/`、`docs/`、`test/`。
 3. 修改代码并补充测试，跑通下文的检查后再提交 PR。

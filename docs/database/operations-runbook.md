@@ -9,10 +9,10 @@
 | 服务 | 端口 | 默认凭据 |
 | --- | --- | --- |
 | PostgreSQL 16 | 5432 | `user` / `password` / 库 `uniplate` |
-| pgAdmin 4 | 5050 | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认值，未设置会拒绝启动） |
+| pgAdmin 4（可选 profile） | 5050 | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认值，启用 profile 时未设置会启动失败） |
 | Redis 7 | 6379 | 无密码（可选 ACL，见「Redis 部署姿态」） |
 
-pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`，未设置或为空时 `docker compose up -d` 会直接报错拒绝启动；配置方式见 [README](../../README.md#快速开始)。
+pgAdmin 4 没有默认口令，且默认不启动（`pgadmin` profile）：需在根目录 `.env` 显式设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`，再用 `docker compose --profile pgadmin up -d` 启动；未设置或为空时 pgAdmin 容器会报错退出（Compose 本身仍能启动，因为未启用 profile 的服务也会被插值）。配置方式见 [README](../../README.md#快速开始)。宿主机端口（5432 / 6379 / 5050）可分别用 `POSTGRES_PORT` / `REDIS_PORT` / `PGADMIN_PORT` 覆盖，供多个 worktree 并存。
 
 应用进程：`pnpm dev:api`（:8080，Node --watch + ts-node）、`pnpm dev:web`（:8081，Vite，`/api` 代理到 :8080 并去前缀）。
 
@@ -31,7 +31,7 @@ pgAdmin 4 没有默认口令：需在根目录 `.env` 显式设置 `PGADMIN_DEFA
 | --- | --- | --- |
 | `NODE_ENV` | 是 | 无默认值：`development` / `test` / `production`（没有 `staging` 枚举）。独立部署（docker/k8s/pm2）必须显式设置；staging 按 `production` 运行并额外设置 `SWAGGER_ENABLED=true`，见 [staging-runbook.md](./staging-runbook.md) |
 | `PORT` | 否 | 默认 8080 |
-| `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` | 本地开发必填 | pgAdmin 登录邮箱与口令（根目录 `.env`）；compose 无默认值，未设置或为空拒绝启动 |
+| `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD` | 使用 `pgadmin` profile 时必填 | pgAdmin 登录邮箱与口令（根目录 `.env`）；compose 无默认值，未设置或为空时容器启动失败 |
 | `DATABASE_URL` / `APP_DATABASE_URL` | 是 | API 运行账号连接串（含 `DB_CONNECTION_LIMIT`、`DB_POOL_TIMEOUT`、`DB_STATEMENT_TIMEOUT_MS` 相关参数） |
 | `MIGRATOR_DATABASE_URL` | 生产 migrate/seed | 迁移账号 |
 | `REDIS_URL` / `REDIS_PASSWORD` / `REDIS_APP_PASSWORD` | 是 | 缓存与限流存储。生产 `REDIS_URL` 使用 ACL 用户 `app`，密码来自 `REDIS_APP_PASSWORD`；`REDIS_PASSWORD` 是 default 用户（运维/健康检查）密码 |

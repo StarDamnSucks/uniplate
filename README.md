@@ -90,7 +90,7 @@ pnpm setup   # 补齐 env、启动 PostgreSQL/Redis、执行迁移、非生产�
 pnpm dev     # 一个终端同时起 API（:8080）与 Web（:8081）
 ```
 
-打开 http://localhost:8081 登录。`pnpm setup` 是幂等的：已存在的 env 文件不会被覆盖（只补齐 pgAdmin 必填的空值），重复执行也安全。只想启动数据库时用 `pnpm db:up`。
+打开 http://localhost:8081 登录。`pnpm setup` 是幂等的：已存在的 env 文件不会被覆盖（只补齐 pgAdmin 的空值，供可选的 `pgadmin` profile 使用），重复执行也安全。只想启动数据库时用 `pnpm db:up`。
 
 默认管理员：`admin` / `admin123`（仅供本地开发，首次登录后请立即修改；生产环境必须通过 `SEED_ADMIN_PASSWORD` 设置强密码）。
 
@@ -103,12 +103,13 @@ pnpm dev     # 一个终端同时起 API（:8080）与 Web（:8081）
 # install -m 600 直接以仅属主可读写创建，避免先 cp 再 chmod 之间的可读窗口
 install -m 600 apps/admin-api/.env.example apps/admin-api/.env
 install -m 600 packages/database/.env.example packages/database/.env
-# 根目录 .env 供开发 compose 插值；pgAdmin 没有默认口令，必须显式设置邮箱与口令
+# 根目录 .env 供开发 compose 插值（端口 / 项目名等）
 install -m 600 .env.example .env
 # 已存在的 .env 也请收紧权限
 chmod 600 .env apps/admin-api/.env packages/database/.env
-# 编辑 .env：设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD
-# 口令可用 openssl rand -hex 24 生成（pnpm setup 会自动生成空口令）
+# 需要 pgAdmin 时再设置 PGADMIN_DEFAULT_EMAIL 与 PGADMIN_DEFAULT_PASSWORD
+# （口令可用 openssl rand -hex 24 生成；pnpm setup 也会自动补齐空值）
+# 并用 --profile pgadmin 启动
 
 docker compose up -d
 pnpm -F @uniplate/database migrate
@@ -124,9 +125,25 @@ pnpm dev:web   # 仅 Web：http://localhost:8081
 | --- | --- | --- |
 | PostgreSQL 16 | `localhost:5432` | `user` / `password`，库 `uniplate` |
 | Redis 7 | `localhost:6379` | 无认证（生产强制密码 + 应用 ACL 用户，见运维 Runbook） |
-| pgAdmin 4 | `localhost:5050` | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认口令，未设置会拒绝启动） |
+| pgAdmin 4（可选 profile） | `localhost:5050` | 根目录 `.env` 的 `PGADMIN_DEFAULT_EMAIL` / `PGADMIN_DEFAULT_PASSWORD`（无默认口令，启用 profile 时未设置会启动失败） |
 
-pgAdmin 4 只监听 `127.0.0.1:5050`，且不再内置默认口令：需在根目录 `.env` 设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`（口令可用 `openssl rand -hex 24` 生成）；未设置或为空时 `docker compose up -d` 会直接报错拒绝启动。
+三个服务都只监听 `127.0.0.1`，宿主机端口可用 `POSTGRES_PORT` / `REDIS_PORT` / `PGADMIN_PORT` 覆盖。pgAdmin 4 位于 `pgadmin` profile，默认不启动；需要时先在根目录 `.env` 设置 `PGADMIN_DEFAULT_EMAIL` 与 `PGADMIN_DEFAULT_PASSWORD`（口令可用 `openssl rand -hex 24` 生成），再执行 `docker compose --profile pgadmin up -d`。它不再内置默认口令，启用 profile 时未设置或为空，pgAdmin 容器会报错退出。
+
+从写死 `container_name` 的旧版本升级时，先执行 `docker compose down`（不要加 `-v`，数据卷会保留）再 `docker compose up -d`，否则旧容器仍会占用默认端口。
+
+### 多个 worktree 并行开发
+
+Compose 没有写死容器名：容器、网络与命名数据卷都以 Compose 项目名隔离，默认项目名是工作目录名，因此各 worktree 天然属于不同项目；也可以在每个 worktree 的根目录 `.env` 显式设置 `COMPOSE_PROJECT_NAME`。宿主机端口是唯一共享资源，必须错开：
+
+```bash
+# worktree B 的根目录 .env
+COMPOSE_PROJECT_NAME=uniplate-wt-b
+POSTGRES_PORT=5433
+REDIS_PORT=6380
+PGADMIN_PORT=5051
+```
+
+`.env`、`apps/admin-api/.env`、`packages/database/.env` 都是被 gitignore 的本地产物，不会随 worktree 复制，需按上面的初始化步骤分别创建；后两个文件里的 `DATABASE_URL` / `REDIS_URL` 要指向该 worktree 的端口（如 `postgresql://user:password@localhost:5433/uniplate`、`redis://localhost:6380`）。E2E 同理，用 `E2E_DATABASE_URL` / `E2E_REDIS_URL` 指向同一组端口，否则两个 worktree 会连到同一个库并互相重置数据。在哪个 worktree 执行 `docker compose down`，只影响该 worktree 自己的项目。
 
 ## 测试与质量门禁
 
