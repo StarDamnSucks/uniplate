@@ -597,10 +597,13 @@ docker compose up -d
 pnpm dev:api
 pnpm dev:web
 
-# 生产
+# 生产（首次启动/配置变更）
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api
-docker compose -f docker-compose.prod.yml --env-file .env.prod restart api
+# 生产滚动发布：逐槽位重建 api-blue / api-green，每个槽位等 /health/ready 通过
+bash scripts/rolling-deploy.sh --env-file .env.prod
+# 查看日志与指定槽位状态
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api-blue api-green
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps api-blue api-green
 ```
 
 API 启用了优雅关闭编排：SIGTERM/SIGINT 后先关闭 HTTP 监听并等待在途请求结束，再并发 drain 操作日志与登录日志（各自上限 20s）以及日志保留任务（等待当前归档批次上限 10s），最后关闭应用释放 Prisma/Redis 连接。默认关闭窗口 60s = 请求超时 30s + 日志并发 drain 20s + 10s 余量；调大 `REQUEST_TIMEOUT_MS` 时要同步调大 `API_STOP_GRACE_PERIOD`。

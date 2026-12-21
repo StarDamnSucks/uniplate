@@ -14,6 +14,7 @@ import { SysRoleModule } from "./role/sys-role.module";
 import { SysMenuModule } from "./menu/sys-menu.module";
 import { SysDeptModule } from "./dept/sys-dept.module";
 import { SysLogModule } from "./log/sys-log.module";
+import { SysFeatureFlagModule } from "./feature-flag/sys-feature-flag.module";
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { SysLogModule } from "./log/sys-log.module";
     SysMenuModule,
     SysDeptModule,
     SysLogModule,
+    SysFeatureFlagModule,
   ],
   exports: [
     RbacModule,
@@ -33,6 +35,7 @@ import { SysLogModule } from "./log/sys-log.module";
     SysMenuModule,
     SysDeptModule,
     SysLogModule,
+    SysFeatureFlagModule,
   ],
 })
 export class SystemModule {}

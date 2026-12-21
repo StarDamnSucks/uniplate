@@ -10,6 +10,7 @@
 import type {
   DeptOptionDto,
   DeptResponse,
+  FeatureFlagResponse,
   LoginLogResponse,
   MenuResponse,
   OperationLogResponse,
@@ -113,6 +114,19 @@ export interface TransformedDept {
   updateTime: string;
   deletedAt?: string | undefined;
   children?: TransformedDept[] | undefined;
+}
+
+/** 功能开关（运行时 feature flag） */
+export interface TransformedFeatureFlag {
+  id: string;
+  flagKey: string;
+  description: string;
+  enabled: boolean;
+  rolloutPercent: number;
+  targetUserIds: string[];
+  targetRoleIds: string[];
+  createTime: string;
+  updateTime: string;
 }
 
 /** 部门选项契约覆盖 */
@@ -240,6 +254,22 @@ export const DEPT_CONTRACT_MAP = {
   children: "children",
 } as const satisfies Record<keyof DeptResponse, keyof TransformedDept>;
 
+/** 功能开关契约覆盖 */
+export const FEATURE_FLAG_CONTRACT_MAP = {
+  flagId: "id",
+  flagKey: "flagKey",
+  description: "description",
+  enabled: "enabled",
+  rolloutPercent: "rolloutPercent",
+  targetUserIds: "targetUserIds",
+  targetRoleIds: "targetRoleIds",
+  createTime: "createTime",
+  updateTime: "updateTime",
+} as const satisfies Record<
+  keyof FeatureFlagResponse,
+  keyof TransformedFeatureFlag
+>;
+
 /** 操作日志契约覆盖（详情响应包含摘要全部字段） */
 export const OPERATION_LOG_CONTRACT_MAP = {
   operationId: "id",
@@ -285,5 +315,6 @@ export type SysRole = TransformedRole;
 export type SysMenu = TransformedMenu;
 export type SysDept = TransformedDept;
 export type SysDeptOption = TransformedDeptOption;
+export type SysFeatureFlag = TransformedFeatureFlag;
 export type OperationLog = TransformedOperationLog;
 export type LoginLog = TransformedLoginLog;

@@ -34,6 +34,10 @@ export const ROUTE_META: Record<string, RouteMeta> = {
     parents: ["系统管理"],
     title: "部门管理",
   },
+  "/system/feature-flags": {
+    parents: ["系统管理"],
+    title: "功能开关",
+  },
   "/system/logs/operation": {
     parents: ["系统管理", "日志管理"],
     title: "操作日志",

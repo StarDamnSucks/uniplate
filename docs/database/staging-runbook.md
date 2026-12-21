@@ -110,7 +110,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' \
 ```
 
 - `/api/swagger/` 返回 404：检查 `.env.staging` 是否设置 `SWAGGER_ENABLED=true`，并确认
-  compose 启动的是更新后的 `api` 容器（`docker compose ... up -d` 会重建）。
+  compose 启动的是更新后的 `api-blue` / `api-green` 槽位（`docker compose ... up -d --build` 会重建两个槽位；日常变更用 `bash scripts/rolling-deploy.sh --env-file .env.staging` 逐个槽位滚动）。
 - 启动即报环境变量校验失败：按错误字段核对本文件第 3 节；常见原因是 `CORS_ORIGIN`
   仍为回环地址、`JWT_SECRET` 仍是占位值、`APP_DATABASE_URL` 仍含 `change-me`、
   `REDIS_URL` 被误改回默认值，或把 `NODE_ENV` 写成了 `staging`。
