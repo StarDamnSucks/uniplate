@@ -30,6 +30,9 @@ backups/
 # 操作日志本地持久化 spool 默认目录（开发 / 直接运行产生的未确认记录）
 data/
 
+# k6 压测 summary 与临时结果
+tests/performance/k6/results/
+
 # 内部协作材料（不随公开仓库发布）；docs/database 的运维 runbook 例外，随仓库发布
 AGENTS.md
 .agents/

@@ -388,6 +388,132 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  perf:
+    name: perf
+    # 性能 smoke：1 VU 30s，验证 k6 脚本与核心链路可用。它不是分支保护的
+    # 必需检查，阈值失败只让本次运行变红，不阻塞合并；容量基线在独立 perf
+    # 环境用 load/soak 跑，详见 tests/performance/README.md。
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: uniplate_perf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://user:password@localhost:5432/uniplate_perf?schema=public
+      REDIS_URL: redis://localhost:6379/2
+      NODE_ENV: test
+      PORT: "8080"
+      # 登录接口默认 5/min/IP，压不出登录曲线；DevSkipThrottlerGuard 在
+      # 非生产环境才会忽略限流，生产中该值无效。
+      THROTTLE_ENABLED: "false"
+      METRICS_ENABLED: "true"
+      METRICS_TOKEN: perf-metrics-token
+      PERF_BASE_URL: http://127.0.0.1:8080
+      PERF_USERNAME: admin
+      PERF_PASSWORD: admin123
+      PERF_SMOKE_DURATION: 30s
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 准备 env 文件
+        run: |
+          cp apps/admin-api/.env.example apps/admin-api/.env
+          cp packages/database/.env.example packages/database/.env
+
+      - name: 迁移 perf 数据库
+        run: pnpm -F @uniplate/database migrate
+
+      - name: 导入基础 seed
+        env:
+          SEED_ALLOW_DESTRUCTIVE: "true"
+        run: pnpm -F @uniplate/database seed
+
+      - name: 构建 API
+        run: pnpm -F admin-api build
+
+      # 使用构建产物而不是 ts-node dev server，避免把编译开销算进延迟。
+      - name: 启动 API
+        run: |
+          nohup node apps/admin-api/dist/main.js > api.log 2>&1 &
+          echo $! > api.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health > /dev/null; then
+              echo "API 已就绪"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API 启动超时"
+          tail -n 100 api.log
+          exit 1
+
+      - name: 安装 k6
+        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+        with:
+          k6-version: "2.4.0"
+
+      - name: k6 性能 smoke
+        run: pnpm test:perf:smoke
+
+      # 失败也要留下现场：/metrics、进程资源、数据库连接池与慢查询。
+      - name: 采集性能指标
+        if: always()
+        run: |
+          mkdir -p perf-results
+          curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" \
+            http://127.0.0.1:8080/metrics -o perf-results/metrics.txt || true
+          ps -o pid,rss,%cpu,etime,cmd -p "$(cat api.pid)" > perf-results/process.txt || true
+          if command -v psql > /dev/null; then
+            PGURL="${DATABASE_URL%%\?*}"
+            psql "$PGURL" -c "SELECT state, wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2, 3 ORDER BY 4 DESC;" > perf-results/db-pool.txt || true
+            psql "$PGURL" -c "SELECT calls, mean_exec_time, rows, query FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 20;" > perf-results/slow-queries.txt || true
+          fi
+          tail -n 200 api.log > perf-results/api.log || true
+
+      - name: 上传性能结果
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-results
+          path: |
+            perf-results/
+            tests/performance/k6/results/
+          if-no-files-found: warn
+          retention-days: 14
+
   visual:
     name: visual
     runs-on: ubuntu-latest

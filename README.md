@@ -158,6 +158,7 @@ PGADMIN_PORT=5051
 | E2E flaky 摘要 | `pnpm test:e2e:flaky`（在 `pnpm test:e2e` 后运行） |
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
+| k6 负载基线（独立 perf 库） | `pnpm test:perf:smoke` / `pnpm test:perf:load` / `pnpm test:perf:stress` / `pnpm test:perf:soak` / `pnpm test:perf:spike` |
 | 覆盖率门禁 | `pnpm test:api:cov && pnpm -F admin-api test:integration && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage` |
 | 变异测试（试点，仅报告） | `pnpm test:mutation`（或 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`） |
 
@@ -171,7 +172,9 @@ CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` 
 
 视觉回归 `pnpm test:visual` 在固定 Playwright 容器（`docker/Dockerfile.visual`，Playwright 官方镜像与运行时版本均固定）中执行，需要本机有可用的 Docker 与 PostgreSQL / Redis 测试服务；CI 的 `visual` 作业运行同一命令。截图基线只在容器内生成和校验，更新流程及审查要求见 [tests/visual/README.md](tests/visual/README.md)。
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 `pr-metadata`、`unit`、`integration`、`coverage`、`e2e`、`visual`、`docker` 七个作业；其中这七项都是 `main` 分支保护的必需检查（strict）。`unit` 与 `integration` 并行启动，`coverage` 在两者完成后合并覆盖率并执行门禁（#387）。详见 [CONTRIBUTING.md](CONTRIBUTING.md#ci-作业与分支保护)。
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 `pr-metadata`、`unit`、`integration`、`coverage`、`e2e`、`perf`、`visual`、`docker` 八个作业；其中 `pr-metadata`、`unit`、`integration`、`coverage`、`e2e`、`visual`、`docker` 七项是 `main` 分支保护的必需检查（strict），`perf` 只跑 30s k6 冒烟、失败不阻塞合并。`unit` 与 `integration` 并行启动，`coverage` 在两者完成后合并覆盖率并执行门禁（#387）。详见 [CONTRIBUTING.md](CONTRIBUTING.md#ci-作业与分支保护)。
+
+k6 负载基线需要先准备独立 perf 库与大数据集（`pnpm perf:seed`），SLO、场景权重、首版基线数字与环境变量见 [tests/performance/README.md](tests/performance/README.md)。
 
 若提示 Playwright 浏览器缺失（本机缓存里只有其他项目的浏览器版本，或默认缓存目录不可写），先执行 `pnpm test:e2e:install`：它会把当前 Playwright 版本所需的 Chromium 安装到项目内 `playwright/.cache/ms-playwright`（已被 `.gitignore` 忽略），之后的 `test:e2e*` / `test:security` 等脚本会自动使用该缓存；未安装时仍回退 Playwright 默认的全局缓存。
 
