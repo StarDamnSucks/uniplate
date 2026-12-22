@@ -73,6 +73,9 @@ test.describe("系统页面无障碍", () => {
     // 角色选项异步加载完成前，触发器是 disabled + opacity-50，同样会触发
     // 对比度告警；等它可交互后再做 axe 扫描。
     await expect(page.locator("#user-roles")).toBeEnabled();
+    // disabled 解除后 opacity-50 仍会经历 transition-all，等过渡结束，
+    // 避免 axe 在中间帧读到半透明文字，误报对比度不足。
+    await expect(page.locator("#user-roles")).toHaveCSS("opacity", "1");
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa"])

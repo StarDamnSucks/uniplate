@@ -33,7 +33,7 @@ export function DashboardLayout() {
       <SidebarProvider defaultOpen={true}>
         <AppSidebar />
         <SidebarInset className="min-w-0 overflow-x-clip">
-          <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 backdrop-blur">
+          <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/80 backdrop-blur">
             <div className="flex w-full items-center justify-between px-4 md:px-6">
               <div className="flex items-center gap-1 lg:gap-2">
                 <SidebarTrigger className="-ml-1" />
@@ -63,7 +63,7 @@ export function DashboardLayout() {
               <Outlet />
             </ErrorBoundary>
           </div>
-          <footer className="shrink-0 border-t px-4 py-3 text-center text-xs text-muted-foreground md:px-6">
+          <footer className="shrink-0 border-t border-border px-4 py-3 text-center text-xs text-muted-foreground md:px-6">
             <Link
               to="/privacy"
               className="underline-offset-4 hover:text-foreground hover:underline"
