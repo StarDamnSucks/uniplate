@@ -33,6 +33,7 @@
     "@opentelemetry/sdk-node": "^0.303.0",
     "@prisma/client": "catalog:",
     "@prisma/instrumentation": "6.19.3",
+    "@uniplate/contracts": "workspace:*",
     "@uniplate/server-core": "workspace:*",
     "@uniplate/system-core": "workspace:*",
     "class-transformer": "catalog:",

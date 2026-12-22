@@ -47,6 +47,7 @@ const menus: SysMenu[] = [
 
 function renderDialog() {
   const store = createAuthStore({
+    accessToken: "test-token",
     isReady: true,
     permissions: ["*:*:*"],
   });

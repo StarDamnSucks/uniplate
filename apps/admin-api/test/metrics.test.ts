@@ -544,6 +544,53 @@ describe("MetricsService", () => {
   });
 });
 
+describe("MetricsService Web Vitals", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("启用后按路由记录 LCP/INP/CLS 直方图（毫秒换算为秒）", async () => {
+    vi.stubEnv("METRICS_ENABLED", "true");
+    vi.stubEnv("METRICS_TOKEN", "test-token");
+    const service = new MetricsService();
+
+    expect(service.recordWebVital("lcp", "/dashboard/default", 1234)).toBe(
+      true,
+    );
+    expect(service.recordWebVital("inp", "/system/users", 150)).toBe(true);
+    expect(service.recordWebVital("cls", "/auth/login", 0.02)).toBe(true);
+    expect(
+      service.recordWebVital("lcp", "/dashboard/default", Number.NaN),
+    ).toBe(false);
+    expect(service.recordWebVital("lcp", "/dashboard/default", -1)).toBe(false);
+
+    const output = await service.metrics();
+
+    expect(output).toContain("# TYPE web_vitals_lcp_seconds histogram");
+    expect(output).toContain("# TYPE web_vitals_inp_seconds histogram");
+    expect(output).toContain("# TYPE web_vitals_cls histogram");
+    expect(output).toContain(
+      'web_vitals_lcp_seconds_bucket{le="1.5",route="/dashboard/default"} 1',
+    );
+    expect(output).toContain(
+      'web_vitals_lcp_seconds_count{route="/dashboard/default"} 1',
+    );
+    expect(output).toContain(
+      'web_vitals_inp_seconds_bucket{le="0.2",route="/system/users"} 1',
+    );
+    expect(output).toContain(
+      'web_vitals_cls_bucket{le="0.05",route="/auth/login"} 1',
+    );
+  });
+
+  it("指标端点关闭时丢弃 Web Vitals 采样", async () => {
+    vi.stubEnv("METRICS_ENABLED", "");
+    const service = new MetricsService();
+
+    expect(service.recordWebVital("cls", "/auth/login", 0.01)).toBe(false);
+  });
+});
+
 describe("parseRedisInfo", () => {
   it("按首个冒号切分，忽略注释与空行", () => {
     const info = parseRedisInfo(

@@ -66,6 +66,7 @@ describe("RouteTitle", () => {
     ]);
 
     const store = createAuthStore({
+      accessToken: "test-token",
       isReady: true,
       permissions: ["*:*:*"],
     });
@@ -100,6 +101,7 @@ describe("RouteTitle", () => {
     ]);
 
     const store = createAuthStore({
+      accessToken: "test-token",
       isReady: true,
       permissions: ["*:*:*"],
     });

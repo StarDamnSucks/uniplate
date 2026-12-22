@@ -176,6 +176,28 @@ test("Grafana dashboard JSON 结构合法，面板 id 不重复且查询绑定�
   }
 });
 
+test("Grafana 主面板包含 Web Vitals P75 面板，查询使用三个直方图", () => {
+  const dashboard = JSON.parse(read(GRAFANA_DIR, "uniplate-dashboard.json"));
+  const text = JSON.stringify(dashboard.panels);
+  for (const metric of [
+    "web_vitals_lcp_seconds_bucket",
+    "web_vitals_inp_seconds_bucket",
+    "web_vitals_cls_bucket",
+  ]) {
+    assert.ok(text.includes(metric), `主面板缺少 ${metric} 查询`);
+  }
+  for (const title of [
+    "Web Vitals LCP P75（按页面）",
+    "Web Vitals INP P75（按页面）",
+    "Web Vitals CLS P75（按页面）",
+  ]) {
+    assert.ok(
+      dashboard.panels.some((panel) => panel.title === title),
+      `主面板缺少面板：${title}`,
+    );
+  }
+});
+
 test("根 README 的监控与告警一节链接到监控入口、抓取配置、规则与主面板", () => {
   const readme = read(README);
   const section = readme.match(/### 监控与告警([\s\S]*?)(?=\n### |\n## |$)/)?.[1];

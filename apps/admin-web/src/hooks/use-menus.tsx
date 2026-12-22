@@ -41,6 +41,9 @@ const MenusContext = createContext<MenusContextValue | null>(null);
 export function MenusProvider({ children }: { children: ReactNode }) {
   // 注意：Zustand v5 的 selector 必须返回稳定引用，避免无限循环
   const isReady = useAuthStore((s) => s.isReady);
+  // 菜单树只依赖是否拿到 Access Token：refresh 成功后即可与 /auth/me
+  // 并行请求，不必等用户信息与权限加载完成。
+  const hasAccessToken = useAuthStore((s) => s.accessToken !== null);
   const permissions = useAuthStore((s) => s.permissions);
   const [backendMenus, setBackendMenus] = useState<SysMenu[] | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -77,7 +80,18 @@ export function MenusProvider({ children }: { children: ReactNode }) {
       });
     };
 
-    if (!isReady || fetchedRef.current) {
+    if (!hasAccessToken) {
+      // 登出/会话清除后清空上一用户的菜单，避免重新登录时短暂看到旧菜单
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      fetchedRef.current = false;
+      setBackendMenus(null);
+      setIsLoading(false);
+      setError(null);
+      return abortCurrentOnUnmount;
+    }
+
+    if (fetchedRef.current) {
       return abortCurrentOnUnmount;
     }
 
@@ -106,7 +120,7 @@ export function MenusProvider({ children }: { children: ReactNode }) {
       });
 
     return abortCurrentOnUnmount;
-  }, [isReady, refreshTrigger]); // refreshTrigger 变化时重新加载
+  }, [hasAccessToken, refreshTrigger]); // refreshTrigger 变化时重新加载
 
   const allGroups = useMemo<NavGroup[]>(
     () => buildMenuGroups(backendMenus ?? [], permissions),

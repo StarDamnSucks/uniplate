@@ -12,7 +12,6 @@ import { AppSidebar } from "@/components/layout/sidebar/app-sidebar";
 import { PageBreadcrumb } from "@/components/layout/page-breadcrumb";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { RouteTitle } from "@/components/layout/route-title";
-import { MenusProvider } from "@/hooks/use-menus";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { APP_CONFIG } from "@/config/app-config";
 
@@ -29,7 +28,7 @@ export function DashboardLayout() {
   const location = useLocation();
 
   return (
-    <MenusProvider>
+    <>
       <RouteTitle />
       <SidebarProvider defaultOpen={true}>
         <AppSidebar />
@@ -76,6 +75,6 @@ export function DashboardLayout() {
           </footer>
         </SidebarInset>
       </SidebarProvider>
-    </MenusProvider>
+    </>
   );
 }

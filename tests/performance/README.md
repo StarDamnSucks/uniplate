@@ -5,9 +5,13 @@
 | 资产 | 目的 | 数据规模 | 入口 |
 | --- | --- | --- | --- |
 | [`api-latency.spec.ts`](./api-latency.spec.ts) | Playwright 单请求 p95 冒烟（登录、用户列表、角色列表） | E2E seed | `pnpm test:performance` |
+| [`web-vitals.spec.ts`](./web-vitals.spec.ts) | 关键页面 LCP/INP/CLS 预算（生产构建 + 真实 Chromium，3 次采样取中位数） | E2E seed | `pnpm test:web-vitals` |
 | [`k6/`](./k6) | 并发负载、p50/p95/p99、错误率与资源指标 | 独立 perf 库，可灌 1 万用户 / 100 万操作日志 | `pnpm test:perf:smoke` |
 
 Playwright 冒烟只能拦住明显回归；容量结论必须用 k6 在独立 perf 环境上跑。
+
+前端首屏体验的采集口径、预算、基线与生产上报链路见
+[`WEB_VITALS.md`](./WEB_VITALS.md)。
 
 ## SLO
 
@@ -254,6 +258,13 @@ RPS 20 → 88、p95 2.05s → 75ms。
 - 用构建产物启动 API，`THROTTLE_ENABLED=false`、`METRICS_ENABLED=true`；
 - k6 阈值失败会让作业变红，但它不是分支保护的必需检查；
 - `/metrics`、进程资源、连接池与慢查询随 artifact 留存。
+
+另有两个不在 `perf` 作业里的 Playwright 性能入口：
+
+- `pnpm test:web-vitals` 在必需的 `e2e` 作业中执行，使用生产构建 + `vite preview`
+  测关键页面 LCP/INP/CLS，超预算即阻断合并；详见
+  [`WEB_VITALS.md`](./WEB_VITALS.md)。
+- `pnpm test:performance` 是 API 单请求延迟冒烟，在 nightly 运行。
 
 ## 注意事项
 

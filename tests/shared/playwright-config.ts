@@ -30,6 +30,8 @@ export interface ApiWebServerOptions {
   timeout?: number;
   /** 是否复用已有服务，默认 false */
   reuseExistingServer?: boolean;
+  /** 追加到 API 进程的环境变量（例如测试专用 METRICS_ENABLED） */
+  env?: Record<string, string>;
 }
 
 /**
@@ -43,6 +45,7 @@ export function apiWebServer({
   corsOrigin = E2E_WEB_URL,
   timeout = 90_000,
   reuseExistingServer = false,
+  env = {},
 }: ApiWebServerOptions = {}): WebServerConfig {
   return {
     command: "node -r ts-node/register -r tsconfig-paths/register src/main.ts",
@@ -50,7 +53,7 @@ export function apiWebServer({
     timeout,
     reuseExistingServer,
     cwd: "../../apps/admin-api",
-    env: buildApiEnv({ port, corsOrigin }),
+    env: { ...buildApiEnv({ port, corsOrigin }), ...env },
   };
 }
 

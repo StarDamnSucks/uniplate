@@ -64,7 +64,11 @@ describe("CrudPage 标题", () => {
         permission: "system:user:list",
       }),
     ]);
-    const store = createAuthStore({ isReady: true, permissions: ["*:*:*"] });
+    const store = createAuthStore({
+      accessToken: "test-token",
+      isReady: true,
+      permissions: ["*:*:*"],
+    });
 
     render(
       <AuthStoreContext.Provider value={store}>

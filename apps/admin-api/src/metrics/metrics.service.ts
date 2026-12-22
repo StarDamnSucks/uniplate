@@ -33,6 +33,7 @@ import {
   RBAC_CACHE_STATS,
   registerGeoLookupObserver,
 } from "@uniplate/system-core";
+import type { WebVitalMetric, WebVitalRoute } from "@uniplate/contracts";
 import {
   buildRedisRuntimeSnapshot,
   parseRedisInfo,
@@ -429,6 +430,37 @@ export class MetricsService implements OnModuleDestroy {
   });
 
   /**
+   * 浏览器 Core Web Vitals 直方图（按页面路由）
+   *
+   * LCP/INP 前端以毫秒上报，这里换算成秒以符合 Prometheus 命名约定；
+   * CLS 无量纲。分桶边界覆盖 CWV 的 good / needs-improvement / poor
+   * 分界，便于在 Grafana 直接用 histogram_quantile 观察 P75。
+   */
+  private readonly webVitalsLcp = new Histogram({
+    name: "web_vitals_lcp_seconds",
+    help: "浏览器 LCP 最大内容绘制耗时（秒，按页面路由）",
+    labelNames: ["route"],
+    buckets: [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10],
+    registers: [this.registry],
+  });
+
+  private readonly webVitalsInp = new Histogram({
+    name: "web_vitals_inp_seconds",
+    help: "浏览器 INP 交互到下一次绘制耗时（秒，按页面路由）",
+    labelNames: ["route"],
+    buckets: [0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1, 2, 5],
+    registers: [this.registry],
+  });
+
+  private readonly webVitalsCls = new Histogram({
+    name: "web_vitals_cls",
+    help: "浏览器 CLS 累计布局偏移（无量纲，按页面路由）",
+    labelNames: ["route"],
+    buckets: [0.01, 0.05, 0.1, 0.15, 0.25, 0.4, 0.6, 1, 2],
+    registers: [this.registry],
+  });
+
+  /**
    * 操作日志投递指标
    *
    * 拦截器在 server-core，指标在 admin-api；通过共享统计对象读取。
@@ -766,6 +798,36 @@ export class MetricsService implements OnModuleDestroy {
     };
     this.httpRequests.inc(labels);
     this.httpDuration.observe(labels, durationSeconds);
+  }
+
+  /**
+   * 记录一条浏览器 Web Vitals 采样
+   *
+   * 指标端点关闭时直接丢弃（与 HTTP 指标口径一致，不累计不可观测的数据）；
+   * 路由与指标名已由 DTO 白名单校验，这里再做数值防御。
+   *
+   * @param metric - lcp / inp / cls
+   * @param route - 白名单页面路由标签
+   * @param value - LCP/INP 为毫秒，CLS 无量纲
+   * @returns 是否实际记录
+   */
+  recordWebVital(
+    metric: WebVitalMetric,
+    route: WebVitalRoute,
+    value: number,
+  ): boolean {
+    if (!this.enabled) return false;
+    if (!Number.isFinite(value) || value < 0) return false;
+    if (metric === "lcp") {
+      this.webVitalsLcp.observe({ route }, value / 1000);
+    } else if (metric === "inp") {
+      this.webVitalsInp.observe({ route }, value / 1000);
+    } else if (metric === "cls") {
+      this.webVitalsCls.observe({ route }, value);
+    } else {
+      return false;
+    }
+    return true;
   }
 
   /** 输出 Prometheus 文本格式 */

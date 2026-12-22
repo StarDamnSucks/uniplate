@@ -62,6 +62,7 @@
     "check:api-types": "pnpm -F admin-web check:api-types",
     "check:openapi": "node scripts/check-swagger-drift.mjs",
     "test:performance": "node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/performance/playwright.config.ts",
+    "test:web-vitals": "pnpm -F admin-web build && node scripts/e2e-reset.mjs && node scripts/playwright.mjs test --config=tests/performance/web-vitals.config.ts",
     "perf:seed": "node tests/performance/seed-perf-data.mjs",
     "test:perf:smoke": "node tests/performance/run-k6.mjs smoke",
     "test:perf:load": "node tests/performance/run-k6.mjs load",
