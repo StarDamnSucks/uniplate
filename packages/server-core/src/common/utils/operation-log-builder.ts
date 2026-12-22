@@ -13,7 +13,10 @@
 import { randomUUID } from "node:crypto";
 
 import type { OperationLogPayload } from "../interfaces/operation-log-writer";
-import { maskSensitiveFields, safeStringify } from "./mask-sensitive-field";
+import {
+  maskSensitiveFieldsWithinBudget,
+  safeStringify,
+} from "./mask-sensitive-field";
 import { sanitizeErrorText } from "./sanitize-error-text";
 
 /** 操作日志保存参数 */
@@ -48,6 +51,16 @@ export interface SaveLogParams {
 const MAX_ERROR_STACK_LENGTH = 4000;
 /** requestUrl 对应数据库 VarChar(512) */
 const MAX_URL_LENGTH = 512;
+
+/**
+ * 操作日志参数/结果在脱敏与序列化前的字符预算
+ *
+ * 最终落库仍由 safeStringify 截断到 2000 字符。预算留出约 8 倍余量：
+ * 常规大 payload 的裁剪发生在第 2000 个输出字符之后，落库前缀与旧链路
+ * 逐字节一致；同时脱敏拷贝与 JSON.stringify 的工作量都有上界，
+ * 不再与原始 payload 大小成正比。
+ */
+export const OPERATION_LOG_PAYLOAD_BUDGET = 16 * 1024;
 
 /**
  * 截断超长文本，保留末尾省略号且总长度不超过上限
@@ -156,12 +169,24 @@ export function buildOperationLogData(
     deptName,
   } = params;
 
-  // 对请求参数中的敏感字段进行脱敏处理
-  const maskedBody = maskSensitiveFields(body);
+  // 先按字符预算裁剪再做脱敏拷贝：避免完整复制和序列化 1MB 的请求体
+  const maskedBody = maskSensitiveFieldsWithinBudget(
+    body,
+    OPERATION_LOG_PAYLOAD_BUDGET,
+  );
 
   // 登录等 @Public 接口没有 request.user，回退到请求体中的用户名
+  // 从预算内的脱敏副本读取，避免再对原始超长字段做 trim
+  const maskedBodyRecord =
+    maskedBody !== null &&
+    typeof maskedBody === "object" &&
+    !Array.isArray(maskedBody)
+      ? (maskedBody as Record<string, unknown>)
+      : undefined;
   const bodyUsername =
-    typeof body?.["username"] === "string" ? body["username"].trim() : "";
+    typeof maskedBodyRecord?.["username"] === "string"
+      ? maskedBodyRecord["username"].trim()
+      : "";
   const operatorName = user?.username || bodyUsername;
 
   return {
@@ -180,8 +205,10 @@ export function buildOperationLogData(
     deptId: user?.deptId ? BigInt(user.deptId) : BigInt(0),
     deptName: deptName || "",
     operationParam: safeStringify(maskedBody),
-    // H6: 响应数据也进行脱敏处理，防止密码哈希、Token 等写入日志
-    operationResult: safeStringify(maskSensitiveFields(data)),
+    // H6: 响应数据同样在预算内脱敏，防止密码哈希、Token 等写入日志
+    operationResult: safeStringify(
+      maskSensitiveFieldsWithinBudget(data, OPERATION_LOG_PAYLOAD_BUDGET),
+    ),
     status,
     errorStack: error ? serializeError(error) : "",
     costTime: params.costTime ?? Math.max(0, Date.now() - params.startTime),
