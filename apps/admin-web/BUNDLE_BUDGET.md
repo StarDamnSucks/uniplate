@@ -19,18 +19,35 @@
 ## 预算
 
 数值维护在 [`bundle-budget.json`](./bundle-budget.json)，实测基线为 2026-12-22
-（#415 内联主题脚本并新增 web-vitals 采集后）。
+（#415 内联主题脚本并新增 web-vitals 采集、#417 精确分块后）。
 
 | 指标           | 预算    | 实测基线                                     | 余量   |
 | -------------- | ------- | -------------------------------------------- | ------ |
-| 首屏 JS        | 225 KiB | 208.7 KiB                                    | 约 7%  |
+| 首屏 JS        | 200 KiB | 192.5 KiB                                    | 约 4%  |
 | 首屏 CSS       | 20 KiB  | 17.2 KiB                                     | 约 14% |
 | 首屏请求数     | 18      | 15                                           | 3 个   |
 | 单个路由 chunk | 60 KiB  | 7.6 KiB（`src/pages/system/users/page.tsx`） | 大     |
 
-首屏 JS 没有直接采用 issue 里建议的 200 KiB：该建议基于 2026-12-18 的约 193 KiB，
-之后又有合并让基线升到 206.3 KiB。按「先留约 10% 余量再收紧」的原则先设 225 KiB；
-等首屏优化回 200 KiB 以下时，应同步把预算收紧到 200 KiB。CSS 与请求数同样先留余量。
+首屏 JS 预算在 #410 初设 225 KiB；#415 加入 web-vitals 后基线为 208.7 KiB，
+#417 按包名重新归组、把 `@tanstack`、`cmdk`、表单依赖划入独立懒加载 chunk 后
+回落到 192.5 KiB，已按约定收紧到 200 KiB。CSS 与请求数同样先留余量。
+
+## 第三方分块归属
+
+`vite.config.ts` 用 Rolldown 原生 `codeSplitting.groups`（关闭
+`includeDependenciesRecursively`）按实际 npm 包名归组，不依赖 node_modules 路径正则：
+
+| chunk             | 包名归属                                                                                                                                    | 加载时机            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `vendor-react`    | `react`、`react-dom`、`react-router`、`react-router-dom`、`scheduler`                                                                       | 首屏                |
+| `vendor-ui`       | `radix-ui`、`@radix-ui/*`、`@floating-ui/*`、Radix 传递依赖、`sonner`、`lucide-react`、`tailwind-merge`、`clsx`、`class-variance-authority` | 首屏                |
+| `vendor-data`     | `axios`、`zustand`、`web-vitals`                                                                                                            | 首屏                |
+| `vendor-tanstack` | `@tanstack/*`                                                                                                                               | 表格/虚拟列表懒加载 |
+| `vendor-cmdk`     | `cmdk`                                                                                                                                      | 命令面板懒加载      |
+| `vendor-form`     | `react-hook-form`、`@hookform/resolvers`、`zod`                                                                                             | 表单页懒加载        |
+
+未命中的依赖仍由 Rolldown 自动分块；新增依赖时可运行 `pnpm -F admin-web build:analyze`
+查看 `dist/stats.html`，确认首屏 chunk 归属与预算。
 
 ## 本地使用
 
