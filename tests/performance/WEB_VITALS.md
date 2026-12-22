@@ -60,11 +60,20 @@ CI 的 `e2e` 作业会随 `e2e-playwright-reports` artifact 上传。
 阈值设定，不因本机很快而放宽。CI 首次运行后的中位数记录在本节下方（如与本地
 差异较大，先排查 runner 资源与构建产物，再评估是否需要调整）。
 
-### CI 基线
+### CI 基线（2026-12-22，PR #430 的 `e2e` 作业）
 
-首次通过 PR 的 `e2e` 作业运行后，把 `Web Vitals 性能预算` 步骤打印的三个页面
-中位数补记到这里；在此之前 CI 仍按上表预算判定，`report.json` 会留存在
-artifact 中。
+- Runner：GitHub Actions `ubuntu-latest`（2 核 / 7 GB），Node 26，Playwright Chromium 1.61.1
+- 环境：`uniplate_e2e` 库 + Redis db1，API 为 ts-node dev server，Web 为 `vite preview` 生产构建
+- 采样：每个页面 3 次独立上下文，表中为中位数；`e2e` 作业 3m39s 内通过，`report.json` 随 artifact 留存
+
+| 页面                 | LCP   | INP  | CLS   | 结论 |
+| -------------------- | ----- | ---- | ----- | ---- |
+| `/auth/login`        | 160ms | 24ms | 0     | 通过 |
+| `/dashboard/default` | 496ms | 32ms | 0.005 | 通过 |
+| `/system/users`      | 504ms | 56ms | 0.012 | 通过 |
+
+CI runner 比本地 M1 Max 慢，但 LCP 仍远低于 2.5s 预算；CI 与本地使用同一份
+预算文件，不因 runner 差异放宽阈值。
 
 ## 本地运行
 
