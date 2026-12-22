@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   dynamicEntryChunks,
   evaluateBudgets,
+  evaluateWebFonts,
   formatKib,
   gzipSize,
   parseFirstScreenAssets,
@@ -124,4 +125,63 @@ test("evaluateBudgets 分别标记超限项", () => {
     ],
   );
   assert.equal(results.at(-1).detail, "big");
+});
+
+test("evaluateWebFonts 只允许两个 latin 子集并校验 preload 指向已打包字体", () => {
+  const fontFiles = [
+    "assets/geist-latin-wght-normal-abc123.woff2",
+    "assets/geist-mono-latin-wght-normal-def456.woff2",
+  ];
+  const html = `<link rel="preload" href="/assets/geist-latin-wght-normal-abc123.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+<link rel="preload" href="/assets/geist-mono-latin-wght-normal-def456.woff2" as="font" type="font/woff2" crossorigin="anonymous">`;
+  const result = evaluateWebFonts(fontFiles, html);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.shipped.map((font) => font.family),
+    ["geist", "geist-mono"],
+  );
+});
+
+test("evaluateWebFonts 拒绝打包未使用的字体子集", () => {
+  const fontFiles = [
+    "assets/geist-latin-wght-normal-abc123.woff2",
+    "assets/geist-mono-latin-wght-normal-def456.woff2",
+    "assets/geist-cyrillic-wght-normal-xyz789.woff2",
+    "assets/geist-mono-symbols2-wght-normal-uvw000.woff2",
+  ];
+  const result = evaluateWebFonts(fontFiles, "");
+  assert.equal(result.ok, false);
+  assert.equal(result.errors.length, 2);
+  assert.ok(result.errors.some((error) => error.includes("cyrillic")));
+  assert.ok(result.errors.some((error) => error.includes("symbols2")));
+});
+
+test("evaluateWebFonts 拒绝缺少任一字体家族", () => {
+  const result = evaluateWebFonts(
+    ["assets/geist-latin-wght-normal-abc123.woff2"],
+    "",
+  );
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((error) => error.includes("geist-mono")));
+});
+
+test("evaluateWebFonts 拒绝 preload 指向未打包或重复的字体", () => {
+  const fontFiles = [
+    "assets/geist-latin-wght-normal-abc123.woff2",
+    "assets/geist-mono-latin-wght-normal-def456.woff2",
+  ];
+  const html = `<link rel="preload" href="/assets/geist-latin-ext-wght-normal-missing.woff2" as="font" type="font/woff2">
+<link rel="preload" href="/assets/geist-latin-wght-normal-abc123.woff2" as="font" type="font/woff2">
+<link rel="preload" href="/assets/geist-latin-wght-normal-abc123.woff2" as="font" type="font/woff2">`;
+  const result = evaluateWebFonts(fontFiles, html);
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.errors.some((error) => error.includes("latin-ext")),
+    "应指出 preload 指向未打包的字体",
+  );
+  assert.ok(
+    result.errors.some((error) => error.includes("重复")),
+    "应指出重复的 preload",
+  );
 });
