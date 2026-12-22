@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "test": "vitest run",
     "test:cov": "vitest run --coverage",
+    "bench:operation-log": "vitest bench --run src/common/utils/__tests__/operation-log-builder.bench.ts",
     "lint": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "dependencies": {
