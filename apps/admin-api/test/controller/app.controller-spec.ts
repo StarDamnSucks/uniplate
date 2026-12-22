@@ -21,6 +21,14 @@ class TestController {
     return { foo: "bar" };
   }
 
+  @Get("bigint")
+  bigint() {
+    return {
+      id: BigInt("9007199254740993"),
+      createdAt: new Date("2026-07-05T00:00:00.000Z"),
+    };
+  }
+
   @Get("error")
   error() {
     throw new Error("something went wrong");
@@ -55,6 +63,23 @@ describe("应用全局行为 (controller)", () => {
           expect(res.body).toHaveProperty("message", "ok");
           expect(res.body).toHaveProperty("data");
           expect(res.body.data).toEqual({ foo: "bar" });
+        });
+    });
+
+    it("BigInt 响应应为 JSON 字符串并保持 application/json", () => {
+      return request(app.getHttpServer())
+        .get("/test/bigint")
+        .expect(200)
+        .expect("Content-Type", /^application\/json/)
+        .expect((res) => {
+          expect(res.body).toEqual({
+            code: 0,
+            message: "ok",
+            data: {
+              id: "9007199254740993",
+              createdAt: "2026-07-05T00:00:00.000Z",
+            },
+          });
         });
     });
 
