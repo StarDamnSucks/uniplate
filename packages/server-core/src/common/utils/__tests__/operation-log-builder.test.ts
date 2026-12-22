@@ -6,6 +6,16 @@
 
 import { describe, expect, it } from "vitest";
 import { buildOperationLogData } from "../operation-log-builder";
+import { maskSensitiveFields, safeStringify } from "../mask-sensitive-field";
+
+/**
+ * 旧链路：全量脱敏后再全量序列化、最后截断
+ *
+ * 用于对照大 payload 下新链路的落库前缀是否与既有格式一致。
+ */
+function legacyPayload(value: unknown): string {
+  return safeStringify(maskSensitiveFields(value));
+}
 
 const base = {
   method: "POST",
@@ -243,5 +253,165 @@ describe("buildOperationLogData", () => {
     expect(first.deliveryKey).toMatch(uuid);
     expect(second.deliveryKey).toMatch(uuid);
     expect(first.deliveryKey).not.toBe(second.deliveryKey);
+  });
+});
+
+describe("buildOperationLogData 大 payload 裁剪", () => {
+  it("1MB 长字符串请求体应在裁剪后仍与旧链路前缀一致", () => {
+    const body = {
+      username: "admin",
+      file: "A".repeat(1024 * 1024),
+      tail: "tail",
+    };
+    const log = buildOperationLogData({ ...base, body });
+
+    expect(log.operationParam).toBe(legacyPayload(body));
+    expect(log.operationParam.length).toBe(2000);
+    expect(log.operationParam.endsWith("...")).toBe(true);
+    expect(
+      log.operationParam.startsWith('{"username":"admin","file":"AAA'),
+    ).toBe(true);
+  });
+
+  it("1MB 长数组响应体应在裁剪后仍与旧链路前缀一致", () => {
+    const data = {
+      rows: Array.from({ length: 50_000 }, (_, index) => ({
+        id: String(index),
+        name: `用户${index}`,
+      })),
+      total: 50_000,
+    };
+    const log = buildOperationLogData({ ...base, data });
+
+    expect(log.operationResult).toBe(legacyPayload(data));
+    expect(log.operationResult.length).toBe(2000);
+    expect(log.operationResult.endsWith("...")).toBe(true);
+  });
+
+  it("大数组的遍历次数应受字符预算约束，不得扫描全部元素", () => {
+    const length = 200_000;
+    const target = new Array<string>(length).fill("x");
+    let indexReads = 0;
+    const proxy = new Proxy(target, {
+      get(source, property, receiver) {
+        if (typeof property === "string" && /^\d+$/.test(property)) {
+          indexReads += 1;
+        }
+        return Reflect.get(source, property, receiver);
+      },
+    });
+    const log = buildOperationLogData({ ...base, body: { items: proxy } });
+
+    expect(indexReads).toBeLessThan(10_000);
+    expect(log.operationParam.length).toBe(2000);
+    expect(log.operationParam).toContain('"items":["x');
+  });
+
+  it("超长敏感字段应先整体脱敏，而不是截断出半个敏感值", () => {
+    const secret = "s".repeat(1024 * 1024);
+    const body = { password: secret, profile: { token: secret } };
+    const log = buildOperationLogData({ ...base, body });
+
+    expect(log.operationParam).toBe(legacyPayload(body));
+    expect(log.operationParam).toBe(
+      '{"password":"***","profile":{"token":"***"}}',
+    );
+    expect(log.operationParam).not.toContain("ssss");
+  });
+
+  it("超长部分脱敏字段应先脱敏再截断，并与旧链路前缀一致", () => {
+    const email = `${"a".repeat(512 * 1024)}@${"b".repeat(512 * 1024)}`;
+    const emailBody = { email };
+    const emailLog = buildOperationLogData({ ...base, body: emailBody });
+
+    expect(emailLog.operationParam).toBe(legacyPayload(emailBody));
+    expect(emailLog.operationParam).toContain('"email":"a****@bbb');
+
+    const phoneBody = { phone: "13800138000".repeat(64 * 1024) };
+    const phoneLog = buildOperationLogData({ ...base, body: phoneBody });
+
+    expect(phoneLog.operationParam).toBe(legacyPayload(phoneBody));
+    expect(phoneLog.operationParam).toBe('{"phone":"138****8000"}');
+  });
+
+  it("预算耗尽后的敏感字段应直接省略，不得以未脱敏内容补充输出", () => {
+    const body = {
+      notes: "n".repeat(32 * 1024),
+      password: "must-not-leak",
+      email: "alice@example.com",
+    };
+    const log = buildOperationLogData({ ...base, body });
+
+    expect(log.operationParam).toBe(legacyPayload(body));
+    expect(log.operationParam).not.toContain("must-not-leak");
+    expect(log.operationParam).not.toContain("alice");
+  });
+
+  it("对象中被 JSON 省略的 undefined 字段不应消耗预算", () => {
+    const body: Record<string, unknown> = Object.fromEntries(
+      Array.from({ length: 5000 }, (_, index) => [`empty${index}`, undefined]),
+    );
+    body["real"] = "kept";
+    const log = buildOperationLogData({ ...base, body });
+
+    expect(log.operationParam).toBe(legacyPayload(body));
+    expect(log.operationParam).toBe('{"real":"kept"}');
+  });
+
+  it("小 payload 的落库内容应与旧链路逐字节一致", () => {
+    const circular: Record<string, unknown> = { name: "循环" };
+    circular["self"] = circular;
+    const cases: Array<{
+      body?: Record<string, unknown>;
+      data?: unknown;
+    }> = [
+      {
+        body: {
+          username: "admin",
+          password: "secret",
+          phoneNumber: 13800138000,
+          nested: {
+            emails: ["alice@example.com", "bob@example.com"],
+            accessToken: "token",
+          },
+          tags: ["x", "y"],
+          count: 0,
+          active: true,
+          empty: null,
+          missing: undefined,
+        },
+        data: { id: "1", createdAt: new Date(0), list: [new Date(0)] },
+      },
+      {
+        body: { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } },
+        data: circular,
+      },
+      {
+        body: { id: 123n, phone: 13800138000, fn: () => 1 },
+        data: ["plain string", 42, null],
+      },
+      {
+        body: { nested: [{ password: "p" }, { email: "x@y.com" }] },
+        data: "plain string",
+      },
+    ];
+
+    for (const item of cases) {
+      const log = buildOperationLogData({ ...base, ...item });
+
+      expect(log.operationParam).toBe(legacyPayload(item.body ?? {}));
+      expect(log.operationResult).toBe(legacyPayload(item.data));
+    }
+  });
+
+  it("1MB 请求体与响应体同时存在时落库文本都不超过 2000 字符", () => {
+    const log = buildOperationLogData({
+      ...base,
+      body: { blob: "x".repeat(1024 * 1024) },
+      data: { rows: ["y".repeat(1024 * 1024)] },
+    });
+
+    expect(log.operationParam.length).toBeLessThanOrEqual(2000);
+    expect(log.operationResult.length).toBeLessThanOrEqual(2000);
   });
 });

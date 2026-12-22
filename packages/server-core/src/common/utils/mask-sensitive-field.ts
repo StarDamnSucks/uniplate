@@ -12,8 +12,13 @@
 
 import { isSensitiveKey } from "../constants/sensitive-keys";
 
-/** 部分脱敏函数类型 */
-type PartialMaskFn = (value: string) => string;
+/**
+ * 部分脱敏函数类型
+ *
+ * maxLength 用于限制输出长度：传入时允许实现只读取构造脱敏结果所需的字符，
+ * 避免为了最终会被截断的内容先构造完整字符串。
+ */
+type PartialMaskFn = (value: string, maxLength?: number) => string;
 
 /**
  * 部分脱敏字段映射：字段名 → 脱敏函数
@@ -27,7 +32,7 @@ const PARTIAL_MASK_FIELDS: Record<string, PartialMaskFn> = {
   phonenumber: (v) => partialMask(v, 3, 4),
   mobile: (v) => partialMask(v, 3, 4),
   tel: (v) => partialMask(v, 3, 4),
-  email: (v) => maskEmail(v),
+  email: (v, maxLength) => maskEmail(v, maxLength),
   idcard: (v) => partialMask(v, 4, 4),
   idnumber: (v) => partialMask(v, 4, 4),
   bankcard: (v) => partialMask(v, 4, 4),
@@ -174,6 +179,7 @@ function partialMask(
  * 邮箱脱敏：保留首字符和域名，@前部分用 **** 替换
  *
  * @param email - 邮箱地址
+ * @param maxLength - 最大输出长度；超长时只保留脱敏结果的前缀
  * @returns 脱敏后的邮箱
  *
  * @example
@@ -181,12 +187,237 @@ function partialMask(
  * maskEmail("test@example.com") // "t****@example.com"
  * ```
  */
-function maskEmail(email: string): string {
-  if (!email || !email.includes("@")) return email;
-  const [local, domain] = email.split("@");
-  if (local === undefined || domain === undefined) return email;
-  if (local.length <= 1) return `*@${domain}`;
-  return `${local[0] ?? ""}****@${domain}`;
+function maskEmail(
+  email: string,
+  maxLength = Number.POSITIVE_INFINITY,
+): string {
+  if (!email) return email;
+  const at = email.indexOf("@");
+  if (at === -1) {
+    return email.length > maxLength ? email.slice(0, maxLength) : email;
+  }
+
+  // 与 split("@") 解构前两段的既有语义一致：域名在第二个 @ 处截断
+  const secondAt = email.indexOf("@", at + 1);
+  const domainEnd = secondAt === -1 ? email.length : secondAt;
+  // 先构造脱敏前缀，再按 maxLength 只截取需要保留的域名部分
+  const prefix = at <= 1 ? "*@" : `${email.slice(0, 1)}****@`;
+  const room = Math.max(0, maxLength - prefix.length);
+  const domainLength = domainEnd - at - 1;
+  const domain = email.slice(at + 1, at + 1 + Math.min(room, domainLength));
+  const masked = prefix + domain;
+  return masked.length > maxLength ? masked.slice(0, maxLength) : masked;
+}
+
+/** 脱敏拷贝的字符预算状态（按字符计，包含键名与 JSON 结构开销） */
+interface MaskBudgetState {
+  remaining: number;
+}
+
+/**
+ * 从预算中扣除字符数，最小扣到 0
+ *
+ * @param state - 预算状态
+ * @param cost - 本次扣除的字符数
+ */
+function spendMaskBudget(state: MaskBudgetState, cost: number): void {
+  state.remaining = Math.max(0, state.remaining - cost);
+}
+
+/**
+ * 在字符预算内对敏感字段做脱敏拷贝
+ *
+ * 与 {@link maskSensitiveFields} 的落库格式一致，但只复制预算内的内容，
+ * 使单条日志的成本与预算成正比、与原始 payload 大小无关。规则：
+ * - 敏感键直接替换为 `***`，不读取、不复制原始大值
+ * - 部分脱敏字段先对原值脱敏，再按剩余预算截断脱敏结果
+ * - 超长字符串保留前缀；超长数组/对象在预算耗尽时丢弃后续元素/字段
+ * - 深度上限、数组/对象结构、BigInt 与循环引用的序列化语义与全量脱敏一致
+ *
+ * 预算只用于限制拷贝与遍历量；调用方仍需按展示上限再次截断序列化结果。
+ *
+ * @param body - 待处理的任意数据
+ * @param maxLength - 字符预算，必须是非负有限数
+ * @returns 预算内的脱敏数据副本
+ */
+export function maskSensitiveFieldsWithinBudget(
+  body: unknown,
+  maxLength: number,
+): unknown {
+  if (!Number.isFinite(maxLength) || maxLength < 0) {
+    throw new RangeError("maxLength 必须是非负有限数");
+  }
+  return boundedMaskValue(body, 0, { remaining: Math.floor(maxLength) });
+}
+
+/**
+ * 预算内的脱敏拷贝入口
+ *
+ * @param value - 当前值
+ * @param depth - 当前递归深度
+ * @param state - 共享预算状态
+ * @param partialMask - 当前字段命中的部分脱敏函数
+ * @returns 脱敏后的副本
+ */
+function boundedMaskValue(
+  value: unknown,
+  depth: number,
+  state: MaskBudgetState,
+  partialMask?: PartialMaskFn,
+): unknown {
+  if (!value || typeof value !== "object") {
+    return boundedMaskScalar(value, state, partialMask);
+  }
+
+  if (depth > MAX_DEPTH) {
+    spendMaskBudget(state, 5);
+    return "***";
+  }
+
+  if (Array.isArray(value)) {
+    return boundedMaskArray(value, depth, state, partialMask);
+  }
+
+  // 与 maskSensitiveFields 一致：进入对象字段后不继承外层的部分脱敏函数
+  return boundedMaskObject(value as Record<string, unknown>, depth, state);
+}
+
+/**
+ * 预算内的标量脱敏拷贝
+ *
+ * @param value - 标量值
+ * @param state - 共享预算状态
+ * @param partialMask - 当前字段命中的部分脱敏函数
+ * @returns 脱敏或裁剪后的标量
+ */
+function boundedMaskScalar(
+  value: unknown,
+  state: MaskBudgetState,
+  partialMask?: PartialMaskFn,
+): unknown {
+  if (partialMask) {
+    if (value === null || value === undefined) {
+      spendMaskBudget(state, 4);
+      return value;
+    }
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "bigint" ||
+      typeof value === "boolean"
+    ) {
+      const room = Math.max(0, state.remaining - 2);
+      const masked = partialMask(String(value), room);
+      // 先脱敏再截断：只裁剪脱敏后的结果，不裁剪原始敏感值
+      const kept = masked.length > room ? masked.slice(0, room) : masked;
+      spendMaskBudget(state, kept.length + 2);
+      return kept;
+    }
+    spendMaskBudget(state, 4);
+    return value;
+  }
+
+  if (typeof value === "string") {
+    const room = Math.max(0, state.remaining - 2);
+    if (value.length <= room) {
+      spendMaskBudget(state, value.length + 2);
+      return value;
+    }
+    spendMaskBudget(state, room + 2);
+    return value.slice(0, room);
+  }
+  if (typeof value === "bigint") {
+    spendMaskBudget(state, String(value).length + 2);
+    return value;
+  }
+  if (typeof value === "number") {
+    spendMaskBudget(state, String(value).length);
+    return value;
+  }
+  spendMaskBudget(state, 4);
+  return value;
+}
+
+/**
+ * 预算内的数组脱敏拷贝
+ *
+ * @param value - 数组
+ * @param depth - 当前递归深度
+ * @param state - 共享预算状态
+ * @param partialMask - 当前字段命中的部分脱敏函数（数组元素沿用）
+ * @returns 预算内的新数组
+ */
+function boundedMaskArray(
+  value: readonly unknown[],
+  depth: number,
+  state: MaskBudgetState,
+  partialMask?: PartialMaskFn,
+): unknown[] {
+  spendMaskBudget(state, 2);
+  const result: unknown[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const separator = result.length > 0 ? 1 : 0;
+    // 至少给下一个元素留出容纳最小标量的空间，预算耗尽即停止遍历
+    if (state.remaining <= separator + 1) break;
+    spendMaskBudget(state, separator);
+    result.push(boundedMaskValue(value[index], depth + 1, state, partialMask));
+  }
+  return result;
+}
+
+/**
+ * 预算内的对象脱敏拷贝
+ *
+ * @param value - 对象
+ * @param depth - 当前递归深度
+ * @param state - 共享预算状态
+ * @returns 预算内的新对象
+ */
+function boundedMaskObject(
+  value: Record<string, unknown>,
+  depth: number,
+  state: MaskBudgetState,
+): Record<string, unknown> {
+  spendMaskBudget(state, 2);
+  const result: Record<string, unknown> = {};
+  let included = 0;
+
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const separator = included > 0 ? 1 : 0;
+    const keyCost = key.length + 3; // 引号与冒号
+
+    // 键名本身都放不下时直接停止：不读取该键对应的值，也不再对超长键做归一化
+    if (keyCost + separator > state.remaining) break;
+
+    if (isSensitiveKey(key)) {
+      const cost = keyCost + separator + 5; // "***"
+      if (cost > state.remaining) break;
+      spendMaskBudget(state, cost);
+      result[key] = "***";
+      included += 1;
+      continue;
+    }
+
+    const child = value[key];
+    // JSON.stringify 在对象中会省略这些值，不复制也不占预算
+    if (
+      child === undefined ||
+      typeof child === "function" ||
+      typeof child === "symbol"
+    ) {
+      continue;
+    }
+
+    // 值至少还需要 2 个字符（空字符串或空容器）；放不下就按前缀舍弃后续字段
+    if (keyCost + separator + 2 > state.remaining) break;
+    spendMaskBudget(state, keyCost + separator);
+    const partialMask = matchPartialMask(key.toLowerCase());
+    result[key] = boundedMaskValue(child, depth + 1, state, partialMask);
+    included += 1;
+  }
+
+  return result;
 }
 
 /**
