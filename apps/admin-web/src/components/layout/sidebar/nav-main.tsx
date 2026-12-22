@@ -74,7 +74,7 @@ interface NavCollapsibleItemProps {
 
 function CollapsedIconFallback({ title }: { title: string }) {
   return (
-    <span className="flex size-4 shrink-0 items-center justify-center rounded-xs font-medium text-xs outline">
+    <span className="flex size-4 shrink-0 items-center justify-center rounded-xs font-medium text-xs outline outline-ring">
       {title.slice(0, 1)}
     </span>
   );
@@ -360,7 +360,7 @@ function NavItemBadge({ badge }: { badge?: NavBadge | undefined }) {
   return (
     <SidebarMenuBadge
       className={cn(
-        "rounded-sm border capitalize",
+        "rounded-sm border border-border capitalize",
         badge === "new" &&
           "border-sidebar-ring text-sidebar-ring peer-hover/menu-button:text-sidebar-ring peer-data-active/menu-button:text-sidebar-ring",
         badge === "soon" && "border-sidebar-muted text-sidebar-muted",
