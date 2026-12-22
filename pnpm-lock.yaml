@@ -197,6 +197,9 @@ importers:
       '@prisma/instrumentation':
         specifier: 6.19.3
         version: 6.19.3(@opentelemetry/api@1.10.0)
+      '@uniplate/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@uniplate/server-core':
         specifier: workspace:*
         version: link:../../packages/server-core
@@ -360,6 +363,9 @@ importers:
       tailwind-merge:
         specifier: ^3.7.0
         version: 3.7.0
+      web-vitals:
+        specifier: ^6.2.3
+        version: 6.2.3
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -5854,6 +5860,9 @@ packages:
   weapon-regex@2.0.6:
     resolution: {integrity: sha512-iJC2vqYp+bh3r4X6zjuP0h65XqXjgUX3nJgmhj0PQMrdhAbUwCfN76CSTEEQqV3G7468kjOJ69PmytTG8l/8Gg==}
 
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
+
   webidl-conversions@8.0.1:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
@@ -11196,6 +11205,8 @@ snapshots:
       xml-name-validator: 5.0.0
 
   weapon-regex@2.0.6: {}
+
+  web-vitals@6.2.3: {}
 
   webidl-conversions@8.0.1: {}
 

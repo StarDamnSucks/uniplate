@@ -158,6 +158,7 @@ PGADMIN_PORT=5051
 | E2E flaky 摘要 | `pnpm test:e2e:flaky`（在 `pnpm test:e2e` 后运行） |
 | 包边界 / 测试类型 / 迁移门禁 | `pnpm check:structure` / `pnpm check:test-types` / `pnpm check:migrations` |
 | 安全 / 性能 / 可访问性 / 视觉 | `pnpm test:security` / `pnpm test:performance` / `pnpm test:accessibility` / `pnpm test:visual` |
+| 关键页面 Web Vitals 预算（生产构建） | `pnpm test:web-vitals`（口径与基线见 [tests/performance/WEB_VITALS.md](tests/performance/WEB_VITALS.md)） |
 | k6 负载基线（独立 perf 库） | `pnpm test:perf:smoke` / `pnpm test:perf:load` / `pnpm test:perf:stress` / `pnpm test:perf:soak` / `pnpm test:perf:spike` |
 | 覆盖率门禁 | `pnpm test:api:cov && pnpm -F admin-api test:integration && pnpm test:web:cov && pnpm merge:coverage && pnpm check:coverage` |
 | 变异测试（试点，仅报告） | `pnpm test:mutation`（或 `pnpm test:mutation:server-core` / `:system-core` / `:admin-web`） |
@@ -168,7 +169,7 @@ E2E 首次运行前需 `pnpm test:e2e:setup` 创建独立测试库；之后每�
 
 API 覆盖率会合并单测与集成测试结果：`pnpm test:api:cov` 产出各包单测覆盖率，`pnpm -F admin-api test:integration` 产出 `apps/admin-api/coverage-integration/`，`pnpm merge:coverage` 将其合并到 `coverage/merged/<包>/` 供 `pnpm check:coverage` 校验；`admin-web` 仍使用单测覆盖率。CI 中 `unit` 与 `integration` 并行产出原始覆盖率，独立的 `coverage` 作业下载两边产物后执行合并与门禁（#387）。集成覆盖率排除项（入口、公共出口、测试文件与纯 DTO）在 `apps/admin-api/vitest.integration.config.ts` 中显式列出。
 
-CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)。
+CI 的 `e2e` 作业会依次执行冒烟与关键路径（`pnpm test:e2e:smoke` / `pnpm test:e2e:critical`）以及关键页面 Web Vitals 性能预算（`pnpm test:web-vitals`，超限即失败），并始终把 flaky 摘要写入 Job Summary、上传 `e2e-playwright-reports` artifact（含 `test-results/web-vitals/report.json`）。关键路径清单、flaky 指标口径与阈值见 [tests/e2e/README.md](tests/e2e/README.md)；Web Vitals 口径与基线见 [tests/performance/WEB_VITALS.md](tests/performance/WEB_VITALS.md)。
 
 视觉回归 `pnpm test:visual` 在固定 Playwright 容器（`docker/Dockerfile.visual`，Playwright 官方镜像与运行时版本均固定）中执行，需要本机有可用的 Docker 与 PostgreSQL / Redis 测试服务；CI 的 `visual` 作业运行同一命令。截图基线只在容器内生成和校验，更新流程及审查要求见 [tests/visual/README.md](tests/visual/README.md)。
 
@@ -285,6 +286,15 @@ docker compose -f docker-compose.prod.yml --env-file .env.staging run --rm seed
 | `operation_log_spool_pending` | 当前仍保留在 spool 等待确认的记录数 | 持续增长或长时间不下降时排查数据库与 spool 目录 |
 
 这些值是进程内累计数，重启后清零，告警请使用 `rate()` / `increase()`。死信记录保存在 `sys_operation_log_dead_letter` 表，人工补录后按运维策略清理。
+
+#### 浏览器 Web Vitals
+
+前端生产构建通过 `web-vitals` 采集 LCP / INP / CLS，匿名上报到
+`POST /api/metrics/web-vitals`；后端校验指标名与路由白名单后导出
+`web_vitals_lcp_seconds{route}`、`web_vitals_inp_seconds{route}` 与
+`web_vitals_cls{route}` 三个 Prometheus 直方图，主面板提供按路由的 P75 面板。
+需开启 `METRICS_ENABLED=true` 并配置 `METRICS_TOKEN` 才有数据。采集口径、CI
+预算与基线见 [tests/performance/WEB_VITALS.md](tests/performance/WEB_VITALS.md)。
 
 #### 数据库可观测性
 

@@ -5,10 +5,7 @@
  * 避免各处硬编码 8080/8081 与 admin/admin123。
  */
 import { E2E_DATABASE_URL } from "./e2e-database";
-import {
-  assertTestRedisUrl,
-  resolveE2eRedisUrl,
-} from "./e2e-target.mjs";
+import { assertTestRedisUrl, resolveE2eRedisUrl } from "./e2e-target.mjs";
 
 /** E2E API 端口，可由 E2E_API_PORT 覆盖 */
 export const E2E_API_PORT = Number(process.env["E2E_API_PORT"]) || 8080;
@@ -48,6 +45,9 @@ export const E2E_ADMIN_PASSWORD =
  */
 export const E2E_JWT_SECRET =
   process.env["E2E_JWT_SECRET"] ?? "e2e-playwright-jwt-secret-0123456789abcdef";
+
+/** Web Vitals 性能套件读取 /metrics 的测试专用 Token */
+export const WEB_VITALS_METRICS_TOKEN = "web-vitals-perf-token";
 
 /**
  * 构建启动 API 的统一环境变量

@@ -45,6 +45,8 @@ const HTTP_METHODS = new Set([
  */
 const ALLOWED_OUT_OF_OPENAPI: Record<string, string> = {
   "get /metrics": "Prometheus 文本指标端点，@ApiExcludeController 有意排除",
+  "post /metrics/web-vitals":
+    "浏览器 Web Vitals 埋点上报端点，与 /metrics 同控制器有意排除",
 };
 
 /** 把控制器路由的 `:param` 写法归一化为 OpenAPI 的 `{param}` 写法 */

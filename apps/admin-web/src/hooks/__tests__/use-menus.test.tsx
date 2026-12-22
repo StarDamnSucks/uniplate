@@ -19,6 +19,7 @@ vi.mock("@/services/menu", () => ({
 
 const authState = vi.hoisted(() => ({
   isReady: true,
+  accessToken: "token" as string | null,
   permissions: ["*:*:*"] as string[],
 }));
 
@@ -52,6 +53,7 @@ describe("useMenus", () => {
   beforeEach(() => {
     mockGetMenuTree.mockReset();
     authState.isReady = true;
+    authState.accessToken = "token";
     authState.permissions = ["*:*:*"];
   });
 
@@ -230,6 +232,54 @@ describe("useMenus", () => {
 
     result.current.refreshMenus();
 
+    await waitFor(() => expect(mockGetMenuTree).toHaveBeenCalledTimes(2));
+  });
+
+  it("拿到 accessToken 后立即加载菜单，不等待 /auth/me 完成", async () => {
+    authState.isReady = false;
+    authState.accessToken = "token";
+    mockGetMenuTree.mockResolvedValue([
+      menu({ menuId: "2", menuName: "页面", path: "/page" }),
+    ]);
+
+    const { result } = renderHook(() => useMenus(), {
+      wrapper: MenusWrapper,
+    });
+
+    await waitFor(() => expect(mockGetMenuTree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.groups.some((group) => group.label === "页面")).toBe(
+      true,
+    );
+  });
+
+  it("没有 accessToken 时不请求菜单", async () => {
+    authState.isReady = false;
+    authState.accessToken = null;
+    mockGetMenuTree.mockResolvedValue([]);
+
+    renderHook(() => useMenus(), { wrapper: MenusWrapper });
+
+    await waitFor(() => expect(mockGetMenuTree).not.toHaveBeenCalled());
+  });
+
+  it("登出后清空菜单，重新登录后再次加载", async () => {
+    mockGetMenuTree.mockResolvedValue([
+      menu({ menuId: "2", menuName: "页面", path: "/page" }),
+    ]);
+
+    const { result, rerender } = renderHook(() => useMenus(), {
+      wrapper: MenusWrapper,
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.groups).toHaveLength(2);
+
+    authState.accessToken = null;
+    rerender();
+    await waitFor(() => expect(result.current.groups).toHaveLength(1));
+
+    authState.accessToken = "new-token";
+    rerender();
     await waitFor(() => expect(mockGetMenuTree).toHaveBeenCalledTimes(2));
   });
 });

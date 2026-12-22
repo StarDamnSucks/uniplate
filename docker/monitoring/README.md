@@ -13,7 +13,7 @@
 | [`prometheus/api-alerts.yml`](prometheus/api-alerts.yml) | API 可用性、5xx 比例、P95 延迟、健康检查、操作/登录日志、限流降级、日志归档 Cron 规则 |
 | [`prometheus/redis-alerts.yml`](prometheus/redis-alerts.yml) | Redis 可用性、内存、OOM、连接、持久化与慢日志规则 |
 | [`prometheus/backup-alerts.yml`](prometheus/backup-alerts.yml) | 数据库备份失败与 Cron/Timer 未运行规则 |
-| [`grafana/uniplate-dashboard.json`](grafana/uniplate-dashboard.json) | 主面板：HTTP RED、健康探测、操作日志、spool、RBAC 缓存补偿、连接池、限流降级与外部依赖熔断 |
+| [`grafana/uniplate-dashboard.json`](grafana/uniplate-dashboard.json) | 主面板：HTTP RED、健康探测、操作日志、spool、RBAC 缓存补偿、连接池、限流降级、外部依赖熔断与浏览器 Web Vitals |
 | [`grafana/redis-dashboard.json`](grafana/redis-dashboard.json) | Redis 专用面板：内存、错误/OOM、碎片率、fork/COW 与慢日志 |
 
 ## 前置条件
@@ -129,6 +129,25 @@ Redis 没有单独 exporter：admin-api 在 `GET /metrics` 抓取时读取同一
 | --- | --- | --- |
 | `UniplateDbBackupFailed` | `uniplate_db_backup_last_attempt_success == 0` 持续 5 分钟 | 最近一次备份失败，检查日志、磁盘、密钥与远端 |
 | `UniplateDbBackupCronMissed` | `time() - max(uniplate_db_backup_last_success_timestamp_seconds) > 30h` 持续 10 分钟 | 30 小时 = 每日周期 24 小时 + 6 小时宽限；Cron/systemd timer 未运行或持续失败都会触发 |
+
+### Web Vitals（浏览器体验指标）
+
+前端生产构建通过 `web-vitals` 采集 LCP / INP / CLS，在页面隐藏或卸载时
+以 `fetch(..., { keepalive: true })` 匿名上报到 `POST /api/metrics/web-vitals`
+（控制器路径为 `/metrics/web-vitals`）。后端只接受
+`@uniplate/contracts` 中固定的指标名与页面路由白名单，再写入以下 Prometheus
+直方图（LCP/INP 由毫秒换算为秒，CLS 无量纲，标签均为 `route`）：
+
+| 指标 | 含义 | CWV good 阈值 |
+| --- | --- | --- |
+| `web_vitals_lcp_seconds` | 首屏最大内容绘制耗时 | ≤ 2.5s |
+| `web_vitals_inp_seconds` | 交互到下一次绘制耗时 | ≤ 200ms |
+| `web_vitals_cls` | 累计布局偏移 | ≤ 0.1 |
+
+主面板 `Uniplate API 概览` 底部已有三个按路由展示 P75 的面板。**前置条件**：
+生产环境需开启 `METRICS_ENABLED=true` 并配置 `METRICS_TOKEN`（与抓取 `/metrics`
+相同）；未开启时上报端点仍返回 202 但会丢弃采样。上报是匿名的，不携带
+用户身份或页面内容，仅含指标值、指标名与白名单路由标签。
 
 阈值调整原则：
 

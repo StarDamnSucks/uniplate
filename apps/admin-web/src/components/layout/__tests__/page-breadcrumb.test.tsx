@@ -22,7 +22,11 @@ describe("PageBreadcrumb", () => {
   });
 
   it("应渲染完整的多级父级层级", async () => {
-    const store = createAuthStore({ isReady: true, permissions: ["*:*:*"] });
+    const store = createAuthStore({
+      accessToken: "test-token",
+      isReady: true,
+      permissions: ["*:*:*"],
+    });
 
     render(
       <AuthStoreContext.Provider value={store}>

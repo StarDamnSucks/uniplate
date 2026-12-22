@@ -377,6 +377,12 @@ jobs:
           E2E_REPORT_DIR: e2e-critical
         run: pnpm test:e2e:critical
 
+      # 关键页面 Web Vitals 预算（#415）：用生产构建 + vite preview 在真实
+      # Chromium 里采集 LCP/INP/CLS，超过 tests/performance/web-vitals-budget.json
+      # 即失败。放在必需检查 e2e 内，避免新增非必需 job 导致门禁不阻断合并。
+      - name: Web Vitals 性能预算
+        run: pnpm test:web-vitals
+
       # 即使测试失败也要留痕：Job Summary 给出本轮 flaky / login-retry 指标，
       # 完整 JSON 与 HTML 报告作为 artifact 留存，供后续对比趋势。
       - name: 汇总 E2E flaky 指标
@@ -388,7 +394,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-playwright-reports
-          path: playwright-report/
+          path: |
+            playwright-report/
+            test-results/web-vitals/
           if-no-files-found: warn
           retention-days: 14
           overwrite: true

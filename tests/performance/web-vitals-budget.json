@@ -1,0 +1,8 @@
+{
+  "sampleCount": 3,
+  "pages": {
+    "/auth/login": { "lcpMs": 2500, "inpMs": 200, "cls": 0.1 },
+    "/dashboard/default": { "lcpMs": 2500, "inpMs": 200, "cls": 0.1 },
+    "/system/users": { "lcpMs": 2500, "inpMs": 200, "cls": 0.1 }
+  }
+}

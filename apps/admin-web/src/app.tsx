@@ -6,6 +6,7 @@ import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
 import { THEME_MODE_VALUES } from "@/lib/preferences/theme";
 import type { ThemeMode } from "@/lib/preferences/theme";
 import { getClientCookie } from "@/lib/cookie.client";
+import { MenusProvider } from "@/hooks/use-menus";
 import { AppRoutes } from "./routes";
 
 function readThemeMode(): ThemeMode {
@@ -23,7 +24,10 @@ export function App() {
     <TooltipProvider>
       <PreferencesStoreProvider themeMode={readThemeMode()}>
         <AuthProvider>
-          <AppRoutes />
+          {/* 菜单树在拿到 Access Token 后立即预取，与 /auth/me 并行 */}
+          <MenusProvider>
+            <AppRoutes />
+          </MenusProvider>
           <Toaster />
         </AuthProvider>
       </PreferencesStoreProvider>
