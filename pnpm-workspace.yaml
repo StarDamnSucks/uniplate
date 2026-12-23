@@ -73,6 +73,8 @@ allowBuilds:
   ssh2: false
 
 overrides:
+  # domutils 4.0.2 及以下有两处高危公告（GHSA-42h4-gpjh-8xhf / GHSA-67qx-9g9r-35qr），补丁版 >=4.0.3
+  domutils: ^4.0.3
   multer: ^2.5.0
   deepmerge-ts: ^8.0.0
   "@nestjs/swagger>js-yaml": ^5.4.1
