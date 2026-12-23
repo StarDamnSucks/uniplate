@@ -44,6 +44,9 @@ await build({
     "@nestjs/microservices/*",
     "@nestjs/websockets",
     "@nestjs/websockets/*",
+    // @nestjs/swagger 12 在 Fastify 适配器分支里动态 import，本项目只用 Express，
+    // 保持外部 require 即可，避免 esbuild 因未安装 @fastify/static 而构建失败。
+    "@fastify/static",
     "class-transformer/storage",
     // 必须保持外部 require，OpenTelemetry 的 require-in-the-middle
     // 才能在模块加载时 patch express / ioredis；真实实现由下方 vendor
