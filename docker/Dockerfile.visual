@@ -1,5 +1,5 @@
 # 视觉回归固定运行环境（#334）
-# 基座镜像自带与 @playwright/test 1.61.1 匹配的 Chromium 与字体；
+# 基座镜像自带与 @playwright/test 1.66.1 匹配的 Chromium 与字体；
 # 追加仓库要求的 Node 26 与 pnpm 11，使本地与 CI 都在同一渲染环境中执行。
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
