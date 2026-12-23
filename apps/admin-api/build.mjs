@@ -37,6 +37,11 @@ await build({
   // 生产镜像拷贝整个 dist：带 sourcemap 会把源码随镜像一起发布，
   // 体积也接近翻倍（8 MB + 13 MB map）。需要排障时用 SOURCEMAP=1 单独构建。
   sourcemap: process.env.SOURCEMAP === "1",
+  // esbuild 的 CJS 产物里 import.meta.url 为空，@nestjs/swagger 12 的
+  // swagger-ui.js 在顶层用 createRequire(import.meta.url) 会直接抛错。
+  define: {
+    "import.meta.url": "__filename",
+  },
   external: [
     "@prisma/client",
     ".prisma",

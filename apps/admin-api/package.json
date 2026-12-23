@@ -49,6 +49,7 @@
     "prom-client": "^15.1.3",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
+    "swagger-ui-dist": "5.35.0",
     "zod": "catalog:"
   },
   "devDependencies": {
