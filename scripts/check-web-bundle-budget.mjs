@@ -10,8 +10,11 @@
  *
  * 预算数值来自 `apps/admin-web/bundle-budget.json`。任一指标超限即退出码 1，
  * CI 与本地使用同一份口径，避免「本地看着没超、CI 却红」。
+ *
+ * 同时校验构建产物只打包实际使用的 Geist / Geist Mono latin 字体子集，
+ * 且 index.html 的字体 preload 不指向未打包的子集（#418）。
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -108,6 +111,78 @@ export function dynamicEntryChunks(manifest) {
       file: chunk.file,
       css: chunk.css ?? [],
     }));
+}
+
+/** 允许打包的字体文件：Geist 与 Geist Mono 的 latin 常规体（带内容哈希） */
+const LATIN_FONT_FILE =
+  /(?:^|\/)(geist(?:-mono)?-latin-wght-normal)-[^/]+\.woff2$/;
+
+/** 页面实际使用的字体家族：正文 Geist、等宽 Geist Mono（登录页副标题与日志/用户表格） */
+const EXPECTED_FONT_FAMILIES = ["geist", "geist-mono"];
+
+/**
+ * 列出 dist 内的 woff2 字体（相对 dist 的 POSIX 路径）
+ *
+ * @param {string} distDir - dist 目录绝对路径
+ * @returns {string[]}
+ */
+export function listWebFontFiles(distDir) {
+  const assetsDir = path.join(distDir, "assets");
+  if (!existsSync(assetsDir)) return [];
+  return readdirSync(assetsDir, { recursive: true })
+    .map((entry) => String(entry).split(path.sep).join("/"))
+    .filter((entry) => entry.endsWith(".woff2"))
+    .map((entry) => `assets/${entry}`);
+}
+
+/**
+ * 校验构建产物只包含实际使用的 latin 字体子集
+ *
+ * 全量引入 @fontsource 会把 cyrillic/latin-ext/vietnamese/symbols2 等子集
+ * 一并打进产物；浏览器虽不会下载，但会增加部署体积。同时校验 preload
+ * 只指向已打包的字体，避免首屏请求超出实际需要的子集。
+ *
+ * @param {string[]} fontFiles - dist 内所有 woff2 的相对路径
+ * @param {string} html - dist/index.html 内容
+ * @returns {{ ok: boolean, errors: string[], shipped: { file: string, family: string }[] }}
+ */
+export function evaluateWebFonts(fontFiles, html) {
+  const errors = [];
+  const shipped = [];
+  for (const file of fontFiles) {
+    const match = LATIN_FONT_FILE.exec(file);
+    if (!match) {
+      errors.push(`✖ 产物包含未使用的字体子集：${file}`);
+      continue;
+    }
+    shipped.push({
+      file,
+      family: match[1].startsWith("geist-mono") ? "geist-mono" : "geist",
+    });
+  }
+  for (const family of EXPECTED_FONT_FAMILIES) {
+    if (!shipped.some((font) => font.family === family)) {
+      errors.push(`✖ 产物缺少 ${family} latin 字体`);
+    }
+  }
+
+  const seen = new Set();
+  for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    if (!/\brel="preload"/i.test(tag) || !/\bas="font"/i.test(tag)) continue;
+    const href = tag.match(/\bhref="([^"]*)"/i)?.[1];
+    if (!href) continue;
+    if (seen.has(href)) {
+      errors.push(`✖ 重复的字体 preload：${href}`);
+      continue;
+    }
+    seen.add(href);
+    const relative = href.split(/[?#]/)[0].replace(/^\/+/, "");
+    if (!shipped.some((font) => font.file === relative)) {
+      errors.push(`✖ 字体 preload 指向未打包的字体：${href}`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors, shipped };
 }
 
 /**
@@ -279,9 +354,17 @@ export function run(options = {}) {
     }
   }
 
+  const fontCheck = evaluateWebFonts(listWebFontFiles(distDir), html);
+  if (fontCheck.ok) {
+    write(`✔ 字体子集：仅打包 ${fontCheck.shipped.length} 个 latin woff2`);
+  } else {
+    failed = true;
+    for (const error of fontCheck.errors) writeError(error);
+  }
+
   if (failed) {
     writeError(
-      "\n首屏体积预算未通过：优先拆分/懒加载超限资源，确需调整预算时同步修改 bundle-budget.json 与 BUNDLE_BUDGET.md 并说明原因",
+      "\n首屏体积预算未通过：优先拆分/懒加载超限资源，确需调整预算时同步修改 bundle-budget.json 与 BUNDLE_BUDGET.md 并说明原因；字体只允许 Geist / Geist Mono 的 latin 子集",
     );
     return 1;
   }

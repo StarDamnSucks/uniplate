@@ -145,7 +145,7 @@ export default function Page() {
                 <Link
                   key={item.href}
                   to={item.href}
-                  className="group rounded-lg border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <div className="flex items-start gap-3">
                     <div className="rounded-md bg-muted p-2 text-muted-foreground group-hover:text-foreground">
