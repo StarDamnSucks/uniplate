@@ -186,10 +186,14 @@ export class AuthService {
     const stored = await this.authToken.storeRefreshToken(
       user.userId,
       refreshToken,
+      undefined,
+      // 与读取密码时的 authVersion 做 CAS：登录期间若发生改密/重置/登出，
+      // authVersion 已递增，旧密码校验通过的结果不得再写入可续期的会话。
+      user.authVersion ?? 0,
     );
-    // 用户在「查库成功 → 存哈希」之间被软删/停用时 updateMany 命中 0 行。
-    // 此时继续返回 accessToken 只会得到一个 15 分钟内可用、却永远无法续期的
-    // 会话，与 refresh 路径保持一致：失败即 401。
+    // 用户在「查库成功 → 存哈希」之间被软删/停用，或改密/重置/登出导致
+    // authVersion 变化时 updateMany 命中 0 行。此时返回任何令牌都会得到一个
+    // 可续期或短暂可用的旧密码会话，与 refresh 路径保持一致：失败即 401。
     if (!stored.success) {
       this.loginLog.record({
         username,

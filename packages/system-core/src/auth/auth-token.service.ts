@@ -319,38 +319,41 @@ export class AuthTokenService {
    * 将 Refresh Token 以 HMAC-SHA256 哈希形式存储到数据库
    *
    * 支持条件更新：当 oldHash 存在时，仅当数据库中的哈希与 oldHash 匹配时才更新，
-   * 防止并发刷新请求导致的竞态条件。
+   * 防止并发刷新请求导致的竞态条件；当 expectedAuthVersion 存在时，仅当数据库中的
+   * authVersion 与之一致才更新，防止登录期间改密/重置/登出后旧密码会话重新落库。
    *
    * @param userId - 用户ID
    * @param token - 原始 Refresh Token
    * @param oldHash - 旧的 Refresh Token 哈希（可选，用于条件更新）
-   * @returns 存储结果：success=true 表示成功，success=false 表示已被其他请求刷新
+   * @param expectedAuthVersion - 读取凭据时的 authVersion（可选，用于登录 CAS；0 也是有效值）
+   * @returns 存储结果：success=true 表示成功，success=false 表示条件未命中（已被其他请求刷新或会话已失效）
    */
   async storeRefreshToken(
     userId: bigint,
     token: string,
     oldHash?: string,
+    expectedAuthVersion?: number,
   ): Promise<{ success: boolean }> {
     const hashed = this.hashRefreshToken(token);
+    const where: {
+      userId: bigint;
+      refreshTokenHash?: string;
+      authVersion?: number;
+    } = { userId };
     if (oldHash) {
-      const result = await this.prisma.sysUser.updateMany({
-        where: { userId, refreshTokenHash: oldHash },
-        data: { refreshTokenHash: hashed },
-      });
-      if (result.count === 0) {
-        // Token 已被其他并发请求刷新，返回失败状态
-        return { success: false };
-      }
-    } else {
-      // updateMany 幂等：并发删除用户时 update 会因软删除扩展注入
-      // deletedAt:null 而抛 P2025；count=0 表示目标已不可写。
-      const result = await this.prisma.sysUser.updateMany({
-        where: { userId },
-        data: { refreshTokenHash: hashed },
-      });
-      if (result.count === 0) return { success: false };
+      where.refreshTokenHash = oldHash;
     }
-    return { success: true };
+    // authVersion 默认值为 0，必须用 !== undefined 判断，不能按真值省略
+    if (expectedAuthVersion !== undefined) {
+      where.authVersion = expectedAuthVersion;
+    }
+    // updateMany 幂等：并发删除用户时 update 会因软删除扩展注入
+    // deletedAt:null 而抛 P2025；count=0 表示目标已不可写或条件未命中。
+    const result = await this.prisma.sysUser.updateMany({
+      where,
+      data: { refreshTokenHash: hashed },
+    });
+    return { success: result.count > 0 };
   }
 
   /**
