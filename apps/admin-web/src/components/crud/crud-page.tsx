@@ -20,7 +20,7 @@ import { normalizeRoutePath } from "@/navigation/route-meta";
 
 /** 统一的页头样式：有动作区时在移动端单列、桌面端两列 */
 const CRUD_CARD_HEADER_CLASS =
-  "border-b has-data-[slot=card-action]:grid-cols-1 md:has-data-[slot=card-action]:grid-cols-[1fr_auto]";
+  "border-b border-border has-data-[slot=card-action]:grid-cols-1 md:has-data-[slot=card-action]:grid-cols-[1fr_auto]";
 
 interface CrudPageProps extends Omit<CrudHeaderProps, "title"> {
   /** 筛选区（CrudFilters），为空时不渲染 */

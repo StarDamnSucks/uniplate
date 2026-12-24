@@ -1,6 +1,17 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "./styles/shadcn-variants.css";
+
+/*
+ * 显式声明 Tailwind 扫描范围，关闭自动检测：
+ * - 路径相对本文件解析，不再受构建命令 cwd 影响；
+ * - 只扫描入口 HTML 与生产源码，测试与生成类型不参与 class 提取。
+ */
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+@source not "./**/__tests__/**";
+@source not "../test/**";
+@source not "./types/api-schema.d.ts";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -149,11 +160,13 @@ a[data-slot="sidebar-menu-button"][data-active],
   box-shadow: inset 2px 0 0 var(--sidebar-ring);
 }
 
+/*
+ * 不为所有元素兜底 border-color / outline-color：
+ * 装饰性边框显式使用 border-border，表单边界显式使用 border-input；
+ * 焦点指示由组件的 focus-visible:ring-* / outline-* 或浏览器默认轮廓提供。
+ * 未声明颜色的元素保持 currentColor，避免掩盖遗漏，也避免普通元素被误着色。
+ */
 @layer base {
-  * {
-    @apply border-border outline-ring;
-  }
-
   body {
     @apply bg-background text-foreground font-sans;
   }
