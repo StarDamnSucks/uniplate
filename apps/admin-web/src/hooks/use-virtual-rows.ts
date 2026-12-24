@@ -5,6 +5,7 @@
  * DOM 节点数和「一次勾选整树重渲染」的开销失控。这里基于
  * @tanstack/react-virtual 只渲染可视区附近的行。
  */
+import { useEffect, useState } from "react";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 
 interface UseVirtualRowsOptions {
@@ -27,7 +28,7 @@ interface UseVirtualRowsOptions {
  *
  * - pending：视口尚未测量（首帧），先不渲染数据行，避免全量渲染一遍再切虚拟化
  * - virtual：视口高度已知，只渲染可视区附近的行
- * - full：未启用或视口高度为 0（jsdom、隐藏面板），退回全量渲染
+ * - full：未启用、视口高度为 0（jsdom、隐藏面板）或 pending 超时兜底，退回全量渲染
  */
 export type VirtualRowsMode = "pending" | "virtual" | "full";
 
@@ -41,11 +42,17 @@ export interface VirtualRows {
   measureElement: (node: Element | null) => void;
 }
 
+/** pending 最长等待时间（ms）：超时仍未测到视口时退回全量渲染，避免内容永久留白 */
+const PENDING_TIMEOUT_MS = 100;
+
 /**
  * 可视区行虚拟化
  *
- * jsdom 等环境量不到视口高度时返回 full，调用方退回全量渲染，
- * 既避免行高被记成 0，也让小数据集测试保持原有行为。
+ * Radix DialogContent 等延迟挂载的容器中，virtual-core 的 layoutEffect 可能
+ * 与 React 渲染时序错位，scrollRect 长时间保持 null 且不触发 onChange；若
+ * 调用方对 pending 返回 null，会出现「内容空白 + 容器高度 0」死锁。这里给
+ * pending 加短超时兜底：正常测量仍走 virtual（万级节点不会全量渲染），
+ * 超时未测到视口时退回 full，保证常规规模内容可见。
  */
 export function useVirtualRows({
   count,
@@ -64,15 +71,30 @@ export function useVirtualRows({
     // exactOptionalPropertyTypes 下不能显式传 undefined
     ...(getItemKey ? { getItemKey } : {}),
     // 量不到行高（jsdom）时退回预估值，避免把行高记成 0 导致全部塌陷
-    measureElement: (element) =>
-      element.getBoundingClientRect().height || estimateSize,
+    measureElement: (node) =>
+      node.getBoundingClientRect().height || estimateSize,
   });
 
   const scrollRect = virtualizer.scrollRect;
+  const [pendingTimedOut, setPendingTimedOut] = useState(false);
+  useEffect(() => {
+    if (!enabled || scrollRect !== null) {
+      setPendingTimedOut(false);
+      return;
+    }
+    const timer = setTimeout(
+      () => setPendingTimedOut(true),
+      PENDING_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [enabled, scrollRect, virtualizer]);
+
   const mode: VirtualRowsMode = !enabled
     ? "full"
     : scrollRect === null
-      ? "pending"
+      ? pendingTimedOut
+        ? "full"
+        : "pending"
       : scrollRect.height > 0 && count > 0
         ? "virtual"
         : "full";
