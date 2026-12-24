@@ -459,13 +459,41 @@ export class AuthService {
       }
     }
 
-    // RT 不可用时用 AT 解出 userId，仍执行服务端撤销（RT 可能已丢失但
-    // 会话哈希仍在），避免「登出后 RT 仍可续期」。
+    // RT 不可用时尝试用 AT 定位仍有效的当前会话（RT 可能已丢失但
+    // 会话哈希仍在），避免「登出后 RT 仍可续期」；已撤销的旧 AT 不能
+    // 再撤销任何会话。
     if (!userId && accessToken) {
+      let payload: { sub: string; authVersion: number } | undefined;
       try {
-        userId = this.authToken.verifyAccessToken(accessToken).sub;
+        payload = this.authToken.verifyAccessToken(accessToken);
       } catch {
         // AT 也过期/无效：只能清理当前 AT 黑名单
+      }
+      if (payload) {
+        try {
+          // 已登出/改密踢下线的旧 AT 不得再撤销当前会话：必须未进黑名单、
+          // 用户仍启用且认证版本与签发时一致；任一项不满足只拉黑该 AT。
+          const blacklisted =
+            await this.authTokenBlacklist.isAccessTokenBlacklisted(
+              accessToken,
+            );
+          if (!blacklisted) {
+            const user = await this.authUser.findById(payload.sub);
+            if (
+              user &&
+              user.status === 1 &&
+              payload.authVersion === (user.authVersion ?? 0)
+            ) {
+              userId = payload.sub;
+            }
+          }
+        } catch (error) {
+          // 黑名单/用户状态读取失败时按旧 AT 处理，不撤销任何会话
+          this.logger.warn(
+            "登出时校验 Access Token 失败，跳过会话撤销",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
       }
     }
 

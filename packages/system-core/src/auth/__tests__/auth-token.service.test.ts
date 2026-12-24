@@ -505,16 +505,26 @@ describe("AuthTokenService", () => {
 
   describe("verifyAccessToken", () => {
     it("应接受无 jti 的 access 令牌", () => {
-      mockJwt.verify.mockReturnValue({ sub: "5", tokenType: "access" });
+      mockJwt.verify.mockReturnValue({
+        sub: "5",
+        tokenType: "access",
+        authVersion: 3,
+      });
 
-      expect(service.verifyAccessToken("at")).toEqual({ sub: "5" });
+      expect(service.verifyAccessToken("at")).toEqual({
+        sub: "5",
+        authVersion: 3,
+      });
       expect(mockJwt.verify).toHaveBeenCalledWith("at");
     });
 
-    it("应接受缺省 tokenType 的旧 access 令牌", () => {
+    it("应接受缺省 tokenType 的旧 access 令牌，缺失 authVersion 按 0 处理", () => {
       mockJwt.verify.mockReturnValue({ sub: "5" });
 
-      expect(service.verifyAccessToken("at")).toEqual({ sub: "5" });
+      expect(service.verifyAccessToken("at")).toEqual({
+        sub: "5",
+        authVersion: 0,
+      });
     });
 
     it.each([

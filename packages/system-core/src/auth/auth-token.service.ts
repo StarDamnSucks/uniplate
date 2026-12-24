@@ -247,16 +247,18 @@ export class AuthTokenService {
   }
 
   /**
-   * 验证 Access Token 并返回 userId（用于登出兜底）
+   * 验证 Access Token 并返回会话校验所需的声明（用于登出兜底）
    *
    * 只接受显式签发的 access 令牌；过期/伪造一律抛 UnauthorizedException。
+   * 兼容升级前未携带 authVersion 的 Access Token，按 0 处理。
    */
-  verifyAccessToken(token: string): { sub: string } {
+  verifyAccessToken(token: string): { sub: string; authVersion: number } {
     try {
       const payload = this.jwtService.verify<{
         sub?: string;
         jti?: string;
         tokenType?: string;
+        authVersion?: number;
       }>(token);
       if (
         !payload.sub ||
@@ -265,7 +267,11 @@ export class AuthTokenService {
       ) {
         throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_INVALID, message: "访问令牌无效" });
       }
-      return { sub: payload.sub };
+      return {
+        sub: payload.sub,
+        authVersion:
+          typeof payload.authVersion === "number" ? payload.authVersion : 0,
+      };
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       throw new UnauthorizedException({ code: ERROR_CODES.AUTH_TOKEN_EXPIRED, message: "访问令牌无效或已过期" });

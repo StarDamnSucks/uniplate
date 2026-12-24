@@ -35,6 +35,7 @@ describe("AuthService", () => {
 
   const mockAuthTokenBlacklist = {
     blacklistAccessToken: vi.fn(),
+    isAccessTokenBlacklisted: vi.fn(),
   };
 
   const mockAuthTokenRotation = {
@@ -96,6 +97,7 @@ describe("AuthService", () => {
     mockAuthTokenRotation.storeRotationJti.mockResolvedValue(undefined);
     mockAuthTokenRotation.verifyRotation.mockResolvedValue({ valid: true });
     mockAuthTokenBlacklist.blacklistAccessToken.mockResolvedValue(undefined);
+    mockAuthTokenBlacklist.isAccessTokenBlacklisted.mockResolvedValue(false);
     mockAuthToken.clearRefreshToken.mockResolvedValue(undefined);
     mockAuthToken.revokeSessionIfMatches.mockResolvedValue(true);
     mockAuthToken.revokeSessionByHash.mockResolvedValue(true);
@@ -913,18 +915,125 @@ describe("AuthService", () => {
       );
     });
 
-    it("RT 与 AT 都不可用时用 AT 解出 userId 仍执行撤销", async () => {
+    it("RT 不可用但 AT 仍有效时用 AT 解出 userId 并撤销当前会话", async () => {
       mockAuthToken.verifyRefreshToken.mockImplementation(() => {
         throw new UnauthorizedException("invalid");
       });
-      mockAuthToken.verifyAccessToken.mockReturnValue({ sub: "1" });
+      mockAuthToken.verifyAccessToken.mockReturnValue({
+        sub: "1",
+        authVersion: 2,
+      });
+      mockAuthUser.findById.mockResolvedValue({ status: 1, authVersion: 2 });
 
       await authService.logoutByRefreshToken("bad-rt", "access-token");
 
       expect(mockAuthToken.verifyAccessToken).toHaveBeenCalledWith(
         "access-token",
       );
+      expect(mockAuthTokenBlacklist.isAccessTokenBlacklisted).toHaveBeenCalledWith(
+        "access-token",
+      );
       expect(mockAuthToken.revokeAllSessions).toHaveBeenCalledWith(BigInt(1));
+      expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
+        "access-token",
+      );
+    });
+
+    it("已拉黑的旧 AT 不得撤销当前会话，但仍应加入黑名单并返回成功", async () => {
+      mockAuthToken.verifyRefreshToken.mockImplementation(() => {
+        throw new UnauthorizedException("invalid");
+      });
+      mockAuthToken.verifyAccessToken.mockReturnValue({
+        sub: "1",
+        authVersion: 1,
+      });
+      mockAuthTokenBlacklist.isAccessTokenBlacklisted.mockResolvedValue(true);
+
+      const result = await authService.logoutByRefreshToken(
+        "bad-rt",
+        "old-access-token",
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(mockAuthUser.findById).not.toHaveBeenCalled();
+      expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
+      expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
+        "old-access-token",
+      );
+    });
+
+    it("authVersion 已过期的旧 AT 不得撤销当前会话", async () => {
+      mockAuthToken.verifyRefreshToken.mockImplementation(() => {
+        throw new UnauthorizedException("invalid");
+      });
+      mockAuthToken.verifyAccessToken.mockReturnValue({
+        sub: "1",
+        authVersion: 0,
+      });
+      mockAuthUser.findById.mockResolvedValue({ status: 1, authVersion: 1 });
+
+      const result = await authService.logoutByRefreshToken(
+        "bad-rt",
+        "old-access-token",
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
+      expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
+        "old-access-token",
+      );
+    });
+
+    it.each([
+      ["用户已停用", { status: 0, authVersion: 1 }],
+      ["用户不存在", null],
+    ])("%s时 AT 兜底不得撤销当前会话", async (_name, user) => {
+      mockAuthToken.verifyRefreshToken.mockImplementation(() => {
+        throw new UnauthorizedException("invalid");
+      });
+      mockAuthToken.verifyAccessToken.mockReturnValue({
+        sub: "1",
+        authVersion: 1,
+      });
+      mockAuthUser.findById.mockResolvedValue(user);
+
+      const result = await authService.logoutByRefreshToken(
+        "bad-rt",
+        "access-token",
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
+        "access-token",
+      );
+    });
+
+    it("黑名单查询失败时按旧 AT 处理，跳过会话撤销且仍尝试拉黑", async () => {
+      mockAuthToken.verifyRefreshToken.mockImplementation(() => {
+        throw new UnauthorizedException("invalid");
+      });
+      mockAuthToken.verifyAccessToken.mockReturnValue({
+        sub: "1",
+        authVersion: 1,
+      });
+      mockAuthTokenBlacklist.isAccessTokenBlacklisted.mockRejectedValue(
+        new Error("redis down"),
+      );
+
+      const result = await authService.logoutByRefreshToken(
+        "bad-rt",
+        "access-token",
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(mockAuthUser.findById).not.toHaveBeenCalled();
+      expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
+        "access-token",
+      );
     });
 
     it("Refresh Token 无效时至少将当前 Access Token 加入黑名单", async () => {
