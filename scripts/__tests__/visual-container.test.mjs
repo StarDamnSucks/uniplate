@@ -89,15 +89,17 @@ test("视觉配置不再在 CI 下忽略截图断言", () => {
   assert.match(config, /snapshotPathTemplate/);
 });
 
-test("视觉镜像基座与浏览器版本固定到 Playwright 1.61.1 digest", () => {
+test("视觉镜像基座与浏览器版本固定到 Playwright 1.66.1 digest", () => {
   const dockerfile = fs.readFileSync(
     path.join(ROOT, "docker/Dockerfile.visual"),
     "utf8",
   );
   assert.match(
     dockerfile,
-    /FROM mcr\.microsoft\.com\/playwright:v1\.61\.1-noble@sha256:[0-9a-f]{64}/,
+    /FROM mcr\.microsoft\.com\/playwright:v1\.66\.1-noble@sha256:[0-9a-f]{64}/,
   );
   assert.match(dockerfile, /ARG NODE_VERSION=26\.15\.0/);
   assert.match(dockerfile, /pnpm@11\.8\.0/);
+  // Node 26 基础镜像不再自带 corepack，镜像构建必须走 npm 全局安装
+  assert.doesNotMatch(dockerfile, /\/usr\/bin\/corepack/);
 });
