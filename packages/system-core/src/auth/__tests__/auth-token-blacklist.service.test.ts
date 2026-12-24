@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthTokenBlacklistService } from "../auth-token-blacklist.service";
 
 function createRedis() {
-  return { set: vi.fn().mockResolvedValue("OK") };
+  return {
+    set: vi.fn().mockResolvedValue("OK"),
+    get: vi.fn().mockResolvedValue(null),
+  };
 }
 
 function createService(decode: (token: string) => unknown) {
@@ -98,5 +101,31 @@ describe("AuthTokenBlacklistService", () => {
     expect(first).toBe(second);
     expect(first).toMatch(/^[0-9a-f]{64}$/);
     expect(first).not.toContain("raw-token");
+  });
+
+  it("查询黑名单时应使用 Token 哈希命中的 key", async () => {
+    const { service, redis } = createService(() => null);
+    redis.get.mockResolvedValue("1");
+
+    await expect(
+      service.isAccessTokenBlacklisted("raw-token"),
+    ).resolves.toBe(true);
+    expect(redis.get).toHaveBeenCalledWith(
+      `auth:blacklist:${service.hashToken("raw-token")}`,
+    );
+
+    redis.get.mockResolvedValue(null);
+    await expect(
+      service.isAccessTokenBlacklisted("raw-token"),
+    ).resolves.toBe(false);
+  });
+
+  it("查询黑名单读取失败时应向上抛出，交由调用方拒绝撤销", async () => {
+    const { service, redis } = createService(() => null);
+    redis.get.mockRejectedValue(new Error("redis down"));
+
+    await expect(
+      service.isAccessTokenBlacklisted("raw-token"),
+    ).rejects.toThrow("redis down");
   });
 });

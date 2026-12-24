@@ -62,6 +62,23 @@ export class AuthTokenBlacklistService {
   }
 
   /**
+   * 查询 Access Token 是否已在黑名单中
+   *
+   * 读取失败时不吞异常，由调用方决定是否降级；登出撤销会话属于
+   * 安全敏感路径，无法确认未拉黑时应拒绝撤销，避免旧 Token 踢掉当前会话。
+   *
+   * @param accessToken - 原始 Access Token
+   * @returns true 表示已拉黑
+   */
+  async isAccessTokenBlacklisted(accessToken: string): Promise<boolean> {
+    const tokenHash = this.hashToken(accessToken);
+    const value = await this.redis.get(
+      `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
+    );
+    return value !== null;
+  }
+
+  /**
    * 计算 Token 的 SHA-256 哈希值
    *
    * 用于 Token 黑名单存储，避免在 Redis 中保存原始 Token。
