@@ -701,6 +701,42 @@ describe("AuthTokenService", () => {
         data: { refreshTokenHash: hmac("new-token") },
       });
     });
+
+    it("传入 expectedAuthVersion 时应按 authVersion 条件更新（CAS）", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.storeRefreshToken(BigInt(1), "new-token", undefined, 3),
+      ).resolves.toEqual({ success: true });
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), authVersion: 3 },
+        data: { refreshTokenHash: hmac("new-token") },
+      });
+    });
+
+    it("expectedAuthVersion 为 0 时也必须按 CAS 条件更新，不能按真值判断省略", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.storeRefreshToken(BigInt(1), "new-token", undefined, 0),
+      ).resolves.toEqual({ success: true });
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), authVersion: 0 },
+        data: { refreshTokenHash: hmac("new-token") },
+      });
+    });
+
+    it("authVersion 已变化（count=0）时返回 success=false，旧密码会话不能落库", async () => {
+      mockPrisma.sysUser.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.storeRefreshToken(BigInt(1), "new-token", undefined, 2),
+      ).resolves.toEqual({ success: false });
+      expect(mockPrisma.sysUser.updateMany).toHaveBeenCalledWith({
+        where: { userId: BigInt(1), authVersion: 2 },
+        data: { refreshTokenHash: hmac("new-token") },
+      });
+    });
   });
 
   describe("clearRefreshToken", () => {

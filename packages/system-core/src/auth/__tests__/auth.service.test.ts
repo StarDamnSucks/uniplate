@@ -160,6 +160,7 @@ describe("AuthService", () => {
       nickname: "Admin",
       deptId: BigInt(10),
       refreshTokenHash: null,
+      authVersion: 3,
     };
 
     it("用户名不存在时应抛出 UnauthorizedException", async () => {
@@ -364,6 +365,29 @@ describe("AuthService", () => {
       expect(mockAuthSecurity.clearAccountFailures).not.toHaveBeenCalled();
     });
 
+    it("登录期间改密/重置导致 authVersion 变化（CAS 失败）时应 401 且不建立会话", async () => {
+      mockAuthUser.findByUsername.mockResolvedValue(mockUser);
+      mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
+      mockAuthToken.generateTokens.mockResolvedValue({
+        accessToken: "mock-at",
+        refreshToken: "mock-rt",
+      });
+      mockAuthToken.storeRefreshToken.mockResolvedValue({ success: false });
+
+      await expect(authService.login("admin", "admin123")).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(mockAuthToken.storeRefreshToken).toHaveBeenCalledWith(
+        mockUser.userId,
+        "mock-rt",
+        undefined,
+        mockUser.authVersion,
+      );
+      expect(mockAuthTokenRotation.storeRotationJti).not.toHaveBeenCalled();
+      expect(mockAuthToken.storeRefreshToken).toHaveBeenCalledTimes(1);
+    });
+
     it("登录成功后应存储 Refresh Token", async () => {
       mockAuthUser.findByUsername.mockResolvedValue(mockUser);
       mockAuthSecurity.verifyPassword.mockResolvedValue({ valid: true, needsRehash: false });
@@ -378,6 +402,8 @@ describe("AuthService", () => {
       expect(mockAuthToken.storeRefreshToken).toHaveBeenCalledWith(
         mockUser.userId,
         "mock-rt",
+        undefined,
+        mockUser.authVersion,
       );
       expect(mockAuthTokenRotation.storeRotationJti).toHaveBeenCalledWith(
         mockUser.userId,
