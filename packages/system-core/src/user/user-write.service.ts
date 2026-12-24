@@ -319,20 +319,26 @@ export class UserWriteService {
 
     await this.authz.assertCanManageTargetRoles(id, currentUser);
 
+    // 与前置检查共用同一谓词：事务内按「主键 + 数据范围」写入，
+    // 检查后被移出数据范围或并发删除时命中 0 行，不能静默成功。
+    const scopedWhere = await this.authz.buildInScopeWhere(id, currentUser);
+
     await this.prisma.$transaction(async (tx) => {
       // 先锁用户行再删除角色关联：与 update 事务保持相同加锁顺序，
       // 避免「用户行 ↔ 用户角色表」交叉等待导致死锁。
       const updated = await tx.sysUser.updateMany({
-        where: { userId: id },
+        where: scopedWhere,
         data: buildAnonymizedUserUpdate(id),
       });
       // 并发删除时软删除扩展会把 deletedAt: null 注入 where，命中 0 行
       if (updated.count === 0) {
         throw new NotFoundException({
           code: ERROR_CODES.USER_NOT_FOUND,
-          message: "用户不存在",
+          message: "用户不存在或无权操作",
         });
       }
+      // 目标行已被本事务锁定：复查角色层级，关闭检查后被并发提升角色的窗口。
+      await this.authz.assertCanManageTargetRoles(id, currentUser);
       await this.userRoleService.removeByUserIds(tx, [id]);
     });
 

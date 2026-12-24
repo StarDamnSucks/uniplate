@@ -701,5 +701,184 @@ describe("用户管理集成测试", () => {
       expect(after?.nickname).toBe("before");
       expect(after?.deptId).toBe(deptOut.deptId);
     });
+
+    /** 构造 dataScope=3 的操作者与目标用户，供删除竞态用例复用 */
+    async function createDeleteScopeFixture() {
+      const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const deptIn = await prisma.sysDept.create({
+        data: { deptName: ts(), ancestors: "0", orderNum: 1, status: 1 },
+      });
+      const deptOut = await prisma.sysDept.create({
+        data: { deptName: ts(), ancestors: "0", orderNum: 2, status: 1 },
+      });
+      const operator = await prisma.sysUser.create({
+        data: {
+          username: ts(),
+          nickname: "op",
+          password: "h",
+          deptId: deptIn.deptId,
+          status: 1,
+        },
+      });
+      const role = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${suffix}`,
+          roleSort: 1,
+          status: 1,
+          dataScope: 3,
+        },
+      });
+      await prisma.sysUserRole.create({
+        data: { userId: operator.userId, roleId: role.roleId },
+      });
+      const target = await prisma.sysUser.create({
+        data: {
+          username: ts(),
+          nickname: "before",
+          password: "h",
+          deptId: deptIn.deptId,
+          status: 1,
+        },
+      });
+      await prisma.sysUserRole.create({
+        data: { userId: target.userId, roleId: role.roleId },
+      });
+      const operatorUser: CurrentUser = {
+        id: String(operator.userId),
+        username: operator.username,
+        nickname: operator.nickname,
+        userType: "admin",
+        isAdmin: false,
+        deptId: String(deptIn.deptId),
+        roleIds: [String(role.roleId)],
+        status: 1,
+      };
+      return { deptIn, deptOut, role, target, operatorUser };
+    }
+
+    it("检查后被移出数据范围时删除应失败且不落库", async () => {
+      const { deptOut, target, operatorUser } =
+        await createDeleteScopeFixture();
+      const userService = app.get(SysUserService);
+
+      let moved!: () => void;
+      const movedPromise = new Promise<void>((resolve) => {
+        moved = resolve;
+      });
+      let release!: () => void;
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const mover = prisma.$transaction(
+        async (tx) => {
+          await tx.sysUser.update({
+            where: { userId: target.userId },
+            data: { deptId: deptOut.deptId },
+          });
+          moved();
+          await releasePromise;
+        },
+        { timeout: 15_000, maxWait: 5_000 },
+      );
+      await movedPromise;
+
+      const pending = userService.remove(target.userId, operatorUser);
+      const settled = pending.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      try {
+        await waitForUserRowLockWait(prisma);
+      } finally {
+        release();
+      }
+      await mover;
+
+      const outcome = await settled;
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(String(outcome.error)).toContain("用户不存在或无权操作");
+      }
+      const after = await prisma.sysUser.findUnique({
+        where: { userId: target.userId },
+      });
+      expect(after?.deptId).toBe(deptOut.deptId);
+      expect(after?.deletedAt).toBeNull();
+      expect(after?.username).toBe(target.username);
+    });
+
+    it("检查后目标被并发提升角色时删除应失败且整体回滚", async () => {
+      const { role, target, operatorUser } =
+        await createDeleteScopeFixture();
+      const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const higherRole = await prisma.sysRole.create({
+        data: {
+          roleName: ts(),
+          roleKey: `rk_usr_${suffix}`,
+          roleSort: 2,
+          status: 1,
+          dataScope: 3,
+        },
+      });
+      const userService = app.get(SysUserService);
+
+      let promoted!: () => void;
+      const promotedPromise = new Promise<void>((resolve) => {
+        promoted = resolve;
+      });
+      let release!: () => void;
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // 角色变更事务同样先写用户行持有行锁，再写角色关联
+      const promoter = prisma.$transaction(
+        async (tx) => {
+          await tx.sysUser.update({
+            where: { userId: target.userId },
+            data: { nickname: "promoted" },
+          });
+          await tx.sysUserRole.create({
+            data: { userId: target.userId, roleId: higherRole.roleId },
+          });
+          promoted();
+          await releasePromise;
+        },
+        { timeout: 15_000, maxWait: 5_000 },
+      );
+      await promotedPromise;
+
+      const pending = userService.remove(target.userId, operatorUser);
+      const settled = pending.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      try {
+        await waitForUserRowLockWait(prisma);
+      } finally {
+        release();
+      }
+      await promoter;
+
+      const outcome = await settled;
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(String(outcome.error)).toContain(
+          "无权操作角色权限高于自己的用户",
+        );
+      }
+      const after = await prisma.sysUser.findUnique({
+        where: { userId: target.userId },
+      });
+      expect(after?.deletedAt).toBeNull();
+      expect(after?.nickname).toBe("promoted");
+      expect(after?.username).toBe(target.username);
+      const roles = await prisma.sysUserRole.findMany({
+        where: { userId: target.userId },
+      });
+      expect(roles.map((r) => String(r.roleId)).sort()).toEqual(
+        [role.roleId, higherRole.roleId].map(String).sort(),
+      );
+    });
   });
 });
