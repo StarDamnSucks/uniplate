@@ -1,11 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
 import { App } from "./app";
 import { forceHttpsIfNeeded } from "./lib/force-https";
 import { initWebVitals } from "./lib/web-vitals";
+import "./styles/fonts.css";
 import "./globals.css";
 
 // 只在生产构建启用真实用户性能采集，避免开发/单测噪声；

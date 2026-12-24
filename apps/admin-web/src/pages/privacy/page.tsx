@@ -74,7 +74,7 @@ export default function PrivacyPolicyPage() {
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
           <Link
             to="/auth/login"
@@ -105,7 +105,7 @@ export default function PrivacyPolicyPage() {
             系统只收集提供账号、认证、审计与合规留痕所必需的信息，不接入广告
             或用户行为分析 SDK，也不进行跨站跟踪。
           </p>
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-muted/50 text-muted-foreground">
                 <tr>
@@ -118,7 +118,10 @@ export default function PrivacyPolicyPage() {
               </thead>
               <tbody>
                 {DATA_INVENTORY.map((row) => (
-                  <tr key={row.category} className="border-t align-top">
+                  <tr
+                    key={row.category}
+                    className="border-t border-border align-top"
+                  >
                     <td className="px-4 py-3 font-medium whitespace-nowrap">
                       {row.category}
                     </td>
@@ -208,7 +211,7 @@ export default function PrivacyPolicyPage() {
         </section>
       </main>
 
-      <footer className="border-t px-4 py-6 text-center text-xs text-muted-foreground">
+      <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground">
         {APP_CONFIG.copyright}
       </footer>
     </div>

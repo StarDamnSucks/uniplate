@@ -82,7 +82,7 @@ export function RoleDeptScope({
       </p>
       <div
         ref={scrollRef}
-        className="max-h-56 overflow-y-auto rounded-md border p-2"
+        className="max-h-56 overflow-y-auto rounded-md border border-border p-2"
         data-virtual-viewport
       >
         {loading ? (
