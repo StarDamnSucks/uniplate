@@ -100,4 +100,6 @@ test("视觉镜像基座与浏览器版本固定到 Playwright 1.66.1 digest", (
   );
   assert.match(dockerfile, /ARG NODE_VERSION=26\.15\.0/);
   assert.match(dockerfile, /pnpm@11\.8\.0/);
+  // Node 26 基础镜像不再自带 corepack，镜像构建必须走 npm 全局安装
+  assert.doesNotMatch(dockerfile, /\/usr\/bin\/corepack/);
 });
