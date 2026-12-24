@@ -718,6 +718,56 @@ describe("审查整改集成测试（真实权限守卫）", () => {
     expect(refresh.status).toBe(401);
   });
 
+  it("已登出的旧 Access Token 不能撤销重新登录后的当前会话", async () => {
+    const user = await createUser({
+      username: `itest_rev_stale_at_${ts}`,
+    });
+    const firstLogin = await request(app.getHttpServer())
+      .post("/auth/login")
+      .send({ username: user.username, password: PASSWORD });
+    expect(firstLogin.status).toBe(200);
+    const oldToken = firstLogin.body.data.accessToken as string;
+
+    const firstLogout = await request(app.getHttpServer())
+      .post("/auth/logout")
+      .set("Authorization", `Bearer ${oldToken}`);
+    expect(firstLogout.status).toBe(200);
+
+    const secondLogin = await request(app.getHttpServer())
+      .post("/auth/login")
+      .send({ username: user.username, password: PASSWORD });
+    expect(secondLogin.status).toBe(200);
+    const currentToken = secondLogin.body.data.accessToken as string;
+    const setCookie = secondLogin.headers["set-cookie"] as unknown as
+      string[] | undefined;
+    expect(setCookie).toBeDefined();
+    const cookieHeader = (setCookie ?? [])
+      .map((cookie) => cookie.split(";")[0])
+      .join("; ");
+    const csrfCookie = (setCookie ?? []).find((cookie) =>
+      cookie.startsWith("csrf_token="),
+    );
+    expect(csrfCookie).toBeDefined();
+    const csrfToken = csrfCookie!.split(";")[0]?.split("=")[1] ?? "";
+
+    // 已登出的旧 AT 仍可验签，但不能再作为公开登出的兜底凭据撤销当前会话
+    const staleLogout = await request(app.getHttpServer())
+      .post("/auth/logout")
+      .set("Authorization", `Bearer ${oldToken}`);
+    expect(staleLogout.status).toBe(200);
+
+    const me = await request(app.getHttpServer())
+      .get("/auth/me")
+      .set("Authorization", `Bearer ${currentToken}`);
+    expect(me.status).toBe(200);
+
+    const refresh = await request(app.getHttpServer())
+      .post("/auth/refresh")
+      .set("Cookie", cookieHeader)
+      .set("X-CSRF-Token", csrfToken);
+    expect(refresh.status).toBe(200);
+  });
+
   it("parentId 超出 int8 应返回 400 而不是 500", async () => {
     const admin = await createUser({
       username: `itest_rev_bigint_admin_${ts}`,
