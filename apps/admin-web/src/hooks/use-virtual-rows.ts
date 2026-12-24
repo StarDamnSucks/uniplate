@@ -25,11 +25,10 @@ interface UseVirtualRowsOptions {
 /**
  * 渲染模式
  *
- * - pending：视口尚未测量（首帧），先不渲染数据行，避免全量渲染一遍再切虚拟化
  * - virtual：视口高度已知，只渲染可视区附近的行
- * - full：未启用或视口高度为 0（jsdom、隐藏面板），退回全量渲染
+ * - full：未启用、视口高度为 0（jsdom、隐藏面板）或视口尚未测量，退回全量渲染
  */
-export type VirtualRowsMode = "pending" | "virtual" | "full";
+export type VirtualRowsMode = "virtual" | "full";
 
 export interface VirtualRows {
   mode: VirtualRowsMode;
@@ -44,8 +43,12 @@ export interface VirtualRows {
 /**
  * 可视区行虚拟化
  *
- * jsdom 等环境量不到视口高度时返回 full，调用方退回全量渲染，
- * 既避免行高被记成 0，也让小数据集测试保持原有行为。
+ * 视口尚未测量（virtualizer.scrollRect 为 null）时退回 full 而不是停在
+ * pending：Radix DialogContent 等延迟挂载的容器中，virtual-core 的
+ * layoutEffect 可能与 React 渲染时序错位，scrollRect 长时间保持 null；
+ * 调用方若对 pending 返回 null，会出现「内容空白 + 容器高度 0」死锁。
+ *
+ * jsdom 等环境量不到视口高度时同样返回 full，让小数据集测试保持原有行为。
  */
 export function useVirtualRows({
   count,
@@ -64,18 +67,15 @@ export function useVirtualRows({
     // exactOptionalPropertyTypes 下不能显式传 undefined
     ...(getItemKey ? { getItemKey } : {}),
     // 量不到行高（jsdom）时退回预估值，避免把行高记成 0 导致全部塌陷
-    measureElement: (element) =>
-      element.getBoundingClientRect().height || estimateSize,
+    measureElement: (node) =>
+      node.getBoundingClientRect().height || estimateSize,
   });
 
   const scrollRect = virtualizer.scrollRect;
-  const mode: VirtualRowsMode = !enabled
-    ? "full"
-    : scrollRect === null
-      ? "pending"
-      : scrollRect.height > 0 && count > 0
-        ? "virtual"
-        : "full";
+  const mode: VirtualRowsMode =
+    enabled && scrollRect !== null && scrollRect.height > 0 && count > 0
+      ? "virtual"
+      : "full";
 
   return {
     mode,
