@@ -1466,6 +1466,63 @@ describe("SysUserService", () => {
       expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     });
 
+    it("scope=3 用户删除时事务内复用数据范围谓词，检查后被移出范围应返回 404", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      const mockTx = {
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        sysUserRole: { deleteMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(service.remove(BigInt(2), scopedUser)).rejects.toThrow(
+        "用户不存在或无权操作",
+      );
+      expect(mockTx.sysUser.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: BigInt(2),
+            deptId: { in: [BigInt(10)] },
+          }),
+        }),
+      );
+      expect(mockUserRoleService.removeByUserIds).not.toHaveBeenCalled();
+    });
+
+    it("删除事务内在锁定用户行后复查角色层级，检查后被提升角色应回滚", async () => {
+      mockPrisma.sysUser.findFirst.mockResolvedValue({
+        userId: BigInt(2),
+        isAdmin: false,
+        status: 1,
+        deptId: BigInt(10),
+      });
+      // 前置检查通过（角色 2），updateMany 锁定用户行后目标被提升为角色 3
+      let targetChecks = 0;
+      mockPrisma.sysUserRole.findMany.mockImplementation(
+        async (args: { where?: { userId?: bigint } }) => {
+          if (args?.where?.userId === BigInt(2)) {
+            targetChecks += 1;
+            return [{ roleId: BigInt(targetChecks === 1 ? 2 : 3) }];
+          }
+          return [{ roleId: BigInt(2) }];
+        },
+      );
+      const mockTx = {
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        sysUserRole: { deleteMany: vi.fn() },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(service.remove(BigInt(2), scopedUser)).rejects.toThrow(
+        "无权操作角色权限高于自己的用户",
+      );
+      expect(mockUserRoleService.removeByUserIds).not.toHaveBeenCalled();
+    });
+
     it("非超管批量删除不能包含更高权限角色的用户", async () => {
       mockPrisma.sysUser.findMany.mockResolvedValue([
         { userId: BigInt(2), isAdmin: false },
