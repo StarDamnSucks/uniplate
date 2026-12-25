@@ -35,26 +35,44 @@ export class AuthTokenBlacklistService {
    * @param accessToken - 原始 Access Token
    */
   async blacklistAccessToken(accessToken: string): Promise<void> {
+    // 必须验签后才能信任 exp：登出接口可被匿名调用，只 decode 的话伪造
+    // Token 可写入几乎永不过期的黑名单 key。ignoreExpiration 是因为
+    // 登出时 AT 可能刚过期，过期与否由下方 ttl>0 判断，不影响验签本身；
+    // 算法/issuer/audience/secret 沿用 JwtModule 固定的 verifyOptions。
+    let decoded: { exp?: unknown; jti?: unknown; tokenType?: unknown } | null;
     try {
-      const decoded = this.jwtService.decode<{
-        exp?: number;
-      } | null>(accessToken);
-      if (!decoded) return;
+      decoded = this.jwtService.verify(accessToken, {
+        ignoreExpiration: true,
+      });
+    } catch {
+      // 伪造/损坏的 Token 不写入黑名单，也不打 error（避免日志污染）
+      return;
+    }
+    if (!decoded || typeof decoded !== "object") return;
+    // 与 JwtStrategy/verifyAccessToken 一致：Refresh Token 不进 AT 黑名单；
+    // 兼容升级前未携带 tokenType 的 Access Token。
+    if (
+      decoded.jti ||
+      (decoded.tokenType !== undefined && decoded.tokenType !== "access")
+    ) {
+      return;
+    }
 
-      // 优先用 Token 自身的剩余寿命：固定上限一旦小于 Access Token 有效期，
-      // 登出的 Token 会在黑名单过期后继续可用（调大有效期时尤其危险）。
-      const ttl =
-        typeof decoded.exp === "number"
-          ? decoded.exp - Math.floor(Date.now() / 1000)
-          : CACHE_TTL.TOKEN_BLACKLIST;
-      if (ttl > 0) {
-        const tokenHash = this.hashToken(accessToken);
-        await this.redis.set(
-          `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
-          "1",
-          ttl,
-        );
-      }
+    // 优先用 Token 自身的剩余寿命：固定上限一旦小于 Access Token 有效期，
+    // 登出的 Token 会在黑名单过期后继续可用（调大有效期时尤其危险）。
+    const ttl =
+      typeof decoded.exp === "number"
+        ? decoded.exp - Math.floor(Date.now() / 1000)
+        : CACHE_TTL.TOKEN_BLACKLIST;
+    if (!(ttl > 0)) return;
+
+    try {
+      const tokenHash = this.hashToken(accessToken);
+      await this.redis.set(
+        `${REDIS_KEYS.AUTH_BLACKLIST}${tokenHash}`,
+        "1",
+        ttl,
+      );
     } catch (error) {
       // 黑名单属于安全存储，Redis 故障必须显式告警（当前仍降级放行）
       this.logger.error("Token 黑名单写入失败", (error as Error).message);
