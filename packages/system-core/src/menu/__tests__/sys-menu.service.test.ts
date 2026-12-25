@@ -45,6 +45,14 @@ function menuRow(overrides: Partial<MenuSelectRow> = {}): MenuSelectRow {
   };
 }
 
+/** 提取 Prisma 模板 SQL 文本 */
+function sqlText(sql: unknown): string {
+  if (Array.isArray(sql)) return sql.join(" ");
+  return (
+    (sql as { strings?: readonly string[] } | undefined)?.strings?.join(" ") ?? ""
+  );
+}
+
 /** 超管操作者 */
 const adminUser: CurrentUser = {
   id: "1",
@@ -733,6 +741,16 @@ describe("SysMenuService", () => {
   });
 
   describe("remove", () => {
+    beforeEach(() => {
+      // 事务内依次执行 set_config、advisory lock 与菜单行 FOR UPDATE；
+      // 默认菜单行存在，具体用例可覆盖为 [] 模拟并发软删。
+      mockPrisma.$queryRaw.mockImplementation(async (sql: unknown) =>
+        sqlText(sql).includes("FROM sys_menu")
+          ? [{ menu_id: BigInt(1) }]
+          : [],
+      );
+    });
+
     it("菜单不存在时应抛出 NotFoundException", async () => {
       mockPrisma.sysMenu.findUnique.mockResolvedValue(null);
       await expect(service.remove(BigInt(999), adminUser)).rejects.toThrow(
@@ -764,6 +782,28 @@ describe("SysMenuService", () => {
       // 计数与删除必须在同一事务、同一 advisory lock 临界区内
       expect(mockPrisma.$queryRaw).toHaveBeenCalled();
       expect(mockPrisma.$transaction).toHaveBeenCalled();
+      // 必须在 advisory lock 之后、角色关联计数之前锁定菜单行，
+      // 与 assignMenus 的 FOR SHARE 串行化
+      const rawCalls = mockPrisma.$queryRaw.mock.calls;
+      const advisoryIndex = rawCalls.findIndex(([sql]) =>
+        sqlText(sql).includes("pg_advisory_xact_lock"),
+      );
+      const menuLockIndex = rawCalls.findIndex(([sql]) => {
+        const text = sqlText(sql);
+        return text.includes("FROM sys_menu") && text.includes("FOR UPDATE");
+      });
+      expect(advisoryIndex).toBeGreaterThanOrEqual(0);
+      expect(menuLockIndex).toBeGreaterThan(advisoryIndex);
+      const menuLockText = sqlText(rawCalls[menuLockIndex]?.[0]);
+      expect(menuLockText).toContain("deleted_at IS NULL");
+      const menuLockOrder =
+        mockPrisma.$queryRaw.mock.invocationCallOrder[menuLockIndex];
+      const roleMenuCountOrder =
+        mockPrisma.sysRoleMenu.count.mock.invocationCallOrder[0];
+      if (menuLockOrder === undefined || roleMenuCountOrder === undefined) {
+        throw new Error("缺少菜单行锁或角色关联计数的调用顺序");
+      }
+      expect(menuLockOrder).toBeLessThan(roleMenuCountOrder);
       expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
         where: { menuId: BigInt(1) },
         data: { deletedAt: expect.any(Date) },
@@ -773,6 +813,19 @@ describe("SysMenuService", () => {
         id: BigInt(1),
         fields: ["tree"],
       });
+    });
+
+    it("持锁时发现菜单已被并发软删应抛出 NotFoundException", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({ menuId: BigInt(1) });
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(service.remove(BigInt(1), adminUser)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockPrisma.sysMenu.count).not.toHaveBeenCalled();
+      expect(mockPrisma.sysRoleMenu.count).not.toHaveBeenCalled();
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+      expect(mockCache.invalidateFor).not.toHaveBeenCalled();
     });
 
     it("并发删除（P2025）应映射为 NotFoundException 而不是 500", async () => {
