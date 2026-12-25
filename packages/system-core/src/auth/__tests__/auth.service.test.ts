@@ -16,6 +16,7 @@ import {
   UnauthorizedException,
   Logger,
 } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
 
 describe("AuthService", () => {
   let authService: AuthService;
@@ -894,6 +895,40 @@ describe("AuthService", () => {
       expect(mockAuthTokenBlacklist.blacklistAccessToken).toHaveBeenCalledWith(
         "some-token",
       );
+    });
+
+    it("撤销全部会话失败时应抛出 503 而不是返回成功", async () => {
+      mockAuthToken.revokeAllSessions.mockRejectedValueOnce(
+        new Error("db down"),
+      );
+
+      await expect(authService.logout(1, "some-token")).rejects.toMatchObject({
+        status: 503,
+        response: {
+          code: ERROR_CODES.SERVICE_UNAVAILABLE,
+          message: "登出失败，请稍后重试",
+        },
+      });
+      expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
+      expect(
+        mockAuthTokenBlacklist.blacklistAccessToken,
+      ).not.toHaveBeenCalled();
+    });
+
+    it("按 Refresh Token 撤销会话失败时应向上抛出", async () => {
+      mockAuthToken.verifyRefreshToken.mockReturnValue({
+        sub: "1",
+        jti: "session-1",
+      });
+      mockAuthToken.revokeSessionIfMatches.mockRejectedValueOnce(
+        new Error("db timeout"),
+      );
+
+      await expect(
+        authService.logoutByRefreshToken("refresh-token"),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(mockAuthToken.revokeAllSessions).not.toHaveBeenCalled();
+      expect(mockAuthTokenRotation.clearRotationKey).not.toHaveBeenCalled();
     });
 
     it("Access Token 过期时仍可凭 Refresh Token 撤销会话", async () => {
