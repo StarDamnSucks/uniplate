@@ -401,6 +401,13 @@ export class UserWriteService {
     // 对齐，超时仍由全局过滤器映射为明确的并发冲突错误。
     const result = await this.prisma.$transaction(
       async (tx) => {
+        // 事务内、写入前重跑角色层级校验：前置检查通过后目标可能被并发
+        // 追加更高角色，复用 tx 查询避免向连接池再借连接并整批拒绝。
+        await this.authz.assertCanManageTargetRolesMany(
+          bigintIds,
+          currentUser,
+          tx,
+        );
         // 与单条删除 / 更新事务保持相同的加锁顺序（用户行 → 角色关联）
         const now = new Date();
         let count = 0;
@@ -489,6 +496,13 @@ export class UserWriteService {
     // 不会出现「客户端收到失败、数据库却已部分生效」的状态。
     const result = await this.prisma.$transaction(
       async (tx) => {
+        // 事务内、写入前重跑角色层级校验：前置检查通过后目标可能被并发
+        // 追加更高角色，复用 tx 查询避免向连接池再借连接并整批拒绝。
+        await this.authz.assertCanManageTargetRolesMany(
+          bigintIds,
+          currentUser,
+          tx,
+        );
         const updated = await tx.sysUser.updateMany({
           // 与上面的授权检查共用同一谓词：并发删除或移出数据范围时不会越权更新
           where,
