@@ -46,17 +46,17 @@
 
 ## 工作区包 exports 约定
 
-`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，默认只允许根入口与 `package.json`。
+`@uniplate/contracts`、`@uniplate/server-core`、`@uniplate/system-core` 刻意采用源码级工作区：根入口（`main` / `types` / `exports["."]`）指向 `./src/index.ts`，`scripts.build` 保持 `echo no-build`，不生成包级 `dist`；`pnpm build` 只产出两个 app 与数据库 seed bundle（`packages/database/dist/seed.js`）的制品。`pnpm check:structure` 中的 `check-workspace-exports` 会断言上述约定，默认只允许根入口与 `package.json`。
 
 唯一例外是 `@uniplate/contracts`：为隔离 Redis key 等 server-only 契约，它固定额外暴露源码级 `./client`（`./src/client.ts`）与 `./server`（`./src/server.ts`）子路径；`check-workspace-exports` 要求两者仍指向源码且只有 `types` / `default` 条件，其他包或任意额外子路径一律拒绝。前端只能导入 `@uniplate/contracts/client`，由 `check-import-boundaries` 禁止根入口与 `./server` 进入前端依赖图。
 
-这是 #156 评估后的刻意选择，代价与依据见 [README.md 的工作区包说明](README.md)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
+这是 #156 评估后的刻意选择，工作区级约定见 [README.md 的开发约定](README.md#开发约定)。若未来要改为 `dist` 制品 exports（如独立发布或被外部消费），必须同时迁移三个包的构建与 watch、开发/测试/类型检查解析方式、发布流程，并更新本约定、README 与门禁，不能只改 `exports`。
 
 ## TypeScript 配置与 project references 约定
 
 所有工作区主 `tsconfig`（两个 app、四个 package 与根 `tests`）必须继承根 `tsconfig.base.json`；运行环境差异留在各自配置中。路径别名只在对应 app 的 `tsconfig.json` 的 `compilerOptions.paths` 定义（`admin-web` 的 `@/*`、`@test/*` 与 `admin-api` 的 `@/*`），Vite/Vitest 配置通过 `scripts/lib/tsconfig-aliases.mjs` 从该处派生，禁止在构建/测试配置里再写一份 `alias`。
 
-当前不启用 `composite` 与 project references：内部包保持 #156 的源码级 exports，由 app bundler 与测试/类型检查直接消费源码，不生成包级 `dist`/`.d.ts`。`composite` 会强制引入声明产物与 `.tsbuildinfo`，project references 还要维护逐包构建顺序与源码/声明两套解析，与现有单源码管道冲突。若未来改为 `dist` exports、开始发布内部包或类型检查成为瓶颈，再一并评估并迁移。依据与代价见 [README.md](README.md#typescript-配置与-project-references刻意取舍)。
+当前不启用 `composite` 与 project references：内部包保持 #156 的源码级 exports，由 app bundler 与测试/类型检查直接消费源码，不生成包级 `dist`/`.d.ts`。`composite` 会强制引入声明产物与 `.tsbuildinfo`，project references 还要维护逐包构建顺序与源码/声明两套解析，与现有单源码管道冲突。若未来改为 `dist` exports、开始发布内部包或类型检查成为瓶颈，再一并评估并迁移。
 
 ## 前端构建期环境变量与 Turbo 缓存
 
@@ -143,7 +143,7 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 
 ### CI 作业与分支保护
 
-`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 7 个作业：
+`.github/workflows/ci.yml` 在 push 到 `main` 与 PR 时运行 8 个作业：
 
 | 作业 | 作用 |
 | --- | --- |
@@ -152,6 +152,7 @@ pnpm test:scripts && pnpm -F @uniplate/database test && pnpm check:structure \
 | `unit` | 全量门禁（不依赖其它作业，上传单测覆盖率产物） |
 | `coverage` | `needs: [unit, integration]`，下载两边覆盖率后合并并执行 `pnpm check:coverage` |
 | `e2e` | E2E 冒烟（`pnpm test:e2e:smoke`）与关键路径（`pnpm test:e2e:critical`） |
+| `perf` | 性能 smoke（`pnpm test:perf:smoke`，k6 1 VU 30s）；非必需检查，失败不阻塞合并 |
 | `visual` | 在固定 Playwright 容器内执行视觉回归，失败时上传截图差异产物 |
 | `docker` | 镜像启动冒烟（`scripts/docker-smoke.sh`）与滚动重启零 5xx 验证（`scripts/rolling-restart-check.sh`） |
 
