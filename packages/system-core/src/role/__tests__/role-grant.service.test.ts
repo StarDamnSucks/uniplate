@@ -150,6 +150,70 @@ describe("RoleGrantService", () => {
     });
   });
 
+  it("assignMenus 事务内的权限与可见菜单查询应复用 tx，不再向连接池借连接", async () => {
+    let inTransaction = false;
+    const poolExhausted = () => {
+      if (inTransaction) throw new Error("P2024: Connection pool timeout");
+      return [];
+    };
+    const prisma = {
+      $queryRaw: vi.fn(poolExhausted),
+      $transaction: vi.fn(async (fn: any) => {
+        inTransaction = true;
+        try {
+          return await fn(tx);
+        } finally {
+          inTransaction = false;
+        }
+      }),
+      sysRole: {
+        findUnique: vi.fn().mockResolvedValue({
+          roleId: BigInt(3),
+          isSystem: false,
+          dataScope: 5,
+        }),
+      },
+      sysUserRole: { findMany: vi.fn(poolExhausted) },
+      sysRoleMenu: { findMany: vi.fn(poolExhausted) },
+    } as any;
+    const cache = createCache();
+    const authz = new RoleAuthzService(prisma, cache);
+    const service = new RoleGrantService(prisma, cache, authz);
+
+    const tx = {
+      $queryRaw: vi
+        .fn()
+        // lockRoleRow
+        .mockResolvedValueOnce([{ role_id: BigInt(3) }])
+        // 菜单行锁查询
+        .mockResolvedValueOnce([
+          {
+            menu_id: BigInt(10),
+            permission: "system:menu:list",
+            creator_id: BigInt(99),
+          },
+        ])
+        // getUserPermissions
+        .mockResolvedValueOnce([{ permission: "system:menu:list" }]),
+      sysUserRole: {
+        findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+      },
+      sysRoleMenu: {
+        findMany: vi.fn().mockResolvedValue([{ menuId: BigInt(10) }]),
+        deleteMany: vi.fn(),
+        createMany: vi.fn(),
+      },
+    };
+
+    // 非超管分配他人创建的菜单，需事务内复查权限与菜单可见性
+    await expect(
+      service.assignMenus(BigInt(3), ["10"], normalUser),
+    ).resolves.toEqual({ success: true });
+    expect(tx.sysUserRole.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.sysRoleMenu.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+  });
+
   it("清理部门关联与角色全部授权均收口在授权服务", async () => {
     const { service } = createGrantService();
     const tx = {
