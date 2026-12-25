@@ -10,6 +10,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@uniplate/server-core";
@@ -461,6 +462,19 @@ export class SysMenuService {
         // 与菜单树触发器的 advisory lock 一致：计数与删除在同一临界区内，
         // 避免「计数为 0 → 并发插入子菜单/角色关联 → 删除父菜单」留下孤儿。
         await this.lockMenuTree(tx);
+
+        // 锁定菜单行，与 assignMenus 的 FOR SHARE 串行化：
+        // 否则「roleMenuCount=0 → 并发分配角色菜单 → 软删」会留下指向已软删菜单的孤儿 role_menu。
+        const lockedMenus = await tx.$queryRaw<Array<{ menu_id: bigint }>>`
+          SELECT menu_id
+          FROM sys_menu
+          WHERE menu_id = ${id}
+            AND deleted_at IS NULL
+          FOR UPDATE
+        `;
+        if (lockedMenus.length === 0) {
+          throw new NotFoundException({ code: ERROR_CODES.MENU_NOT_FOUND, message: "菜单不存在" });
+        }
 
         // 检查是否有子菜单
         const childMenuCount = await tx.sysMenu.count({
