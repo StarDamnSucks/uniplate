@@ -7,7 +7,8 @@
  * - POST /auth/logout 用户登出
  */
 
-import { INestApplication } from "@nestjs/common";
+import { INestApplication, ServiceUnavailableException } from "@nestjs/common";
+import { ERROR_CODES } from "@uniplate/contracts";
 import request from "supertest";
 import { AuthController } from "@/auth/auth.controller";
 import {
@@ -299,6 +300,23 @@ describe("认证模块 (controller)", () => {
         });
 
       expect(mockAuthService.logoutByRefreshToken).toHaveBeenCalled();
+    });
+
+    it("服务端撤销会话失败时应返回 503 且仍清除 Cookie", async () => {
+      mockAuthService.logoutByRefreshToken.mockRejectedValue(
+        new ServiceUnavailableException({
+          code: ERROR_CODES.SERVICE_UNAVAILABLE,
+          message: "登出失败，请稍后重试",
+        }),
+      );
+
+      await request(app.getHttpServer())
+        .post("/auth/logout")
+        .expect(503)
+        .expect((res) => {
+          expect(res.body.code).toBe(ERROR_CODES.SERVICE_UNAVAILABLE);
+          expect(res.headers["set-cookie"]).toBeDefined();
+        });
     });
   });
 

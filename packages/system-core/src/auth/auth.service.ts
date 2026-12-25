@@ -16,6 +16,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
   Logger,
 } from "@nestjs/common";
@@ -415,10 +416,17 @@ export class AuthService {
         revoked = await this.authToken.revokeAllSessions(BigInt(userId));
       }
     } catch (error) {
-      this.logger.warn(
+      // 撤销会话失败必须让调用方感知：若仍返回成功，客户端会清掉本机
+      // Cookie 却以为已登出，而服务端 refreshTokenHash 仍有效（RT 可继续
+      // 续期最长 7 天）。控制器 finally 仍会清 Cookie，调用方可重试登出。
+      this.logger.error(
         "登出撤销会话失败",
         error instanceof Error ? error.message : String(error),
       );
+      throw new ServiceUnavailableException({
+        code: ERROR_CODES.SERVICE_UNAVAILABLE,
+        message: "登出失败，请稍后重试",
+      });
     }
 
     if (revoked) {
