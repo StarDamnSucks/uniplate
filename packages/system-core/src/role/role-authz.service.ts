@@ -6,6 +6,7 @@
  */
 
 import { ForbiddenException, Injectable } from "@nestjs/common";
+import type { Prisma } from "@prisma/client";
 import { ERROR_CODES } from "@uniplate/contracts";
 import type { CurrentUser } from "@uniplate/server-core";
 import { CacheHelper, PrismaService } from "@uniplate/server-core";
@@ -113,10 +114,16 @@ export class RoleAuthzService {
    *
    * `system:role:grant` 是「委托授权」而不是「提权通道」：被授权人只能把
    * 自己已经拥有的权限继续授予他人，否则可以借角色分配绕过权限边界。
+   *
+   * @param currentUser - 当前登录用户
+   * @param client - 查询客户端；事务内调用必须传入 tx，避免向连接池再借连接
    */
-  async getUserPermissions(currentUser: CurrentUser): Promise<Set<string>> {
+  async getUserPermissions(
+    currentUser: CurrentUser,
+    client: PrismaService | Prisma.TransactionClient = this.prisma,
+  ): Promise<Set<string>> {
     if (currentUser.isAdmin) return new Set();
-    return findUserPermissions(this.prisma, BigInt(currentUser.id));
+    return findUserPermissions(client, BigInt(currentUser.id));
   }
 
   /**
@@ -127,19 +134,21 @@ export class RoleAuthzService {
    *
    * @param currentUser - 当前登录用户
    * @param menuIds - 待校验菜单 ID（用于收窄查询）
+   * @param client - 查询客户端；事务内调用必须传入 tx，避免向连接池再借连接
    */
   async getVisibleMenuIds(
     currentUser: CurrentUser,
     menuIds: bigint[],
+    client: PrismaService | Prisma.TransactionClient = this.prisma,
   ): Promise<Set<string>> {
     if (currentUser.isAdmin || menuIds.length === 0) return new Set();
     const roleIds = await findUserRoleIds(
-      this.prisma,
+      client,
       BigInt(currentUser.id),
       "active",
     );
     if (roleIds.length === 0) return new Set();
-    const rows = await this.prisma.sysRoleMenu.findMany({
+    const rows = await client.sysRoleMenu.findMany({
       where: { roleId: { in: roleIds }, menuId: { in: menuIds } },
       select: { menuId: true },
     });

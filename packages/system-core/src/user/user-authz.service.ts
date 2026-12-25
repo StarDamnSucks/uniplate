@@ -231,16 +231,18 @@ export class UserAuthzService {
    *
    * @param targetUserId - 目标用户 ID
    * @param currentUser - 当前登录用户
+   * @param client - 查询客户端；事务内复查必须传入 tx，避免向连接池再借连接
    */
   async assertCanManageTargetRoles(
     targetUserId: bigint,
     currentUser: CurrentUser,
+    client: PrismaService | Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     if (currentUser.isAdmin) return;
 
     const [operatorRoles, targetRoles] = await Promise.all([
-      findUserRoleIdSet(this.prisma, BigInt(currentUser.id)),
-      findUserRoleIdSet(this.prisma, targetUserId),
+      findUserRoleIdSet(client, BigInt(currentUser.id)),
+      findUserRoleIdSet(client, targetUserId),
     ]);
     if (hasHigherRole(operatorRoles, targetRoles)) {
       throw new ForbiddenException({
@@ -258,16 +260,18 @@ export class UserAuthzService {
    *
    * @param targetUserIds - 目标用户 ID 列表
    * @param currentUser - 当前登录用户
+   * @param client - 查询客户端；事务内复查必须传入 tx，避免向连接池再借连接
    */
   async assertCanManageTargetRolesMany(
     targetUserIds: bigint[],
     currentUser: CurrentUser,
+    client: PrismaService | Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     if (currentUser.isAdmin || targetUserIds.length === 0) return;
 
     const [operatorRoles, targetRoles] = await Promise.all([
-      findUserRoleIdSet(this.prisma, BigInt(currentUser.id)),
-      findUserRoleLinks(this.prisma, targetUserIds),
+      findUserRoleIdSet(client, BigInt(currentUser.id)),
+      findUserRoleLinks(client, targetUserIds),
     ]);
 
     const rolesByUser = new Map<string, Set<string>>();

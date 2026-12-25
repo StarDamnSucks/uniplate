@@ -124,6 +124,7 @@ describe("SysUserService", () => {
       create: vi.fn(),
       createMany: vi.fn(),
       deleteMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
     },
     sysRole: { count: vi.fn() },
   };
@@ -559,7 +560,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -577,7 +582,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -599,7 +608,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -620,7 +633,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -646,7 +663,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn(),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -663,7 +684,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -699,7 +724,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 0 }),
           findFirst: vi.fn(),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -719,7 +748,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(1) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
         sysRole: { count: vi.fn() },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -1338,7 +1371,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -1369,7 +1406,11 @@ describe("SysUserService", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -1394,25 +1435,21 @@ describe("SysUserService", () => {
         status: 1,
         deptId: BigInt(10),
       });
-      let targetRoleQueries = 0;
-      mockPrisma.sysUserRole.findMany.mockImplementation(
-        async (args: { where?: { userId?: bigint } }) => {
-          if (args?.where?.userId === BigInt(2)) {
-            targetRoleQueries += 1;
-            // 前置检查时角色相同，事务内复查时已被提升
-            return [
-              { roleId: targetRoleQueries >= 2 ? BigInt(3) : BigInt(2) },
-            ];
-          }
-          return [{ roleId: BigInt(2) }];
-        },
-      );
+      // 前置检查通过（角色 2），updateMany 锁定用户行后目标在事务内复查时被提升
       const mockTx = {
         sysUser: {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           findFirst: vi.fn().mockResolvedValue({ userId: BigInt(2) }),
         },
-        sysUserRole: { deleteMany: vi.fn(), createMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn(async (args: { where?: { userId?: bigint } }) =>
+            args.where?.userId === BigInt(2)
+              ? [{ roleId: BigInt(3) }]
+              : [{ roleId: BigInt(2) }],
+          ),
+          deleteMany: vi.fn(),
+          createMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -1475,7 +1512,10 @@ describe("SysUserService", () => {
       });
       const mockTx = {
         sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-        sysUserRole: { deleteMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([{ roleId: BigInt(2) }]),
+          deleteMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -1501,19 +1541,16 @@ describe("SysUserService", () => {
         deptId: BigInt(10),
       });
       // 前置检查通过（角色 2），updateMany 锁定用户行后目标被提升为角色 3
-      let targetChecks = 0;
-      mockPrisma.sysUserRole.findMany.mockImplementation(
-        async (args: { where?: { userId?: bigint } }) => {
-          if (args?.where?.userId === BigInt(2)) {
-            targetChecks += 1;
-            return [{ roleId: BigInt(targetChecks === 1 ? 2 : 3) }];
-          }
-          return [{ roleId: BigInt(2) }];
-        },
-      );
       const mockTx = {
         sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-        sysUserRole: { deleteMany: vi.fn() },
+        sysUserRole: {
+          findMany: vi.fn(async (args: { where?: { userId?: bigint } }) =>
+            args.where?.userId === BigInt(2)
+              ? [{ roleId: BigInt(3) }]
+              : [{ roleId: BigInt(2) }],
+          ),
+          deleteMany: vi.fn(),
+        },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
 
@@ -1620,18 +1657,10 @@ describe("SysUserService", () => {
         status: 1,
         deptId: BigInt(10),
       });
-      let targetRoleQueries = 0;
-      mockPrisma.sysUserRole.findMany.mockImplementation(
-        async (args: { where?: { userId?: bigint } }) => {
-          if (args?.where?.userId === BigInt(2)) {
-            targetRoleQueries += 1;
-            return [
-              { roleId: targetRoleQueries >= 2 ? BigInt(3) : BigInt(2) },
-            ];
-          }
-          return [{ roleId: BigInt(2) }];
-        },
-      );
+      // 前置检查通过（根客户端角色 2），事务内复查时目标被提升为角色 3
+      defaultTx.sysUserRole.findMany
+        .mockResolvedValueOnce([{ roleId: BigInt(2) }])
+        .mockResolvedValueOnce([{ roleId: BigInt(3) }]);
 
       await expect(
         service.resetPassword(BigInt(2), { password: "Newpass123" }, scopedUser),

@@ -184,7 +184,7 @@ export class UserWriteService {
 
         // 目标行已被本事务锁定：此时复查角色层级，关闭「检查通过后
         // 目标被并发提升角色」的窗口（角色变更事务都会先写用户行）。
-        await this.authz.assertCanManageTargetRoles(id, currentUser);
+        await this.authz.assertCanManageTargetRoles(id, currentUser, tx);
 
         if (data.roleIds !== undefined) {
           await this.userRoleService.assignRoles(tx, id, data.roleIds);
@@ -280,7 +280,7 @@ export class UserWriteService {
       }
 
       // 目标行已被本事务锁定：复查角色层级，关闭检查后被并发提升角色的窗口。
-      await this.authz.assertCanManageTargetRoles(id, currentUser);
+      await this.authz.assertCanManageTargetRoles(id, currentUser, tx);
     });
 
     await this.invalidateUserStatusCache(id);
@@ -338,7 +338,7 @@ export class UserWriteService {
         });
       }
       // 目标行已被本事务锁定：复查角色层级，关闭检查后被并发提升角色的窗口。
-      await this.authz.assertCanManageTargetRoles(id, currentUser);
+      await this.authz.assertCanManageTargetRoles(id, currentUser, tx);
       await this.userRoleService.removeByUserIds(tx, [id]);
     });
 

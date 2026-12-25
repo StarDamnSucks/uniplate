@@ -425,7 +425,7 @@ export class RoleGrantService {
           throw new BadRequestException({ code: ERROR_CODES.ROLE_BAD_REQUEST, message: "部分菜单不存在" });
         }
         if (!currentUser.isAdmin) {
-          const owned = await this.authz.getUserPermissions(currentUser);
+          const owned = await this.authz.getUserPermissions(currentUser, tx);
           const missing = rows.filter(
             (row) => row.permission && !owned.has(row.permission),
           );
@@ -444,6 +444,7 @@ export class RoleGrantService {
             const visibleMenuIds = await this.authz.getVisibleMenuIds(
               currentUser,
               notOwned.map((row) => row.menu_id),
+              tx,
             );
             const invisible = notOwned.filter(
               (row) => !visibleMenuIds.has(String(row.menu_id)),
