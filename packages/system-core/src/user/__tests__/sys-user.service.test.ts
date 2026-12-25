@@ -906,7 +906,10 @@ describe("SysUserService", () => {
         { roleId: BigInt(2), dataScope: 3 },
       ]);
       const mockTx = {
-        sysUserRole: { deleteMany: vi.fn().mockResolvedValue({}) },
+        sysUserRole: {
+          findMany: vi.fn().mockResolvedValue([]),
+          deleteMany: vi.fn().mockResolvedValue({}),
+        },
         sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       };
       mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
@@ -1596,6 +1599,62 @@ describe("SysUserService", () => {
         service.batchUpdateStatus({ ids: ["2"], status: 0 }, scopedUser),
       ).rejects.toThrow("无权操作角色权限高于自己的用户");
       expect(mockPrisma.sysUser.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("非超管批量删除事务内复查角色层级，前置检查后被提升角色应拒绝写入", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2), isAdmin: false },
+      ]);
+      // 前置检查时目标与操作者同角色，事务内复查时已被追加更高角色
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+      const txRoleQuery = vi
+        .fn()
+        .mockResolvedValueOnce([{ roleId: BigInt(2) }])
+        .mockResolvedValueOnce([{ userId: BigInt(2), roleId: BigInt(3) }]);
+      const mockTx = {
+        sysUserRole: {
+          findMany: txRoleQuery,
+          deleteMany: vi.fn().mockResolvedValue({}),
+        },
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.batchRemove({ ids: ["2"] }, scopedUser),
+      ).rejects.toThrow("无权操作角色权限高于自己的用户");
+      expect(txRoleQuery).toHaveBeenCalledTimes(2);
+      expect(mockTx.sysUser.updateMany).not.toHaveBeenCalled();
+      expect(mockUserRoleService.removeByUserIds).not.toHaveBeenCalled();
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
+    });
+
+    it("非超管批量改状态事务内复查角色层级，前置检查后被提升角色应拒绝写入", async () => {
+      mockPrisma.sysUser.findMany.mockResolvedValue([
+        { userId: BigInt(2), isAdmin: false },
+      ]);
+      // 前置检查时目标与操作者同角色，事务内复查时已被追加更高角色
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2) },
+      ]);
+      const txRoleQuery = vi
+        .fn()
+        .mockResolvedValueOnce([{ roleId: BigInt(2) }])
+        .mockResolvedValueOnce([{ userId: BigInt(2), roleId: BigInt(3) }]);
+      const mockTx = {
+        sysUser: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        sysUserRole: { findMany: txRoleQuery },
+      };
+      mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockTx));
+
+      await expect(
+        service.batchUpdateStatus({ ids: ["2"], status: 0 }, scopedUser),
+      ).rejects.toThrow("无权操作角色权限高于自己的用户");
+      expect(txRoleQuery).toHaveBeenCalledTimes(2);
+      expect(mockTx.sysUser.updateMany).not.toHaveBeenCalled();
+      expect(mockCacheHelper.invalidateFor).not.toHaveBeenCalled();
     });
 
     it("非超管可重置拥有相同角色用户的密码", async () => {

@@ -70,6 +70,9 @@ describe("用户写事务内的角色层级复查", () => {
     rootPrisma = {
       sysUser: {
         findFirst: vi.fn().mockResolvedValue(target),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ userId: target.userId, isAdmin: false }]),
         updateMany: vi.fn(),
       },
       sysUserRole: { findMany: rootRoleQuery },
@@ -132,6 +135,23 @@ describe("用户写事务内的角色层级复查", () => {
     await expect(write.remove(target.userId, operator)).resolves.toEqual({
       success: true,
     });
+    expect(tx.sysUserRole.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("batchRemove 事务内的角色层级复查应复用 tx", async () => {
+    await expect(
+      write.batchRemove({ ids: [String(target.userId)] }, operator),
+    ).resolves.toEqual({ count: 1 });
+    expect(tx.sysUserRole.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("batchUpdateStatus 事务内的角色层级复查应复用 tx", async () => {
+    await expect(
+      write.batchUpdateStatus(
+        { ids: [String(target.userId)], status: 0 },
+        operator,
+      ),
+    ).resolves.toEqual({ count: 1 });
     expect(tx.sysUserRole.findMany).toHaveBeenCalledTimes(2);
   });
 });
