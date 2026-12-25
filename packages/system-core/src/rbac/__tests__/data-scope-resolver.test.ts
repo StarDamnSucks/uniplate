@@ -7,6 +7,7 @@
 import type { Prisma } from "@prisma/client";
 import {
   areDeptsInDataScope,
+  areDeptsInDataScopeInTx,
   isDeptInDataScope,
   resolveAndApplyDataScope,
   resolveVisibleDeptIds,
@@ -505,6 +506,74 @@ describe("areDeptsInDataScope", () => {
         createPrisma([]),
       ),
     ).resolves.toEqual([false, false]);
+  });
+});
+
+describe("areDeptsInDataScopeInTx", () => {
+  it("管理员全部可见且不查询数据库", async () => {
+    const tx = createPrisma([]);
+
+    await expect(
+      areDeptsInDataScopeInTx(
+        [BigInt(1), BigInt(2)],
+        { ...USER, isAdmin: true },
+        tx,
+      ),
+    ).resolves.toEqual([true, true]);
+    expect(tx.sysUserRole.findMany).not.toHaveBeenCalled();
+  });
+
+  it("无启用角色时应 fail-closed 拒绝所有部门", async () => {
+    const tx = createPrisma([]);
+
+    await expect(
+      areDeptsInDataScopeInTx([BigInt(10)], USER, tx),
+    ).resolves.toEqual([false]);
+  });
+
+  it("scope=2 应基于事务内角色关联与自定义部门判定", async () => {
+    const tx = createPrisma([{ roleId: BigInt(2), dataScope: 2 }]);
+    tx.sysRoleDept.findMany.mockResolvedValue([{ deptId: BigInt(10) }]);
+
+    await expect(
+      areDeptsInDataScopeInTx([BigInt(10), BigInt(11)], USER, tx),
+    ).resolves.toEqual([true, false]);
+    expect(tx.sysUserRole.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.sysRoleDept.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("scope=4 每次按事务内 ancestors 判定，不复用旧部门树", async () => {
+    const tx = createPrisma([{ roleId: BigInt(2), dataScope: 4 }]);
+    tx.sysDept.findMany.mockResolvedValueOnce([
+      { deptId: BigInt(10), ancestors: "0" },
+      { deptId: BigInt(11), ancestors: "0,10" },
+    ]);
+
+    await expect(
+      areDeptsInDataScopeInTx([BigInt(11)], USER, tx),
+    ).resolves.toEqual([true]);
+
+    // 并发管理员已把部门 11 移出 10 的子树
+    tx.sysDept.findMany.mockResolvedValueOnce([
+      { deptId: BigInt(10), ancestors: "0" },
+      { deptId: BigInt(11), ancestors: "0,5" },
+    ]);
+
+    await expect(
+      areDeptsInDataScopeInTx([BigInt(11)], USER, tx),
+    ).resolves.toEqual([false]);
+    expect(tx.sysDept.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("scope=4 本部门即使不在事务内部门列表中也应允许", async () => {
+    const tx = createPrisma([{ roleId: BigInt(2), dataScope: 4 }]);
+    tx.sysDept.findMany.mockResolvedValue([
+      { deptId: BigInt(11), ancestors: "0,10" },
+    ]);
+
+    await expect(
+      areDeptsInDataScopeInTx([BigInt(10), BigInt(11)], USER, tx),
+    ).resolves.toEqual([true, true]);
   });
 });
 

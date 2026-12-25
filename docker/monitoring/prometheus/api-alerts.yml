@@ -140,7 +140,7 @@ groups:
           severity: critical
         annotations:
           summary: "操作日志出现彻底丢失（{{ $labels.instance }}）"
-          description: "10 分钟内 operation_log_lost_total 有增量。检查 spool 目录空间/权限、进程崩溃时间点、操作日志队列与死信写入；详见 README 的操作日志持久性说明。"
+          description: "10 分钟内 operation_log_lost_total 有增量。检查 spool 目录空间/权限、进程崩溃时间点、操作日志队列与死信写入；详见 docs/guides/observability.md 的操作日志持久性说明。"
 
       - alert: UniplateOperationLogDeadLetter
         expr: increase(operation_log_dead_letter_total{job="uniplate-api"}[10m]) > 0

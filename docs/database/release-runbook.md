@@ -15,7 +15,7 @@
 - **发布 tag**：从干净工作树取提交短 SHA，推荐 12 位：`IMAGE_TAG=$(git rev-parse --short=12 HEAD)`（7–40 位小写十六进制）。staging 与生产共用 Docker daemon 时用 `<YYYYMMDD>-<短 SHA>` 区分（两者都算发布 tag）。
 - **镜像保留**：每个镜像仓库保留最近 **3** 个发布 tag（当前版 + 最近两版可回滚），可用 `--keep N` 或 `IMAGE_RETENTION_KEEP` 调整。`latest`、`smoke`、`*-verify` 等临时 tag 不参与自动清理；被任何容器引用的镜像一律跳过。**只在发布验证通过、确认无需回滚到更早版本后清理**（`pnpm docker:prune`）。
 - **项目隔离**：compose 默认项目名取目录名，默认目录名 `uniplate`。同机演练 / staging 必须用独立目录或 `-p <project>`、独立 env 文件、独立端口与 `POSTGRES_WAL_ARCHIVE_DIR`、独立卷；`prod` 与 `staging` 共用 daemon 会互相覆盖同名镜像（staging 优先独立 daemon）。
-- **双实例滚动（#358）**：API 以 `api-blue` / `api-green` 两个常驻槽位运行（`docker-compose.prod.yml` 的 `x-api-common` 锚点共享配置，各自挂独立 spool 卷 `operation_log_spool_blue` / `operation_log_spool_green`），nginx upstream 对二者做被动健康检查与重试（`max_fails=1 fail_timeout=5s`）。发布/回滚用 `scripts/rolling-deploy.sh` 按 blue → green 逐个重建槽位，每次只摘除一个槽位，任一槽位失败时另一槽位继续服务。每个槽位就绪后等待 `ROLLOUT_SETTLE_SECONDS`（默认 6 秒，必须大于 nginx `fail_timeout=5s`）再重建下一槽位，避免 nginx 仍把刚恢复的槽位视为 failed 时停掉另一槽位造成短暂 502。运行时灰度/功能开关见 README「运行时功能开关（Feature Flag）」；本地零 5xx 验证：`bash scripts/rolling-restart-check.sh`（或 `pnpm check:rolling`）。
+- **双实例滚动（#358）**：API 以 `api-blue` / `api-green` 两个常驻槽位运行（`docker-compose.prod.yml` 的 `x-api-common` 锚点共享配置，各自挂独立 spool 卷 `operation_log_spool_blue` / `operation_log_spool_green`），nginx upstream 对二者做被动健康检查与重试（`max_fails=1 fail_timeout=5s`）。发布/回滚用 `scripts/rolling-deploy.sh` 按 blue → green 逐个重建槽位，每次只摘除一个槽位，任一槽位失败时另一槽位继续服务。每个槽位就绪后等待 `ROLLOUT_SETTLE_SECONDS`（默认 6 秒，必须大于 nginx `fail_timeout=5s`）再重建下一槽位，避免 nginx 仍把刚恢复的槽位视为 failed 时停掉另一槽位造成短暂 502。运行时灰度/功能开关见 [功能开关文档](../guides/feature-flags.md)；本地零 5xx 验证：`bash scripts/rolling-restart-check.sh`（或 `pnpm check:rolling`）。
 
 以下命令默认在**发布目录**执行，并先加载发布变量（只放终端变量，不改仓库文件）：
 

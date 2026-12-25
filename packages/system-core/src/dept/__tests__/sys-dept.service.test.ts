@@ -32,6 +32,15 @@ const mockPrisma = {
   sysUser: {
     count: vi.fn(),
   },
+  sysUserRole: {
+    findMany: vi.fn(),
+  },
+  sysRole: {
+    findMany: vi.fn(),
+  },
+  sysRoleDept: {
+    findMany: vi.fn(),
+  },
   $queryRaw: vi.fn(),
   $executeRaw: vi.fn(),
   $transaction: vi.fn(),
@@ -576,6 +585,12 @@ describe("SysDeptService", () => {
             ? Promise.resolve({ dataScope: 3, deptIds: [] })
             : factory(),
       );
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 3 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
     });
 
     it("非超管不能创建顶级部门", async () => {
@@ -620,6 +635,164 @@ describe("SysDeptService", () => {
       await expect(service.remove(BigInt(3), deptManager)).rejects.toThrow(
         "无权删除",
       );
+    });
+
+    it("拿锁后应按事务内角色重新校验创建范围", async () => {
+      // 事务外缓存仍允许父部门 3，事务内角色已变为本部门范围（仅 deptId=2）
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) =>
+          key.startsWith("cache:datascope:")
+            ? Promise.resolve({ dataScope: 2, deptIds: ["3"] })
+            : factory(),
+      );
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 3 },
+      ]);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+
+      await expect(
+        service.create({ deptName: "越权", parentId: "3" }, deptManager),
+      ).rejects.toThrow("无权创建");
+      expect(mockPrisma.sysDept.create).not.toHaveBeenCalled();
+      // 事务内复查在部门树锁之后
+      const lockIndex = mockPrisma.$queryRaw.mock.calls.findIndex((call) =>
+        (call[0] as string[]).join("").includes("pg_advisory_xact_lock"),
+      );
+      expect(lockIndex).toBeGreaterThanOrEqual(0);
+      const lockOrder = mockPrisma.$queryRaw.mock.invocationCallOrder[lockIndex];
+      const roleQueryOrder =
+        mockPrisma.sysUserRole.findMany.mock.invocationCallOrder[0];
+      if (lockOrder === undefined || roleQueryOrder === undefined) {
+        throw new Error("缺少加锁或角色查询的调用顺序");
+      }
+      expect(lockOrder).toBeLessThan(roleQueryOrder);
+    });
+
+    it("非超管在事务内部门范围内仍可创建子部门", async () => {
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 3 },
+      ]);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        ancestors: "0",
+        status: 1,
+      });
+      mockPrisma.sysDept.create.mockResolvedValue({ deptId: 9n });
+
+      await service.create({ deptName: "研发", parentId: "2" }, deptManager);
+
+      expect(mockPrisma.sysDept.create).toHaveBeenCalled();
+    });
+
+    it("部门移出数据范围后即使缓存未失效也应按事务内 ancestors 拒绝更新", async () => {
+      // 缓存仍认为部门 3 位于本部门 2 的子树下（scope=4）
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) => {
+          if (key.startsWith("cache:datascope:")) {
+            return Promise.resolve({ dataScope: 4, deptIds: [] });
+          }
+          if (key === "cache:depts:flat") {
+            return Promise.resolve([
+              { deptId: "2", ancestors: "0" },
+              { deptId: "3", ancestors: "0,2" },
+            ]);
+          }
+          return factory();
+        },
+      );
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(3),
+        deptName: "市场",
+        parentId: BigInt(2),
+        ancestors: "0,2",
+        status: 1,
+      });
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
+      // 并发管理员已把部门 3 移到部门 5 下
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 4 },
+      ]);
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2), ancestors: "0" },
+        { deptId: BigInt(3), ancestors: "0,5" },
+      ]);
+
+      await expect(
+        service.update(BigInt(3), { deptName: "越权改名" }, deptManager),
+      ).rejects.toThrow("无权更新");
+      expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
+    });
+
+    it("新父部门移出数据范围后应按事务内范围拒绝移动", async () => {
+      // 缓存允许操作者（scope=2）使用部门 2 与 3
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) =>
+          key.startsWith("cache:datascope:")
+            ? Promise.resolve({ dataScope: 2, deptIds: ["2", "3"] })
+            : factory(),
+      );
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(2),
+        deptName: "研发",
+        parentId: BigInt(1),
+        ancestors: "0,1",
+        status: 1,
+      });
+      mockPrisma.sysDept.findFirst.mockResolvedValue(null);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
+      // 并发管理员已收回部门 3 的自定义数据权限
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 2 },
+      ]);
+      mockPrisma.sysRoleDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2) },
+      ]);
+
+      await expect(
+        service.update(BigInt(2), { parentId: "3" }, deptManager),
+      ).rejects.toThrow("无权更新");
+      expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
+    });
+
+    it("删除前应按事务内范围复查，缓存过期时拒绝越权删除", async () => {
+      mockCache.getOrSetVersioned.mockImplementation(
+        (key: string, _versionKey: string, factory: () => Promise<any>) => {
+          if (key.startsWith("cache:datascope:")) {
+            return Promise.resolve({ dataScope: 4, deptIds: [] });
+          }
+          if (key === "cache:depts:flat") {
+            return Promise.resolve([
+              { deptId: "2", ancestors: "0" },
+              { deptId: "3", ancestors: "0,2" },
+            ]);
+          }
+          return factory();
+        },
+      );
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(3),
+        ancestors: "0,2",
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ dept_id: BigInt(3) }]);
+      mockPrisma.sysUserRole.findMany.mockResolvedValue([{ roleId: BigInt(2) }]);
+      mockPrisma.sysRole.findMany.mockResolvedValue([
+        { roleId: BigInt(2), dataScope: 4 },
+      ]);
+      mockPrisma.sysDept.findMany.mockResolvedValue([
+        { deptId: BigInt(2), ancestors: "0" },
+        { deptId: BigInt(3), ancestors: "0,5" },
+      ]);
+
+      await expect(service.remove(BigInt(3), deptManager)).rejects.toThrow(
+        "无权删除",
+      );
+      expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
     });
 
     it("list 非超管应仅返回可见部门及其祖先", async () => {
