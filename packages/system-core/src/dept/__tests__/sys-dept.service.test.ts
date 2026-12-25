@@ -292,6 +292,8 @@ describe("SysDeptService", () => {
         deptId: BigInt(1),
         ancestors: "0",
       });
+      // 行锁查询（SELECT status ... FOR UPDATE）默认返回启用状态
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
     });
 
     it("有子部门时应拒绝停用", async () => {
@@ -304,6 +306,42 @@ describe("SysDeptService", () => {
       await expect(
         service.update(BigInt(1), { status: 0 }, adminUser),
       ).rejects.toThrow("不能停用该部门");
+    });
+
+    it("并发启用后应基于锁内最新状态拦截停用", async () => {
+      // 事务外预读为停用，拿锁时已被并发请求启用
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(1),
+        status: 0,
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
+      mockPrisma.sysDept.count.mockResolvedValue(2);
+
+      await expect(
+        service.update(BigInt(1), { status: 0 }, adminUser),
+      ).rejects.toThrow("有 2 个子部门，不能停用该部门");
+      expect(mockPrisma.sysDept.update).not.toHaveBeenCalled();
+    });
+
+    it("锁内状态由启用变为停用时应按新值失效结构缓存", async () => {
+      // 事务外预读为停用，拿锁时已被并发请求启用
+      mockPrisma.sysDept.findUnique.mockResolvedValue({
+        deptId: BigInt(1),
+        status: 0,
+      });
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
+      mockPrisma.sysDept.count.mockResolvedValue(0);
+      mockPrisma.sysUser.count.mockResolvedValue(0);
+      mockPrisma.sysDept.update.mockResolvedValue({});
+      mockCache.invalidateFor.mockClear();
+
+      await service.update(BigInt(1), { status: 0 }, adminUser);
+
+      expect(mockCache.invalidateFor).toHaveBeenCalledWith({
+        entity: "dept",
+        id: BigInt(1),
+        fields: ["structure"],
+      });
     });
 
     it("有用户绑定时应拒绝停用", async () => {
@@ -337,7 +375,7 @@ describe("SysDeptService", () => {
         .mockResolvedValueOnce({ deptId: BigInt(1), ancestors: "0" })
         .mockResolvedValueOnce({ ancestors: "0,005", status: 1 });
       mockPrisma.sysDept.update.mockResolvedValue({});
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
 
       await service.update(BigInt(1), { parentId: "007" }, adminUser);
 
@@ -375,7 +413,7 @@ describe("SysDeptService", () => {
     it("parentId 变更时应调用 updateChildAncestors", async () => {
       mockPrisma.sysDept.findUnique.mockResolvedValue({ ancestors: "0", status: 1 });
       mockPrisma.sysDept.update.mockResolvedValue({});
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
       mockPrisma.sysDept.findMany.mockResolvedValue([]);
       await service.update(BigInt(2), { parentId: "1" }, adminUser);
       const lockIndex = mockPrisma.$queryRaw.mock.calls.findIndex((call) =>
@@ -413,7 +451,7 @@ describe("SysDeptService", () => {
     it("纯字段更新也应走同一事务并持有部门树锁", async () => {
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.update.mockResolvedValue({});
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
 
       await service.update(BigInt(1), { deptName: "研发中心" }, adminUser);
 
@@ -434,7 +472,7 @@ describe("SysDeptService", () => {
       });
       mockPrisma.sysDept.findFirst.mockResolvedValue(null);
       mockPrisma.sysDept.update.mockResolvedValue({});
-      mockPrisma.$queryRaw.mockResolvedValue([]);
+      mockPrisma.$queryRaw.mockResolvedValue([{ status: 1 }]);
       mockPrisma.sysDept.findMany.mockResolvedValue([]);
 
       await service.update(BigInt(1), { parentId: "2" }, adminUser);
