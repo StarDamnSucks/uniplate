@@ -39,6 +39,7 @@ import {
   normalizeAncestors,
 } from "./dept-utils";
 import {
+  areDeptsInDataScopeInTx,
   isDeptInDataScope,
   resolveVisibleDeptIds,
 } from "../rbac/data-scope-resolver";
@@ -120,6 +121,31 @@ export class SysDeptService {
     if (!allowed) {
       throw new ForbiddenException({ code: ERROR_CODES.DEPT_FORBIDDEN, message: `无权${action}数据权限范围外的部门` });
     }
+  }
+
+  /**
+   * 部门树锁之后基于事务客户端复查数据权限范围
+   *
+   * 事务外预检走缓存；若另一管理员在这期间把目标部门或新父部门移出
+   * 操作者范围，全局权限缓存版本要到对方提交后才递增，等锁者可能仍读到
+   * 旧缓存。这里按事务内角色关联与当前 ancestors 重算，失败沿用原
+   * ForbiddenException，防止跨出数据范围写部门树。
+   *
+   * @param tx - Prisma 事务客户端（已持有部门树 advisory lock）
+   * @param deptIds - 需要仍在操作者范围内的部门 ID
+   * @param currentUser - 当前登录用户
+   * @param action - 操作名称（用于错误消息）
+   */
+  private async assertDeptsInScopeInTx(
+    tx: Prisma.TransactionClient,
+    deptIds: bigint[],
+    currentUser: CurrentUser,
+    action: "创建" | "更新" | "删除",
+  ): Promise<void> {
+    if (currentUser.isAdmin) return;
+    const allowed = await areDeptsInDataScopeInTx(deptIds, currentUser, tx);
+    if (allowed.every(Boolean)) return;
+    throw new ForbiddenException({ code: ERROR_CODES.DEPT_FORBIDDEN, message: `无权${action}数据权限范围外的部门` });
   }
 
   /**
@@ -232,6 +258,7 @@ export class SysDeptService {
       const result = await this.prisma.$transaction(async (tx) => {
         // 锁住整棵树，保证重复校验、父读取与 ancestors 计算使用同一快照
         await lockDeptTree(tx);
+        await this.assertDeptsInScopeInTx(tx, [parentId], currentUser, "创建");
 
         // 校验同级部门名称唯一性
         const existing = await tx.sysDept.findFirst({
@@ -368,6 +395,13 @@ export class SysDeptService {
         if (!locked) {
           throw new NotFoundException({ code: ERROR_CODES.DEPT_NOT_FOUND, message: "部门不存在" });
         }
+        // 目标部门与新父部门都必须在操作者最新数据范围内
+        await this.assertDeptsInScopeInTx(
+          tx,
+          newParentId !== undefined ? [id, newParentId] : [id],
+          currentUser,
+          "更新",
+        );
         const disabling = data.status === 0 && locked.status !== 0;
 
         if (disabling) {
@@ -455,6 +489,7 @@ export class SysDeptService {
         if (locked.length === 0) {
           throw new NotFoundException({ code: ERROR_CODES.DEPT_NOT_FOUND, message: "部门不存在" });
         }
+        await this.assertDeptsInScopeInTx(tx, [id], currentUser, "删除");
 
         // 检查是否有子部门
         const childDeptCount = await tx.sysDept.count({
