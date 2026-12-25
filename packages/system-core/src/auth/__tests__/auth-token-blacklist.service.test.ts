@@ -3,9 +3,11 @@
  */
 
 import { Logger } from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
 import { CACHE_TTL } from "@uniplate/server-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthTokenBlacklistService } from "../auth-token-blacklist.service";
+import { JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from "../jwt-config";
 
 function createRedis() {
   return {
@@ -14,8 +16,8 @@ function createRedis() {
   };
 }
 
-function createService(decode: (token: string) => unknown) {
-  const jwt = { decode: vi.fn(decode) };
+function createService(verify: (token: string) => unknown) {
+  const jwt = { verify: vi.fn(verify) };
   const redis = createRedis();
   const service = new AuthTokenBlacklistService(jwt as never, redis as never);
   return { service, jwt, redis };
@@ -35,10 +37,14 @@ describe("AuthTokenBlacklistService", () => {
   });
 
   it("应只存 SHA-256 哈希并以 Token 剩余有效期作为 TTL（精确、无抖动）", async () => {
-    const { service, redis } = createService(() => ({ exp: NOW + 300 }));
+    const { service, jwt, redis } = createService(() => ({ exp: NOW + 300 }));
 
     await service.blacklistAccessToken("raw-token");
 
+    // 必须走验签（带 ignoreExpiration），不能只 decode 信任伪造的 exp
+    expect(jwt.verify).toHaveBeenCalledWith("raw-token", {
+      ignoreExpiration: true,
+    });
     expect(redis.set).toHaveBeenCalledWith(
       expect.stringMatching(/^auth:blacklist:[0-9a-f]{64}$/),
       "1",
@@ -75,10 +81,86 @@ describe("AuthTokenBlacklistService", () => {
     const invalid = createService(() => null);
     await invalid.service.blacklistAccessToken("invalid");
     expect(invalid.redis.set).not.toHaveBeenCalled();
+
+    const nanExp = createService(() => ({ exp: Number.NaN }));
+    await nanExp.service.blacklistAccessToken("nan-exp");
+    expect(nanExp.redis.set).not.toHaveBeenCalled();
+  });
+
+  it("验签失败的伪造 Token 不应写入黑名单，也不应打错误日志", async () => {
+    const error = vi
+      .spyOn(Logger.prototype, "error")
+      .mockImplementation(() => {});
+    const { service, redis } = createService(() => {
+      throw new Error("invalid signature");
+    });
+
+    await expect(
+      service.blacklistAccessToken("forged-token"),
+    ).resolves.toBeUndefined();
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("Refresh Token 不应写入 Access Token 黑名单", async () => {
+    const { service, redis } = createService(() => ({
+      exp: NOW + 604800,
+      jti: "refresh-jti",
+      tokenType: "refresh",
+    }));
+
+    await service.blacklistAccessToken("refresh-token");
+
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it("真实 JwtService：错密钥签发的大 exp 伪造 Token 被拒绝，真 Token 正常拉黑", async () => {
+    const options = {
+      signOptions: {
+        algorithm: JWT_ALGORITHM as "HS256",
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE,
+      },
+      verifyOptions: {
+        algorithms: [JWT_ALGORITHM as "HS256"],
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE,
+      },
+    };
+    const jwt = new JwtService({
+      secret: "test-secret-for-blacklist-449",
+      ...options,
+    });
+    const forgedJwt = new JwtService({
+      secret: "wrong-secret-for-blacklist-449",
+      ...options,
+    });
+    const redis = createRedis();
+    const service = new AuthTokenBlacklistService(jwt, redis as never);
+
+    const forged = forgedJwt.sign(
+      { sub: "1", tokenType: "access" },
+      { expiresIn: 2147483647 },
+    );
+    await service.blacklistAccessToken(forged);
+    expect(redis.set).not.toHaveBeenCalled();
+
+    const legit = jwt.sign(
+      { sub: "1", tokenType: "access" },
+      { expiresIn: 300 },
+    );
+    await service.blacklistAccessToken(legit);
+    expect(redis.set).toHaveBeenCalledWith(
+      expect.stringMatching(/^auth:blacklist:[0-9a-f]{64}$/),
+      "1",
+      300,
+    );
   });
 
   it("Redis 写入失败应告警但不抛出", async () => {
-    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    const error = vi
+      .spyOn(Logger.prototype, "error")
+      .mockImplementation(() => {});
     const { service, redis } = createService(() => ({
       exp: NOW + 300,
     }));
@@ -87,10 +169,7 @@ describe("AuthTokenBlacklistService", () => {
     await expect(
       service.blacklistAccessToken("raw-token"),
     ).resolves.toBeUndefined();
-    expect(error).toHaveBeenCalledWith(
-      "Token 黑名单写入失败",
-      "redis down",
-    );
+    expect(error).toHaveBeenCalledWith("Token 黑名单写入失败", "redis down");
   });
 
   it("hashToken 应对相同输入稳定且不包含原文", () => {
@@ -107,25 +186,25 @@ describe("AuthTokenBlacklistService", () => {
     const { service, redis } = createService(() => null);
     redis.get.mockResolvedValue("1");
 
-    await expect(
-      service.isAccessTokenBlacklisted("raw-token"),
-    ).resolves.toBe(true);
+    await expect(service.isAccessTokenBlacklisted("raw-token")).resolves.toBe(
+      true,
+    );
     expect(redis.get).toHaveBeenCalledWith(
       `auth:blacklist:${service.hashToken("raw-token")}`,
     );
 
     redis.get.mockResolvedValue(null);
-    await expect(
-      service.isAccessTokenBlacklisted("raw-token"),
-    ).resolves.toBe(false);
+    await expect(service.isAccessTokenBlacklisted("raw-token")).resolves.toBe(
+      false,
+    );
   });
 
   it("查询黑名单读取失败时应向上抛出，交由调用方拒绝撤销", async () => {
     const { service, redis } = createService(() => null);
     redis.get.mockRejectedValue(new Error("redis down"));
 
-    await expect(
-      service.isAccessTokenBlacklisted("raw-token"),
-    ).rejects.toThrow("redis down");
+    await expect(service.isAccessTokenBlacklisted("raw-token")).rejects.toThrow(
+      "redis down",
+    );
   });
 });
