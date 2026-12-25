@@ -438,6 +438,40 @@ describe("SysMenuService", () => {
       );
       expect(mockPrisma.sysMenu.create).toHaveBeenCalled();
     });
+
+    it("父节点校验与创建应在同一树锁事务内完成", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        menuType: 0,
+        status: 1,
+      });
+      mockPrisma.sysMenu.create.mockResolvedValue({ menuId: 2 });
+
+      await service.create(
+        { menuName: "子菜单", parentId: "1" },
+        adminUser,
+      );
+
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.sysMenu.findUnique).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+      });
+      expect(mockPrisma.sysMenu.create).toHaveBeenCalled();
+    });
+
+    it("不能将菜单创建到按钮类型父节点下", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        menuType: 2,
+        status: 1,
+      });
+
+      await expect(
+        service.create({ menuName: "子菜单", parentId: "1" }, adminUser),
+      ).rejects.toThrow("按钮类型菜单不能作为父节点");
+      expect(mockPrisma.sysMenu.create).not.toHaveBeenCalled();
+    });
   });
 
   describe("update", () => {
@@ -737,6 +771,50 @@ describe("SysMenuService", () => {
       await expect(
         service.update(BigInt(1), { parentId: null as never }, adminUser),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it("有子菜单的节点不能改为按钮类型", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        menuType: 0,
+      });
+      mockPrisma.sysMenu.count.mockResolvedValue(2);
+
+      await expect(
+        service.update(BigInt(1), { menuType: 2 }, adminUser),
+      ).rejects.toThrow("存在子菜单，不能改为按钮类型");
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+    });
+
+    it("无子菜单的节点可以改为按钮类型", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        menuType: 1,
+      });
+      mockPrisma.sysMenu.count.mockResolvedValue(0);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { menuType: 2 }, adminUser);
+
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+        data: { menuType: 2 },
+      });
+    });
+
+    it("按钮类型节点修改其他字段时不查询子菜单计数", async () => {
+      mockPrisma.sysMenu.findUnique.mockResolvedValue({
+        menuId: BigInt(1),
+        menuType: 2,
+      });
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+
+      await service.update(BigInt(1), { menuType: 2, menuName: "改名" }, adminUser);
+
+      expect(mockPrisma.sysMenu.count).not.toHaveBeenCalled();
+      expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
     });
   });
 
