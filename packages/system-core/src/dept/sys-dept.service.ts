@@ -319,10 +319,6 @@ export class SysDeptService {
       }
     }
 
-    // 停用部门前必须在同一事务内复查子部门/用户，并持有部门行锁与树 advisory lock；
-    // 否则并发创建子部门或分配用户会在计数之后挂入，留下「停用部门下仍有活跃节点」。
-    const disabling = data.status === 0 && existingDept.status !== 0;
-
     // 同级部门名称唯一性预检（仅未删除记录，数据库部分唯一索引兜底并发）
     if (data.deptName !== undefined || data.parentId !== undefined) {
       const effectiveParentId =
@@ -356,21 +352,23 @@ export class SysDeptService {
       updateData.parentId = newParentId;
     }
 
-    // 结构变更（移动部门）或停用会影响其他人的数据范围，需要全局失效权限缓存；
-    // 纯字段变更（改名/排序/负责人/联系方式/启用）只失效部门名称缓存，
-    // 否则改一次电话就会让全站用户的权限缓存同时失效，形成惊群。
-    const structureChanged = newParentId !== undefined || disabling;
-
     // 统一走一条事务路径：锁、检查、自身更新与子部门更新必须原子完成。
-    const updated = await this.prisma
+    const { result: updated, structureChanged } = await this.prisma
       .$transaction(async (tx) => {
         await lockDeptTree(tx);
 
         // 行锁与树 advisory lock 一起使用：并发创建子部门/分配用户
         // 会在触发器/外键检查处等待，计数不会在更新前过期。
-        await tx.$queryRaw`
-          SELECT dept_id FROM sys_dept WHERE dept_id = ${id} FOR UPDATE
+        // 必须在拿锁后重读最新 status：停用守卫与缓存失效范围都要按
+        // 事务内状态判定，不能用事务外预读值（并发启用后可绕过守卫）。
+        const lockedRows = await tx.$queryRaw<Array<{ status: number }>>`
+          SELECT status FROM sys_dept WHERE dept_id = ${id} FOR UPDATE
         `;
+        const locked = lockedRows[0];
+        if (!locked) {
+          throw new NotFoundException({ code: ERROR_CODES.DEPT_NOT_FOUND, message: "部门不存在" });
+        }
+        const disabling = data.status === 0 && locked.status !== 0;
 
         if (disabling) {
           const childCount = await tx.sysDept.count({
@@ -406,7 +404,14 @@ export class SysDeptService {
         if (ancestors !== undefined) {
           await updateChildAncestors(tx, id, ancestors);
         }
-        return result;
+
+        // 结构变更（移动部门）或停用会影响其他人的数据范围，需要全局失效权限缓存；
+        // 纯字段变更（改名/排序/负责人/联系方式/启用）只失效部门名称缓存，
+        // 否则改一次电话就会让全站用户的权限缓存同时失效，形成惊群。
+        return {
+          result,
+          structureChanged: newParentId !== undefined || disabling,
+        };
       })
       .catch((e: unknown) =>
         handlePrismaError(e, { uniqueMessage: "同级部门名称已存在" }),
