@@ -73,6 +73,24 @@ export class SysMenuService {
   ) {}
 
   /**
+   * 获取菜单树事务级 advisory lock
+   *
+   * 与 sys_menu 的 STATEMENT 级触发器使用同一锁键，必须在任何行锁之前
+   * 获取，串行化父子校验、类型切换与删除等菜单树写入。
+   *
+   * @param tx - Prisma 事务客户端
+   */
+  private async lockMenuTree(tx: Prisma.TransactionClient): Promise<void> {
+    // 显式 lock_timeout，避免并发写树时无限等待；包一层子查询是因为
+    // pg_advisory_xact_lock 返回 void，Prisma 无法反序列化。
+    await tx.$queryRaw`SELECT set_config('lock_timeout', '5s', true) AS applied`;
+    await tx.$queryRaw`
+      SELECT 1 AS locked
+      FROM (SELECT pg_advisory_xact_lock(hashtext('sys_menu_tree')::bigint)) AS lock
+    `;
+  }
+
+  /**
    * 获取菜单树
    *
    * 查询所有已启用的菜单，通过 buildTree 基于 parentId 构建层级结构，
@@ -230,38 +248,44 @@ export class SysMenuService {
       }
     }
 
-    // 校验父菜单是否存在（parentId 为 "0" 或 undefined 表示顶级菜单）
-    if (data.parentId && data.parentId !== "0") {
-      const parent = await this.prisma.sysMenu.findUnique({
-        where: { menuId: BigInt(data.parentId) },
-      });
-      if (!parent) {
-        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
-      }
-      if (parent.menuType === 2) {
-        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "按钮类型菜单不能作为父节点" });
-      }
-      if (parent.status !== 1) {
-        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单已停用，不能在其下创建子菜单" });
-      }
-    }
-
     // H1: 先写库，成功后再删缓存，避免 TOCTOU 竞态
     let result;
     try {
-      result = await this.prisma.sysMenu.create({
-        data: {
-          menuName: data.menuName,
-          menuType: data.menuType ?? 0,
-          orderNum: data.orderNum ?? 0,
-          routerName: data.routerName || "",
-          parentId: BigInt(data.parentId || "0"),
-          ...(data.path !== undefined ? { path: data.path } : {}),
-          ...(data.permission !== undefined ? { permission: data.permission } : {}),
-          metaInfo: data.metaInfo || "{}",
-          status: data.status ?? 1,
-          ...(data.remark !== undefined ? { remark: data.remark } : {}),
-        },
+      result = await this.prisma.$transaction(async (tx) => {
+        // 父节点校验与插入必须在同一树锁事务内：否则并发把父节点改成
+        // 按钮/停用或删除后，这里仍会按旧状态插入子菜单。
+        await this.lockMenuTree(tx);
+
+        // 校验父菜单是否存在（parentId 为 "0" 或 undefined 表示顶级菜单）
+        if (data.parentId && data.parentId !== "0") {
+          const parent = await tx.sysMenu.findUnique({
+            where: { menuId: BigInt(data.parentId) },
+          });
+          if (!parent) {
+            throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单不存在" });
+          }
+          if (parent.menuType === 2) {
+            throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "按钮类型菜单不能作为父节点" });
+          }
+          if (parent.status !== 1) {
+            throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单已停用，不能在其下创建子菜单" });
+          }
+        }
+
+        return tx.sysMenu.create({
+          data: {
+            menuName: data.menuName,
+            menuType: data.menuType ?? 0,
+            orderNum: data.orderNum ?? 0,
+            routerName: data.routerName || "",
+            parentId: BigInt(data.parentId || "0"),
+            ...(data.path !== undefined ? { path: data.path } : {}),
+            ...(data.permission !== undefined ? { permission: data.permission } : {}),
+            metaInfo: data.metaInfo || "{}",
+            status: data.status ?? 1,
+            ...(data.remark !== undefined ? { remark: data.remark } : {}),
+          },
+        });
       });
     } catch (e: unknown) {
       handlePrismaError(e, {
@@ -362,10 +386,28 @@ export class SysMenuService {
     // H1: 先写库，成功后再删缓存，避免 TOCTOU 竞态
     let result;
     try {
-      result = await this.prisma.sysMenu.update({
-        where: { menuId: id },
-        data: updateData,
-      });
+      if (data.menuType === 2 && existing.menuType !== 2) {
+        // 目录/菜单改为按钮前，必须在树锁事务内确认没有子菜单：
+        // 按钮不能作为父节点，否则会留下无法再移动子菜单的按钮父容器。
+        result = await this.prisma.$transaction(async (tx) => {
+          await this.lockMenuTree(tx);
+          const childMenuCount = await tx.sysMenu.count({
+            where: { parentId: id },
+          });
+          if (childMenuCount > 0) {
+            throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "存在子菜单，不能改为按钮类型" });
+          }
+          return tx.sysMenu.update({
+            where: { menuId: id },
+            data: updateData,
+          });
+        });
+      } else {
+        result = await this.prisma.sysMenu.update({
+          where: { menuId: id },
+          data: updateData,
+        });
+      }
     } catch (e: unknown) {
       handlePrismaError(e, {
         uniqueMessage: "权限标识已存在",
@@ -418,13 +460,7 @@ export class SysMenuService {
       .$transaction(async (tx) => {
         // 与菜单树触发器的 advisory lock 一致：计数与删除在同一临界区内，
         // 避免「计数为 0 → 并发插入子菜单/角色关联 → 删除父菜单」留下孤儿。
-        // 与 dept 一致：显式 lock_timeout，避免并发写树下无限等待；
-        // 包一层子查询是因为 pg_advisory_xact_lock 返回 void，Prisma 无法反序列化。
-        await tx.$queryRaw`SELECT set_config('lock_timeout', '5s', true) AS applied`;
-        await tx.$queryRaw`
-          SELECT 1 AS locked
-          FROM (SELECT pg_advisory_xact_lock(hashtext('sys_menu_tree')::bigint)) AS lock
-        `;
+        await this.lockMenuTree(tx);
 
         // 检查是否有子菜单
         const childMenuCount = await tx.sysMenu.count({

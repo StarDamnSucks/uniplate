@@ -287,6 +287,57 @@ describe("菜单管理集成测试", () => {
         .send({ menuName: "x" });
       expect(r.status).toBe(404);
     });
+
+    it("有子菜单的节点改为按钮类型→400 且类型不变", async () => {
+      const parent = await prisma.sysMenu.create({
+        data: {
+          menuName: ts(),
+          menuType: 0,
+          orderNum: 1,
+          parentId: 0n,
+          status: 1,
+        },
+      });
+      await prisma.sysMenu.create({
+        data: {
+          menuName: ts(),
+          menuType: 1,
+          orderNum: 1,
+          parentId: parent.menuId,
+          status: 1,
+        },
+      });
+
+      const r = await request(app.getHttpServer())
+        .patch(`/sys-menus/${parent.menuId}`)
+        .send({ menuType: 2 });
+      expect(r.status).toBe(400);
+      const updated = await prisma.sysMenu.findUnique({
+        where: { menuId: parent.menuId },
+      });
+      expect(updated?.menuType).toBe(0);
+    });
+
+    it("无子菜单的节点可以改为按钮类型", async () => {
+      const m = await prisma.sysMenu.create({
+        data: {
+          menuName: ts(),
+          menuType: 1,
+          orderNum: 1,
+          parentId: 0n,
+          status: 1,
+        },
+      });
+
+      const r = await request(app.getHttpServer())
+        .patch(`/sys-menus/${m.menuId}`)
+        .send({ menuType: 2 });
+      expect(r.status).toBe(200);
+      const updated = await prisma.sysMenu.findUnique({
+        where: { menuId: m.menuId },
+      });
+      expect(updated?.menuType).toBe(2);
+    });
   });
 
   // ===================================================================
