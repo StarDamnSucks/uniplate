@@ -118,6 +118,8 @@ describe("SysMenuService", () => {
       mockCache as any,
     );
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockReset();
+    mockPrisma.$transaction.mockImplementation((fn: any) => fn(mockPrisma));
     mockPrisma.sysRole.findMany.mockImplementation((args: any) =>
       Promise.resolve(
         (args?.where?.roleId?.in ?? []).map((roleId: bigint) => ({ roleId })),
@@ -584,9 +586,109 @@ describe("SysMenuService", () => {
       ]);
       mockPrisma.sysMenu.update.mockResolvedValue({});
       await service.update(BigInt(2), { parentId: "999" }, adminUser);
-      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const ancestorQueries = mockPrisma.$queryRaw.mock.calls.filter(([sql]) =>
+        sqlText(sql).includes("WITH RECURSIVE ancestors"),
+      );
+      expect(ancestorQueries).toHaveLength(1);
       expect(mockPrisma.sysMenu.findUnique).toHaveBeenCalledTimes(1);
       expect(mockPrisma.sysMenu.update).toHaveBeenCalled();
+    });
+
+    it("移动菜单应在同一树锁事务内校验并写入", async () => {
+      const existing = {
+        menuId: BigInt(2),
+        menuType: 0,
+        status: 1,
+      };
+      mockPrisma.sysMenu.findUnique.mockResolvedValue(existing);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      // 模拟加锁前的旧快照：目标父节点当时已停用；拿锁后的最新状态是启用。
+      mockPrisma.$queryRaw.mockResolvedValue([
+        {
+          menu_id: 10n,
+          parent_id: 0n,
+          menu_type: 1,
+          status: 0,
+          depth: 1,
+          is_cycle: false,
+        },
+      ]);
+      const events: string[] = [];
+      const txQueryRaw = vi.fn(async (sql: unknown) => {
+        const text = sqlText(sql);
+        if (text.includes("pg_advisory_xact_lock")) events.push("lock");
+        if (!text.includes("WITH RECURSIVE ancestors")) return [];
+        events.push("parent");
+        return [
+          {
+            menu_id: 10n,
+            parent_id: 0n,
+            menu_type: 1,
+            status: 1,
+            depth: 1,
+            is_cycle: false,
+          },
+        ];
+      });
+      const txUpdate = vi.fn(async () => {
+        events.push("write");
+        return { menuId: BigInt(2) };
+      });
+      const tx = {
+        $queryRaw: txQueryRaw,
+        sysMenu: {
+          findUnique: vi.fn().mockResolvedValue(existing),
+          count: vi.fn().mockResolvedValue(0),
+          update: txUpdate,
+        },
+      };
+      mockPrisma.$transaction.mockImplementationOnce(async (fn: any) =>
+        fn(tx),
+      );
+
+      await service.update(BigInt(2), { parentId: "10" }, adminUser);
+
+      expect(events).toEqual(["lock", "parent", "write"]);
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledWith({
+        where: { menuId: BigInt(2) },
+        data: { parentId: BigInt(10) },
+      });
+    });
+
+    it("停用父节点的更新也应持有菜单树锁", async () => {
+      const existing = { menuId: BigInt(1), menuType: 0, status: 1 };
+      mockPrisma.sysMenu.findUnique.mockResolvedValue(existing);
+      mockPrisma.sysMenu.update.mockResolvedValue({});
+      const events: string[] = [];
+      const txQueryRaw = vi.fn(async (sql: unknown) => {
+        if (sqlText(sql).includes("pg_advisory_xact_lock")) events.push("lock");
+        return [];
+      });
+      const txUpdate = vi.fn(async () => {
+        events.push("write");
+        return { ...existing, status: 0 };
+      });
+      const tx = {
+        $queryRaw: txQueryRaw,
+        sysMenu: {
+          findUnique: vi.fn().mockResolvedValue(existing),
+          update: txUpdate,
+        },
+      };
+      mockPrisma.$transaction.mockImplementationOnce(async (fn: any) =>
+        fn(tx),
+      );
+
+      await service.update(BigInt(1), { status: 0 }, adminUser);
+
+      expect(events).toEqual(["lock", "write"]);
+      expect(mockPrisma.sysMenu.update).not.toHaveBeenCalled();
+      expect(txUpdate).toHaveBeenCalledWith({
+        where: { menuId: BigInt(1) },
+        data: { status: 0 },
+      });
     });
 
     it("应正确更新菜单字段", async () => {
