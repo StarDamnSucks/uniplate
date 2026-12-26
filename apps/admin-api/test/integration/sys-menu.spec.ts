@@ -341,6 +341,99 @@ describe("菜单管理集成测试", () => {
   });
 
   // ===================================================================
+  // 并发：停用父节点 vs 移动子菜单
+  // ===================================================================
+
+  describe("并发：停用父节点与移动子菜单", () => {
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    /** 等待请求阻塞在菜单树 advisory lock 上，避免依赖固定睡眠时间 */
+    async function waitForMenuTreeLockWaiter() {
+      for (let i = 0; i < 100; i++) {
+        const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+          SELECT count(*)::int AS count
+          FROM pg_locks l
+          JOIN pg_database d ON d.oid = l.database
+          WHERE d.datname = current_database()
+            AND l.locktype = 'advisory'
+            AND NOT l.granted
+        `;
+        if ((rows[0]?.count ?? 0) >= 1) return;
+        await sleep(50);
+      }
+      throw new Error("等待菜单树 advisory lock 阻塞超时");
+    }
+
+    it("停用父节点提交后，等待中的移动应重新校验并拒绝", async () => {
+      const parent = await prisma.sysMenu.create({
+        data: {
+          menuName: ts(),
+          menuType: 0,
+          orderNum: 1,
+          parentId: 0n,
+          status: 1,
+        },
+      });
+      const child = await prisma.sysMenu.create({
+        data: {
+          menuName: ts(),
+          menuType: 0,
+          orderNum: 1,
+          parentId: 0n,
+          status: 1,
+        },
+      });
+
+      // 模拟停用事务：持有菜单树 advisory lock 并把父节点改为停用，暂不提交
+      let releaseDisable!: () => void;
+      const disableGate = new Promise<void>((resolve) => {
+        releaseDisable = resolve;
+      });
+      let markDisabled!: () => void;
+      const disabling = new Promise<void>((resolve) => {
+        markDisabled = resolve;
+      });
+      const disableTx = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`
+            SELECT 1 AS locked
+            FROM (SELECT pg_advisory_xact_lock(hashtext('sys_menu_tree')::bigint)) AS lock
+          `;
+          await tx.sysMenu.update({
+            where: { menuId: parent.menuId },
+            data: { status: 0 },
+          });
+          markDisabled();
+          await disableGate;
+        },
+        { timeout: 15_000, maxWait: 5_000 },
+      );
+      await disabling;
+
+      // 停用事务提交前发出移动：修复后应在拿锁阶段等待，提交后再读取父节点状态
+      const moving = request(app.getHttpServer())
+        .patch(`/sys-menus/${child.menuId}`)
+        .send({ parentId: String(parent.menuId) })
+        .then((res) => res);
+      try {
+        await waitForMenuTreeLockWaiter();
+      } finally {
+        releaseDisable();
+        await disableTx;
+      }
+      const response = await moving;
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain("不能把菜单移动到已停用的父菜单下");
+      const moved = await prisma.sysMenu.findUnique({
+        where: { menuId: child.menuId },
+      });
+      expect(moved?.parentId).toBe(0n);
+    });
+  });
+
+  // ===================================================================
   // Delete (Soft Delete)
   // ===================================================================
 

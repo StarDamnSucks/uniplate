@@ -307,6 +307,8 @@ export class SysMenuService {
    * 非超级管理员只能维护展示性字段：权限标识、状态、类型、路由路径、
    * 父级和元信息都会影响 RBAC 或前端入口，必须由超级管理员修改，避免
    * 持有 system:menu:edit 的角色改写自己已挂载菜单后提权或投放导航入口。
+   * 读取、校验与写入都在同一菜单树锁事务内完成，避免并发修改父节点
+   * 状态或类型后仍挂入子菜单。
    *
    * @param id - 菜单ID
    * @param data - 更新数据
@@ -314,101 +316,107 @@ export class SysMenuService {
    * @returns 更新后的菜单对象
    */
   async update(id: bigint, data: UpdateMenuDto, currentUser: CurrentUser) {
-    // 先确认菜单存在，避免菜单不存在时误报“父菜单不存在”
-    const existing = await findOrThrow(
-      (args: Prisma.SysMenuFindUniqueArgs) =>
-        this.prisma.sysMenu.findUnique(args),
-      { menuId: id },
-      "菜单",
-      undefined,
-      ERROR_CODES.MENU_NOT_FOUND,
-    );
-
-    if (!currentUser.isAdmin) {
-      // 与删除保持同一归属边界：非超管只能修改自己创建的菜单，
-      // 否则持有 system:menu:edit 的账号可以改名/改排序他人菜单。
-      const createdBySelf =
-        existing.creatorId != null &&
-        String(existing.creatorId) === currentUser.id;
-      if (!createdBySelf) {
-        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可修改该菜单" });
-      }
-
-      const changedSensitiveFields = [
-        data.permission !== undefined &&
-          (data.permission ?? null) !== (existing.permission ?? null) &&
-          "permission",
-        data.status !== undefined &&
-          data.status !== existing.status &&
-          "status",
-        data.menuType !== undefined &&
-          data.menuType !== existing.menuType &&
-          "menuType",
-        data.path !== undefined &&
-          (data.path ?? null) !== (existing.path ?? null) &&
-          "path",
-        data.metaInfo !== undefined &&
-          (data.metaInfo ?? null) !== (existing.metaInfo ?? null) &&
-          "metaInfo",
-        data.parentId !== undefined &&
-          String(data.parentId) !== String(existing.parentId) &&
-          "parentId",
-      ].filter((field): field is string => Boolean(field));
-      if (changedSensitiveFields.length > 0) {
-        throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: `仅超级管理员可修改菜单的 ${changedSensitiveFields.join("/")}` });
-      }
-    }
-
-    // 显式提取允许更新的字段，防止批量赋值攻击
-    const updateData = pickDefined(data, [
-      "menuName",
-      "menuType",
-      "orderNum",
-      "routerName",
-    ]) as Prisma.SysMenuUpdateInput;
-
-    if (data.parentId !== undefined) {
-      if (data.parentId === null) {
-        throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单ID不能为 null" });
-      }
-      const newParentId = BigInt(data.parentId);
-
-      // 防止将菜单设为自身的子菜单或子孙菜单（循环引用检测）
-      await this.validateMenuMove(id, newParentId);
-
-      updateData.parentId = newParentId;
-    }
-    // 剩余字段也使用 pickDefined 统一提取
-    Object.assign(
-      updateData,
-      pickDefined(data, ["path", "permission", "metaInfo", "status", "remark"]),
-    );
-
     // H1: 先写库，成功后再删缓存，避免 TOCTOU 竞态
     let result;
     try {
-      if (data.menuType === 2 && existing.menuType !== 2) {
-        // 目录/菜单改为按钮前，必须在树锁事务内确认没有子菜单：
-        // 按钮不能作为父节点，否则会留下无法再移动子菜单的按钮父容器。
-        result = await this.prisma.$transaction(async (tx) => {
-          await this.lockMenuTree(tx);
+      result = await this.prisma.$transaction(async (tx) => {
+        // 所有更新路径都必须持树锁：纯字段更新也可能停用父节点或改成
+        // 按钮类型，必须与 create/remove/移动在同一临界区串行化。
+        await this.lockMenuTree(tx);
+
+        // 拿锁后再读取目标菜单，权限判断与状态分支都基于最新数据；
+        // 先确认菜单存在，避免菜单不存在时误报“父菜单不存在”。
+        const existing = await findOrThrow(
+          (args: Prisma.SysMenuFindUniqueArgs) =>
+            tx.sysMenu.findUnique(args),
+          { menuId: id },
+          "菜单",
+          undefined,
+          ERROR_CODES.MENU_NOT_FOUND,
+        );
+
+        if (!currentUser.isAdmin) {
+          // 与删除保持同一归属边界：非超管只能修改自己创建的菜单，
+          // 否则持有 system:menu:edit 的账号可以改名/改排序他人菜单。
+          const createdBySelf =
+            existing.creatorId != null &&
+            String(existing.creatorId) === currentUser.id;
+          if (!createdBySelf) {
+            throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: "仅超级管理员可修改该菜单" });
+          }
+
+          const changedSensitiveFields = [
+            data.permission !== undefined &&
+              (data.permission ?? null) !== (existing.permission ?? null) &&
+              "permission",
+            data.status !== undefined &&
+              data.status !== existing.status &&
+              "status",
+            data.menuType !== undefined &&
+              data.menuType !== existing.menuType &&
+              "menuType",
+            data.path !== undefined &&
+              (data.path ?? null) !== (existing.path ?? null) &&
+              "path",
+            data.metaInfo !== undefined &&
+              (data.metaInfo ?? null) !== (existing.metaInfo ?? null) &&
+              "metaInfo",
+            data.parentId !== undefined &&
+              String(data.parentId) !== String(existing.parentId) &&
+              "parentId",
+          ].filter((field): field is string => Boolean(field));
+          if (changedSensitiveFields.length > 0) {
+            throw new ForbiddenException({ code: ERROR_CODES.MENU_FORBIDDEN, message: `仅超级管理员可修改菜单的 ${changedSensitiveFields.join("/")}` });
+          }
+        }
+
+        // 显式提取允许更新的字段，防止批量赋值攻击
+        const updateData = pickDefined(data, [
+          "menuName",
+          "menuType",
+          "orderNum",
+          "routerName",
+        ]) as Prisma.SysMenuUpdateInput;
+
+        if (data.parentId !== undefined) {
+          if (data.parentId === null) {
+            throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "父菜单ID不能为 null" });
+          }
+          const newParentId = BigInt(data.parentId);
+
+          // 父节点状态/类型与循环引用校验必须使用持锁后的事务客户端。
+          await this.validateMenuMove(tx, id, newParentId);
+
+          updateData.parentId = newParentId;
+        }
+        // 剩余字段也使用 pickDefined 统一提取
+        Object.assign(
+          updateData,
+          pickDefined(data, [
+            "path",
+            "permission",
+            "metaInfo",
+            "status",
+            "remark",
+          ]),
+        );
+
+        if (data.menuType === 2 && existing.menuType !== 2) {
+          // 目录/菜单改为按钮前，必须在树锁事务内确认没有子菜单：
+          // 按钮不能作为父节点，否则会留下无法再移动子菜单的按钮父容器。
           const childMenuCount = await tx.sysMenu.count({
             where: { parentId: id },
           });
           if (childMenuCount > 0) {
             throw new BadRequestException({ code: ERROR_CODES.MENU_BAD_REQUEST, message: "存在子菜单，不能改为按钮类型" });
           }
-          return tx.sysMenu.update({
-            where: { menuId: id },
-            data: updateData,
-          });
-        });
-      } else {
-        result = await this.prisma.sysMenu.update({
+        }
+
+        return tx.sysMenu.update({
           where: { menuId: id },
           data: updateData,
         });
-      }
+      });
     } catch (e: unknown) {
       handlePrismaError(e, {
         uniqueMessage: "权限标识已存在",
@@ -518,11 +526,13 @@ export class SysMenuService {
    *   拒绝而不是静默截断，避免「超过上限的合法层级跳过后半段校验」被脏数据利用
    * - `CYCLE` 子句兜住脏数据形成的环，避免递归无限展开
    *
+   * @param tx - 持有菜单树 advisory lock 的事务客户端
    * @param id - 当前菜单ID
    * @param newParentId - 目标父菜单ID
    * @throws BadRequestException 当父菜单是自身或子孙、层级超限、父节点不可用时抛出
    */
   private async validateMenuMove(
+    tx: Prisma.TransactionClient,
     id: bigint,
     newParentId: bigint,
   ): Promise<void> {
@@ -535,7 +545,7 @@ export class SysMenuService {
 
     // 深度条件放在递归项上：最多展开 MAX_MENU_DEPTH 行。
     // 祖先行数 + 1 就是移动后菜单的层级，因此行数达到上限即拒绝。
-    const ancestors = await this.prisma.$queryRaw<
+    const ancestors = await tx.$queryRaw<
       Array<{
         menu_id: bigint;
         parent_id: bigint;
