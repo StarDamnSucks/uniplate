@@ -24,7 +24,7 @@
     "@fontsource-variable/geist-mono": "5.3.0",
     "@hookform/resolvers": "^5.9.2",
     "@tanstack/react-table": "^8.21.3",
-    "@tanstack/react-virtual": "^3.15.3",
+    "@tanstack/react-virtual": "^3.15.4",
     "@uniplate/contracts": "workspace:*",
     "axios": "^1.22.0",
     "class-variance-authority": "^0.7.1",
